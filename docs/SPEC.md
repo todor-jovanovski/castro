@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 are done, and planning Phase 1 is next; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being planned; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -105,6 +105,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
 - From the editor, one key sends the selection, an error or the current debugger frame into your next message.
 - File references in agent output are links: Ctrl+click opens the file at that line in your editor.
+  Castro makes every file link itself, both `path:line` references in the agent's text and the paths in tool headers, and gives them a `castro:` address that no app claims.
+  A plain click on one therefore does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
+  The links only change what is displayed: the session and the model's context keep the plain text.
 - When you ask the agent to show you something, it can open a file or highlight lines in your editor.
   While it works on its own, it never moves your cursor or changes what you are looking at.
 
@@ -304,18 +307,22 @@ Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry]
 - pi's own messages still name the `pi` command, such as the exit hint `pi --session <id>`.
   The name comes from pi's `package.json`, which is meant to be changed only by source forks.
 
-While planning Phase 1, the startup cost was measured again, as the time until Castro's code is loaded, with one pi package installed: about 315 ms through pi's public export, 145 ms through pi's prebuilt bundle with Castro's code loaded by pi's extension loader, and 125 ms with Castro and pi built into one bundle.
+Planning Phase 1 settled the questions left open by these experiments, with further findings on pi 1.6.1 and herdr 0.9.4.
 
+- Measured as the time until Castro's code is loaded, with one pi package installed, starting takes about 315 ms through pi's public export, 145 ms through pi's prebuilt bundle with Castro's code loaded by pi's extension loader, and 125 ms with Castro and pi built into one bundle.
 - pi's build script, taken from its release tag and patched in 8 lines for the installed package layout, reproduces the bundle in pi's npm package from the package and pi's installer lockfile: the same 86 files and names, identical self-contained workers, and sizes within 0.1%.
-- Given its own `package.json` with `piConfig.name` set to `castro`, that bundle names itself `castro` in its help and reads `CASTRO_CODING_AGENT_DIR`, and it ran a session with the scripted test model.
+- Given its own `package.json` with `piConfig.name` set to `castro`, that bundle names itself `castro` in its help and reads `CASTRO_CODING_AGENT_DIR`, so a `pi` started from inside Castro keeps its own folder, and it ran a session with the scripted test model.
 - pi's build script changed 17 times between August 22 and October 12, 2026, and not at all in the five releases since.
+- macOS `open` on an address whose scheme no app claims, such as `castro:`, exits with an error and opens nothing, and pi discards that error.
+- herdr's documentation says a link handler's pattern is matched against any clicked link, whatever its scheme, but only `file://` has been tried.
+- pi lets an extension replace a built-in tool's rendering while keeping its execution, and transform Markdown for display only, so Castro can make every file link itself.
 
-Castro is therefore built that way ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
-Its `piConfig` names it `castro` in all but about eight of pi's messages, which hardcode `pi` and stay as they are, and makes it read projects' `.castro` folders instead of `.pi`.
+What follows from them:
 
-Open for Phase 1:
-
-- What a plain click on a file reference in fullscreen pi should do: accept macOS `open`, ask pi upstream for a hook that handles link clicks, or run pi in its regular TUI mode, where a plain click does nothing.
+- Castro and pi are built into one bundle with pi's own build script ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
+- Its `piConfig` names it `castro` in all but about eight of pi's messages, which hardcode `pi` and stay as they are, and makes it read projects' `.castro` folders instead of `.pi`; setups from pi and Claude Code come over only by import ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
+- Castro's file links use a `castro:` address, so a plain click does nothing and Ctrl+click opens the editor.
+  Phase 1 starts by confirming that herdr passes such a link to Castro's plugin.
 
 ### Phase 1: a skeleton for daily use
 
