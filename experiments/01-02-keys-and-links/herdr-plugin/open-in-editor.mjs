@@ -1,4 +1,5 @@
-// herdr runs this when a file:// link is Ctrl+clicked: it opens the file at its line in the editor server.
+// herdr runs this when a file:// or castro: link is Ctrl+clicked: it opens the file at its line in the editor server.
+// A castro: link is a file: URL under Castro's own scheme, such as castro:///abs/path#L12.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -10,9 +11,9 @@ const clicked = process.env.HERDR_PLUGIN_CLICKED_URL ?? "";
 log(`clicked ${clicked}`);
 log(`context ${process.env.HERDR_PLUGIN_CONTEXT_JSON ?? ""}`);
 
-const url = new URL(clicked);
-const path = fileURLToPath(url);
-const line = Number(/^#L(\d+)$/.exec(url.hash)?.[1] ?? 0);
+const fileUrl = new URL(clicked.startsWith("castro:") ? `file:${clicked.slice("castro:".length)}` : clicked);
+const path = fileURLToPath(fileUrl);
+const line = Number(/^#L(\d+)$/.exec(fileUrl.hash)?.[1] ?? 0);
 const vimString = (s) => `'${s.replaceAll("'", "''")}'`;
 
 try {

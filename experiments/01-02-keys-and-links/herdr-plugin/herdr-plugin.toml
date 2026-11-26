@@ -2,7 +2,7 @@ id = "castro.experiment-links"
 name = "Castro experiment 2"
 version = "0.0.1"
 min_herdr_version = "0.9.4"
-description = "Opens Ctrl+clicked file references in the experiment's editor server"
+description = "Opens Ctrl+clicked file and castro links in the experiment's editor server"
 platforms = ["macos"]
 
 [[actions]]
@@ -15,4 +15,10 @@ command = ["node", "open-in-editor.mjs"]
 id = "file"
 title = "Open file in the Castro editor"
 pattern = "^file://"
+action = "open-in-editor"
+
+[[link_handlers]]
+id = "castro"
+title = "Open castro: link in the Castro editor"
+pattern = "^castro:"
 action = "open-in-editor"

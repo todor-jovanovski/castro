@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made and nothing is built yet.
+Status: every decision below is made; milestone 1 is done and milestone 2 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -19,6 +19,8 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 
 A throwaway herdr plugin with a `^castro:` pattern, and one Ctrl+click from you on a `castro:` link in pi's fullscreen mode.
 If herdr does not pass it on, file links fall back to `file://` and the plain-click question reopens.
+
+Done: herdr passes it on, and a plain click opens nothing ([findings](SPEC.md#findings)).
 
 ### 2. Repository, build and test harnesses
 

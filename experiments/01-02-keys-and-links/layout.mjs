@@ -39,7 +39,7 @@ herdr("tab", "rename", keylog.tab_id, "keys");
 start(split(keylog.pane_id, "right"), "editor", editorUi);
 start(keylog.pane_id, "keylog", `node ${here}/keylog.mjs`);
 
-const links = herdr("tab", "create", "--workspace", keylog.workspace_id, "--cwd", repo, "--label", "links");
+const links = herdr("tab", "create", "--workspace", keylog.workspace_id, "--cwd", repo, "--label", "links", "--focus");
 const fullscreen = links.root_pane.pane_id;
 const editor = split(fullscreen, "right");
 const regular = split(fullscreen, "down");

@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being planned; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -349,6 +349,12 @@ What follows from them:
 - Its `piConfig` names it `castro` in all but about eight of pi's messages, which hardcode `pi` and stay as they are, and makes it read projects' `.castro` folders instead of `.pi`; setups from pi and Claude Code come over only by import ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
 - Castro's file links use a `castro:` address, so a plain click does nothing and Ctrl+click opens the editor.
   Phase 1 starts by confirming that herdr passes such a link to Castro's plugin.
+
+Phase 1's first milestone confirmed it, on herdr 0.9.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
+
+- Ctrl+click on a `castro:` link in fullscreen pi reaches a plugin's link handler whose pattern is `^castro:`, with the address unchanged, percent-encoding included.
+- A plain click on it opens nothing and never reaches the handler.
+- The address used is a `file:` URL under Castro's scheme, such as `castro:///abs/path#L12`, so Node's own URL functions encode and decode the path, spaces and non-ASCII characters included.
 
 ### Phase 1: a skeleton for daily use
 
