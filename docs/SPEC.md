@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 of the build plan is in progress; experiments 1, 2 and 4 are done.
+Status: Phase 0 of the build plan is in progress; experiments 1 to 4 are done.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -213,8 +213,6 @@ Memory loads once at session start and does not change mid-session, so the provi
   Prove it on a work app before relying on it.
 - Using Claude subscription logins outside Claude Code, and switching between several subscriptions at the same provider, may breach the providers' terms.
   Castro only switches when you ask.
-- Roslyn running inside the editor server for a large solution, shared with the agent, has not been measured.
-  Prove its speed and memory use on a large work solution.
 
 ## Build plan
 
@@ -238,6 +236,23 @@ Their code lives in `experiments/` until Phase 1 replaces it.
    Done when a breakpoint is hit and variables can be read; otherwise MAUI debugging is recorded as unsupported for now.
 
 #### Findings
+
+Experiment 3 is done, on a work solution of 115 projects and 2,420 C# files, with Roslyn's language server 5.15 through roslyn.nvim ([experiments/03-roslyn](../experiments/03-roslyn/)).
+One private package could not be restored, so a quarter of the projects had an unresolved reference.
+
+- Roslyn attaches about 2 s after the first C# file loads, and the solution finishes loading 35 to 55 s after that.
+- Usages take about 0.5 s the first time a symbol is asked about (2.5 to 4 s for the very first), and 35 to 130 ms typically on repeats, 0.65 s at the 90th percentile.
+- Definitions take about 10 ms, 0.3 s at worst.
+- The agent's requests run in the editor server and answer with a notification, so they never block it: while they ran, it answered RPC in 0 ms typically and 133 ms at worst.
+- Through `castro`, an agent tool found 55 usages in 0.6 s and the definition at one of them in 12 ms.
+- roslyn.nvim runs Roslyn as one daemon per machine, shared by every editor server through a 26 MB relay each; by default it stays up 15 minutes after the last one stops.
+  With one solution open it holds 250 to 450 MB, peaking around 1.1 GB with its build hosts while loading; each further workspace of the same solution adds about 400 MB and loads in 21 s.
+  An editor server itself uses 20 to 45 MB.
+- Of 26 definitions asked for at a usage, 16 led back to the symbol and 10 elsewhere, which fits Roslyn's usages including those of the interface and base members a symbol implements or overrides (inferred, not checked).
+- roslyn.nvim chooses the solution when a buffer enters a window, which files the agent loads in the background never do: each picked its own nearest solution and started another Roslyn, so an editor server must pin its solution.
+- Roslyn's background builds run the projects' own code generators, which rewrote three tracked files, so a turn's checkpoint diff can include changes that neither you nor the agent made.
+- Loading a file that another Neovim has open stops at the swap-file warning (E325), so the editor server must load files for the agent without swap files.
+- The `neovim` npm client replaces the global `console` when it connects, so Castro cannot use it inside pi's process; a small msgpack-RPC client over the socket is enough.
 
 Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
 

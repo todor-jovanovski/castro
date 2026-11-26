@@ -1,0 +1,15 @@
+{
+  "name": "castro-experiment-03",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "^5.9"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "3.1.3"
+  }
+}
