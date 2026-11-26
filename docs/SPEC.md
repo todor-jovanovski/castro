@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 of the build plan is in progress; experiment 4 is done.
+Status: Phase 0 of the build plan is in progress; experiments 1, 2 and 4 are done.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -153,7 +153,8 @@ Memory loads once at session start and does not change mid-session, so the provi
   - editor shortcuts are IDE actions in Neovim.
   - agent shortcuts belong to the Castro agent.
 - `castro keys` writes the WezTerm, herdr, Neovim and pi configurations from the keymap, and refuses a key that is already taken in another layer.
-- The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations, Alt+F7 usages, F7 and F8 stepping, Cmd+F8 breakpoint), working in every Neovim mode.
+- The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
+  It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one Cmd chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
 - Cmd shortcuts need the Kitty keyboard protocol turned on in WezTerm, which `castro keys` does.
 - Cmd+click becomes Ctrl+click, and Rider's Shift Shift becomes a regular shortcut, because terminals cannot pass either on.
@@ -212,10 +213,6 @@ Memory loads once at session start and does not change mid-session, so the provi
   Prove it on a work app before relying on it.
 - Using Claude subscription logins outside Claude Code, and switching between several subscriptions at the same provider, may breach the providers' terms.
   Castro only switches when you ask.
-- Cmd shortcuts passing through WezTerm, herdr and the app in the pane is confirmed only from documentation.
-  Prove it first, with Ctrl+Alt shortcuts as the fallback.
-- Ctrl+click on file references in the agent pane depends on how pi and herdr share mouse input.
-  Prove it early.
 - Roslyn running inside the editor server for a large solution, shared with the agent, has not been measured.
   Prove its speed and memory use on a large work solution.
 
@@ -242,6 +239,19 @@ Their code lives in `experiments/` until Phase 1 replaces it.
 
 #### Findings
 
+Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
+
+- With `enable_kitty_keyboard` on in WezTerm, Cmd chords reach pi in both of its TUI modes, and Neovim attached with `--remote-ui` in normal, insert and visual mode, so the Ctrl+Alt fallback is not needed.
+- herdr bindings on Cmd chords work and keep the key from the app, so global shortcuts can be Cmd chords too.
+- Removing WezTerm's own binding for a Cmd key with `DisableDefaultAssignment` passes the key through.
+- Neovim names some chords differently from how they are pressed: Cmd+Shift+F is `<D-F>`, and Cmd+Option+B is `<M-D-b>`.
+- Ctrl+click on a `file://` link in pi's output reaches herdr's link handler in both TUI modes, with a `#L<line>` fragment intact, and pi never sees the click.
+  The handler's action also learns which pane was focused.
+- A plain click on a link in fullscreen pi runs macOS `open` on it, so a file reference opens in the file's default app; pi has no setting or extension hook to change that.
+- pi links only the paths in its tool headers, without a line, and Markdown links, so Castro has to turn `path:line` references in the agent's text into links itself.
+- Registering a herdr plugin applies to every herdr session of the user, whatever its config file, so a test session's plugin is active in the main session too.
+- A hit-enter prompt in any editor attached to the editor server holds every RPC request until someone dismisses it, so Castro's Neovim configuration must never show one (`messagesopt` without `hit-enter`, or ui2).
+
 Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry](../experiments/04-castro-entry/)).
 
 - `main(args, { extensionFactories })` runs pi's own interactive mode with inline extensions.
@@ -263,7 +273,11 @@ Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry]
 - pi's own messages still name the `pi` command, such as the exit hint `pi --session <id>`.
   The name comes from pi's `package.json`, which is meant to be changed only by source forks.
 
-Open for Phase 1: how Castro is built against pi (the unbundled export, pi's prebuilt bundle, or a bundle built the way pi builds its own), and whether to live with pi's command name in its messages or ask pi upstream for an option.
+Open for Phase 1:
+
+- How Castro is built against pi: the unbundled export, pi's prebuilt bundle, or a bundle built the way pi builds its own.
+- Whether to live with pi's command name in its messages, or ask pi upstream for an option.
+- What a plain click on a file reference in fullscreen pi should do: accept macOS `open`, ask pi upstream for a hook that handles link clicks, or run pi in its regular TUI mode, where a plain click does nothing.
 
 ### Phase 1: a skeleton for daily use
 

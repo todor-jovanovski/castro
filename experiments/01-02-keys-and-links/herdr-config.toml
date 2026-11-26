@@ -1,0 +1,12 @@
+# herdr config for the castro-test session only (HERDR_CONFIG_PATH), so the main config stays untouched.
+onboarding = false
+
+[ui]
+agent_panel_sort = "spaces"
+
+# A global shortcut is a herdr binding that calls Castro; this one only records that herdr saw Cmd+E.
+[[keys.command]]
+key = "cmd+e"
+type = "shell"
+command = "echo 'herdr binding cmd+e fired' >> /tmp/castro-exp01/events.log"
+description = "Castro experiment 1"

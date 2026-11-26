@@ -3,6 +3,7 @@
 Castro's keymap is a single file with global, editor and agent sections, and `castro keys` writes the WezTerm, herdr, Neovim and pi keybinding configurations from it.
 It refuses a key that is already taken in another layer, so clashes are found when the keymap is written, not when a key silently does the wrong thing.
 The default keymap uses Rider's shortcuts for IDE actions, working in every Neovim mode, while text editing stays Vim.
+It uses no function keys, since they are not on every keyboard; the actions Rider puts on them get one Cmd chord each, rather than leader-key sequences (several keys per step, normal mode only) or a stepping mode (which takes over Vim keys while the debugger is paused).
 
 ## Considered Options
 
