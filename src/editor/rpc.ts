@@ -44,8 +44,8 @@ export class EditorRequestError extends Error {
 export class EditorConnectionClosedError extends Error {
 	readonly method: string;
 
-	constructor(method: string) {
-		super(`${method}: the connection to the editor server closed before it answered`);
+	constructor(method: string, cause?: unknown) {
+		super(`${method}: the connection to the editor server closed before it answered`, { cause });
 		this.name = "EditorConnectionClosedError";
 		this.method = method;
 	}
@@ -110,7 +110,10 @@ export class EditorConnection {
 		if (!this.#isClosed) this.#write([NOTIFICATION, method, args]);
 	}
 
-	/** Calls handler for each notification Neovim sends with this method name; returns a function that stops it. */
+	/**
+	 * Calls handler for each notification Neovim sends with this method name; returns a function that stops it.
+	 * An error thrown by the handler is the process's to handle, like any uncaught error; the connection carries on.
+	 */
 	onNotification(method: string, handler: (args: unknown[]) => void): () => void {
 		const handlers = this.#notificationHandlers.get(method) ?? new Set();
 		this.#notificationHandlers.set(method, handlers);
@@ -118,8 +121,9 @@ export class EditorConnection {
 		return () => handlers.delete(handler);
 	}
 
-	/** Closes this connection only; the editor server keeps running. */
+	/** Closes this connection only, failing what is still pending; the editor server keeps running. */
 	close(): Promise<void> {
+		this.#markClosed();
 		this.#socket.end();
 		return this.closed;
 	}
@@ -129,18 +133,26 @@ export class EditorConnection {
 	}
 
 	async #read(): Promise<void> {
+		let readError: unknown;
 		try {
 			for await (const message of decodeMultiStream(this.#socket, { extensionCodec: this.#codec })) {
 				this.#dispatch(message as Message);
 			}
-		} catch {
-			// A reset connection ends like a closed one: every pending request is rejected below.
+		} catch (error) {
+			// A reset connection, or bytes that are not msgpack-RPC, end it like a close.
+			readError = error;
 		} finally {
-			this.#isClosed = true;
+			this.#markClosed(readError);
 			this.#socket.destroy();
-			for (const pending of this.#pending.values()) pending.reject(new EditorConnectionClosedError(pending.method));
-			this.#pending.clear();
 		}
+	}
+
+	#markClosed(cause?: unknown): void {
+		this.#isClosed = true;
+		for (const pending of this.#pending.values()) {
+			pending.reject(new EditorConnectionClosedError(pending.method, cause));
+		}
+		this.#pending.clear();
 	}
 
 	#dispatch(message: Message): void {
@@ -156,7 +168,15 @@ export class EditorConnection {
 			}
 			case NOTIFICATION: {
 				const [, method, args] = message;
-				for (const handler of this.#notificationHandlers.get(method) ?? []) handler(args);
+				for (const handler of this.#notificationHandlers.get(method) ?? []) {
+					try {
+						handler(args);
+					} catch (error) {
+						setImmediate(() => {
+							throw error;
+						});
+					}
+				}
 				return;
 			}
 			case REQUEST: {

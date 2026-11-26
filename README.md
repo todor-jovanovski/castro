@@ -12,4 +12,17 @@ Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experim
 - [docs/SPEC.md](docs/SPEC.md): what Castro does, how it is built, its risks and the build plan by phase.
 - [docs/adr](docs/adr/): the decisions that are hard to reverse, and why they were made.
 - [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 is built, in order.
+- [src](src/): the `castro` command and Castro's code inside pi.
+- [nvim](nvim/): Castro's Neovim configuration.
+- [build](build/): the build, with pi's build script and Castro's patch to it.
+- [test](test/): the pi integration, Neovim and end-to-end tests, and their harnesses; unit tests sit next to their code.
 - [experiments](experiments/): the throwaway Phase 0 experiments.
+
+## Developing
+
+Castro needs the Node version in `.node-version`, and its tests need Neovim and herdr on the `PATH`, at the versions the [CI workflow](.github/workflows/ci.yml) installs.
+
+- `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.
+- `npm run build` builds Castro's package into `dist/castro`.
+- `npm run check` runs everything: lint, type checks, the build, the four test levels and the reproduction check.
+- `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.

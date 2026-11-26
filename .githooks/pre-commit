@@ -1,0 +1,3 @@
+#!/bin/sh
+# The full suite runs before every commit (docs/phase-1-plan.md). npm install points git at this folder.
+exec npm run --silent check

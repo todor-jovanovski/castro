@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestone 1 is done and milestone 2 is next.
+Status: every decision below is made; milestones 1 and 2 are done and milestone 3 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -29,6 +29,9 @@ Done: herdr passes it on, and a plain click opens nothing ([findings](SPEC.md#fi
 - The `castro` entry point, which routes commands and imports pi only for commands that start an agent.
 - One passing test at each of the four levels, so every later milestone adds tests to a working harness.
 - The CI workflow on macOS runners, ready for when the repository is on GitHub.
+
+Done: `npm run build` lays out the package and `npm run check` runs everything, as [build/README.md](../build/README.md) and the [findings](SPEC.md#findings) describe.
+The Neovim level needed Castro's msgpack-RPC client, so it was written here rather than in milestone 7.
 
 ### 3. Castro as your daily agent
 
@@ -62,7 +65,7 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 
 ### 7. The agent and the editor
 
-- The msgpack-RPC client and `castro.request`, rewritten from experiment 3.
+- `castro.request`, rewritten from experiment 3, on the msgpack-RPC client from milestone 2.
 - The first editor tools: definitions, usages and diagnostics.
 - Clickable file references: `path:line` in the agent's text through pi's Markdown transformer, and the paths in tool headers through renderers that replace only the headers.
 - The location line and unfocused, and sending the selection and errors from the editor to the agent.
@@ -108,7 +111,7 @@ docs/
 - Roslyn's daemon is shared per machine and its first usages are slow: editor tools report progress rather than time out (milestone 7).
 - Agent requests answered by notification, and no `neovim` npm client inside pi: milestone 7.
 - herdr states, the resume command and releasing on a real quit: milestone 3.
-- Registering a herdr plugin reaches every session of the user: end-to-end tests run under a throwaway home folder (milestone 2), which is still to be verified.
+- Registering a herdr plugin reaches every session of the user: end-to-end tests run herdr under a throwaway home folder, which milestone 2 proved keeps the plugin from your sessions.
 - Roslyn's background builds rewrite generated files: recorded for checkpoints in Phase 3, not Phase 1.
 
 ## Starter keymap

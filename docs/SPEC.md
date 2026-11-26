@@ -356,6 +356,18 @@ Phase 1's first milestone confirmed it, on herdr 0.9.4 and pi 1.6.1 ([experiment
 - A plain click on it opens nothing and never reaches the handler.
 - The address used is a `file:` URL under Castro's scheme, such as `castro:///abs/path#L12`, so Node's own URL functions encode and decode the path, spaces and non-ASCII characters included.
 
+The second milestone, the build and the test harnesses, found more ([build](../build/), [test](../test/)).
+
+- Built without Castro, pi's patched build script reproduces pi's npm bundle with the same 86 files and names, apart from esbuild's content hashes, byte-identical workers, and a total size 0.06% smaller.
+  The differences come from the dependency tree: pi builds its npm bundle in its monorepo, where `supports-color` is installed and `debug` bundles it, while its installer lockfile leaves it out.
+- Besides `@silvia-odwyer/photon-node` and `jiti`, which pi's build script leaves external, the bundle resolves `quickjs-wasi` by path at runtime for codemode, so Castro's package ships it too.
+- `ctx.ui.getAllThemes()` and `ctx.ui.getTheme()` return nothing outside pi's interactive mode, so tests of themes drive Castro in a pseudo-terminal.
+- pi's HTML export fills its template with `String.replace`, which reads the `$&` in highlight.js as the match, so `{{HIGHLIGHT_JS}}` ends up inside one of highlight.js's regular expressions; it is pi's bug, not Castro's.
+- herdr run with a throwaway `HOME` and none of the caller's `HERDR_` variables keeps its sessions and its plugin registry in that home: a plugin it registers never reaches your herdr.
+- A Ctrl+click sent as an SGR mouse report to a herdr client running in a pseudo-terminal reaches a plugin's link handler with the `castro:` address intact, and a plain click does not, so end-to-end tests click without a person.
+- herdr keeps its sockets in the session's folder, and macOS limits socket paths to 104 bytes, so a throwaway home must sit at a short path such as one under `/tmp`.
+- `castro --version` answers in about 40 ms without loading pi, and `castro --help`, which loads pi, in about 330 ms.
+
 ### Phase 1: a skeleton for daily use
 
 The order of work, repository layout and test setup are in the [Phase 1 plan](phase-1-plan.md).

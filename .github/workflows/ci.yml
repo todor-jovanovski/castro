@@ -1,0 +1,54 @@
+# Every test level on a clean Mac, with pinned versions of the tools the tests run.
+# Hosted macOS runners are billed by the minute while the repository is private, so this runs on merges to main and
+# release tags rather than on every push; the full suite also runs before every local commit (.githooks/pre-commit).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEOVIM_VERSION: 0.12.4
+  NEOVIM_SHA256: 51ab83afa66d663627c2ab1be43209b0f4e81360d4598b53efaa4d8195f24c89
+  HERDR_VERSION: 0.9.4
+  HERDR_SHA256: ea20bfff9cb8c83a996081c926e6ff9370de8e543baa859bca48d19175d895ff
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install Neovim
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/nvim.tar.gz" "https://github.com/neovim/neovim/releases/download/v$NEOVIM_VERSION/nvim-macos-arm64.tar.gz"
+          echo "$NEOVIM_SHA256  $RUNNER_TEMP/nvim.tar.gz" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-macos-arm64/bin" >> "$GITHUB_PATH"
+
+      - name: Install herdr
+        run: |
+          mkdir -p "$RUNNER_TEMP/herdr"
+          curl -fsSLo "$RUNNER_TEMP/herdr/herdr" "https://github.com/herdrdev/herdr/releases/download/v$HERDR_VERSION/herdr-macos-aarch64"
+          echo "$HERDR_SHA256  $RUNNER_TEMP/herdr/herdr" | shasum -a 256 -c
+          chmod +x "$RUNNER_TEMP/herdr/herdr"
+          echo "$RUNNER_TEMP/herdr" >> "$GITHUB_PATH"
+
+      - run: npm ci
+
+      - run: npm run check

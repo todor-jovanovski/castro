@@ -28,6 +28,25 @@ describe("Castro's connection to an editor server", () => {
 		).rejects.toThrow("Castro does not answer requests from Neovim (castro_test)");
 	});
 
+	test("carries on when a notification handler throws", async ({ editor }) => {
+		const uncaught = new Promise<unknown>((resolve) => process.once("uncaughtException", resolve));
+		editor.onNotification("castro_test", () => {
+			throw new Error("handler bug");
+		});
+		await editor.request("nvim_exec_lua", ["vim.rpcnotify(..., 'castro_test')", [editor.channel]]);
+		expect(await uncaught).toMatchObject({ message: "handler bug" });
+		expect(await editor.request("nvim_eval", ["1 + 1"])).toBe(2);
+	});
+
+	test("fails what is pending at once when closed", async ({ editor }) => {
+		const started = Date.now();
+		const pending = editor.request("nvim_exec_lua", ["vim.wait(10000, function() return false end)", []]);
+		const closing = editor.close();
+		await expect(pending).rejects.toThrow(EditorConnectionClosedError);
+		await closing;
+		expect(Date.now() - started).toBeLessThan(5000);
+	});
+
 	test("fails what is pending when the editor server dies", async ({ editorServer, editor }) => {
 		const pending = editor.request("nvim_exec_lua", ["vim.wait(10000, function() return false end)", []]);
 		editorServer.kill();

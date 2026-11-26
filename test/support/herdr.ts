@@ -79,10 +79,14 @@ export class TestHerdr {
 		return TerminalSession.start("herdr", ["--session", this.session], { cwd: this.home, env: this.env, ...options });
 	}
 
+	/** Stops the server and its panes, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
 		await this.cli("server", "stop").catch(() => {});
-		this.#server.kill();
-		await this.#serverExited;
+		if (this.#server.exitCode === null && this.#server.signalCode === null) {
+			const timer = setTimeout(() => this.#server.kill("SIGKILL"), 5000);
+			await this.#serverExited;
+			clearTimeout(timer);
+		}
 		rmSync(this.root, { recursive: true, force: true });
 	}
 }

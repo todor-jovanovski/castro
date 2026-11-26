@@ -55,10 +55,13 @@ export class TestEditorServer {
 		this.#process.kill("SIGKILL");
 	}
 
+	/** Stops Neovim, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
 		if (this.#process.exitCode === null && this.#process.signalCode === null) {
-			this.#process.kill("SIGTERM");
+			if (!this.#process.killed) this.#process.kill("SIGTERM");
+			const timer = setTimeout(() => this.#process.kill("SIGKILL"), 5000);
 			await this.exited;
+			clearTimeout(timer);
 		}
 		rmSync(this.#root, { recursive: true, force: true });
 	}
