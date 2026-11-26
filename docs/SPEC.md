@@ -113,6 +113,17 @@ Memory loads once at session start and does not change mid-session, so the provi
 - When you ask the agent to show you something, it can open a file or highlight lines in your editor.
   While it works on its own, it never moves your cursor or changes what you are looking at.
 
+### C# solutions
+
+- An editor server loads one solution at a time for C#, as a Rider window opens one solution.
+- Castro asks which the first time C# is needed in a workspace, wherever you are: in the editor, or in the agent's pane when the agent needed it first.
+  The list shows every `.sln`, `.slnx` and `.slnf` file with its project count, and the one you last chose in the project comes first.
+- The choice is remembered per project, so its worktrees reuse it.
+  A workspace with exactly one solution uses it without asking, and one with none uses Roslyn's project mode.
+- A command and a key switch solutions at any time, which reloads Roslyn, and the status line shows the current solution.
+- For a file outside the loaded solution, the editor says so and offers to switch to a solution that contains it, and the agent's tools say the same instead of returning empty results.
+  The agent may suggest switching but never switches on its own, since reloading disrupts your editor.
+
 ## Edits and review
 
 - When a file is open in the editor server, agent edits change the open copy and save it ([ADR-0006](adr/0006-edits-through-editor-server-and-turn-checkpoints.md)).

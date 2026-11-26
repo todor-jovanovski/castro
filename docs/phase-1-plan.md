@@ -42,6 +42,7 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 - Castro's Neovim configuration in `nvim/`: the starting plugin set, pinned with `vim.pack`'s lockfile.
 - Tools through mason.nvim at the versions in Castro's tool lockfile, installed in the background by the editor server for what its workspace needs, and the offer to install a language server for a file type Castro has not configured.
 - The C#, TypeScript and Python language servers configured as LazyVim does: Roslyn, vtsls, and basedpyright with ruff.
+- One C# solution per editor server, chosen and switched as the spec's "C# solutions" section describes.
 - Editor server lifecycle ([ADR-0011](adr/0011-no-background-service.md)): the first command that needs one starts it detached, at a socket path derived from the workspace, under a lock so two commands never start two; a dead one is replaced; one with no editor attached and no agent activity for a few hours stops itself.
 - `castro editor`, which attaches an editor to the workspace's editor server with `--remote-ui`, starting the server if needed.
 
@@ -100,7 +101,7 @@ docs/
 - Kitty keyboard protocol, `DisableDefaultAssignment` and Neovim's chord names: `castro keys` (milestone 6).
 - Cmd chords in herdr bindings keep the key from the app: global shortcuts are herdr bindings (milestone 6).
 - No hit-enter prompts in any attached editor, and files loaded for the agent without swap files: the Neovim configuration (milestone 4).
-- Roslyn picks a solution per buffer: each editor server pins its solution (milestone 4).
+- Roslyn picks a solution per buffer: each editor server pins the solution you chose (milestone 4).
 - Roslyn's daemon is shared per machine and its first usages are slow: editor tools report progress rather than time out (milestone 7).
 - Agent requests answered by notification, and no `neovim` npm client inside pi: milestone 7.
 - herdr states, the resume command and releasing on a real quit: milestone 3.
@@ -111,5 +112,4 @@ docs/
 
 These are decided one at a time before building, and this section shrinks as they are.
 
-- Which editor server a C# workspace pins when it has several solutions.
 - The starter keymap.
