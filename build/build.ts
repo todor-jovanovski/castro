@@ -3,6 +3,7 @@
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
 //                    its dist/bundle holds pi and Castro, built by pi's own build script
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
+//   nvim/            Castro's Neovim configuration
 import {
 	chmodSync,
 	copyFileSync,
@@ -29,6 +30,7 @@ copyPiPackage(piPackageSource, piDir);
 runPiBuildScript(piBuild, bundleDir, { withCastro: true });
 const runtimePackages = copyRuntimePackages(runtimeSpecifiers(), piBuild.installDir, join(packageDir, "node_modules"));
 writeCastroPackage();
+cpSync(join(repoDir, "nvim"), join(packageDir, "nvim"), { recursive: true });
 console.log(`Built ${relative(repoDir, packageDir)} on pi ${piBuild.version}, with ${runtimePackages.join(", ")}`);
 
 /**

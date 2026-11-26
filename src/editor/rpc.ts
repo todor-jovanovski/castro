@@ -1,0 +1,181 @@
+import { connect, type Socket } from "node:net";
+import { decode, decodeMultiStream, ExtensionCodec, encode } from "@msgpack/msgpack";
+
+// Castro cannot use the `neovim` npm client inside pi's process, which it shares: that client replaces the global
+// console when it connects. This one speaks Neovim's msgpack-RPC with nothing else.
+
+const REQUEST = 0;
+const RESPONSE = 1;
+const NOTIFICATION = 2;
+
+type Message =
+	| [typeof REQUEST, number, string, unknown[]]
+	| [typeof RESPONSE, number, unknown, unknown]
+	| [typeof NOTIFICATION, string, unknown[]];
+
+export type HandleKind = "Buffer" | "Window" | "Tabpage";
+
+/** A Neovim buffer, window or tabpage, as the API takes and returns it. */
+export class EditorHandle {
+	readonly kind: HandleKind;
+	readonly id: number;
+
+	constructor(kind: HandleKind, id: number) {
+		this.kind = kind;
+		this.id = id;
+	}
+}
+
+/** An error Neovim returned for a request. */
+export class EditorRequestError extends Error {
+	readonly method: string;
+	readonly detail: unknown;
+
+	constructor(method: string, detail: unknown) {
+		const message = Array.isArray(detail) && typeof detail[1] === "string" ? detail[1] : JSON.stringify(detail);
+		super(`${method}: ${message}`);
+		this.name = "EditorRequestError";
+		this.method = method;
+		this.detail = detail;
+	}
+}
+
+/** The connection closed before Neovim answered. */
+export class EditorConnectionClosedError extends Error {
+	readonly method: string;
+
+	constructor(method: string) {
+		super(`${method}: the connection to the editor server closed before it answered`);
+		this.name = "EditorConnectionClosedError";
+		this.method = method;
+	}
+}
+
+interface PendingRequest {
+	method: string;
+	resolve: (value: unknown) => void;
+	reject: (error: Error) => void;
+}
+
+interface ApiInfo {
+	types: Record<HandleKind, { id: number }>;
+}
+
+/** One msgpack-RPC connection to Neovim over its socket. */
+export class EditorConnection {
+	/** Resolves when the connection has closed, from either end. */
+	readonly closed: Promise<void>;
+	readonly #socket: Socket;
+	readonly #codec = new ExtensionCodec();
+	readonly #pending = new Map<number, PendingRequest>();
+	readonly #notificationHandlers = new Map<string, Set<(args: unknown[]) => void>>();
+	#nextRequestId = 1;
+	#isClosed = false;
+	#channel = 0;
+
+	private constructor(socket: Socket) {
+		this.#socket = socket;
+		// A socket error ends the read loop, which rejects whatever is pending; it must not also crash the process.
+		socket.on("error", () => {});
+		this.closed = this.#read();
+	}
+
+	static async connect(socketPath: string): Promise<EditorConnection> {
+		const socket = connect(socketPath);
+		await new Promise<void>((resolve, reject) => {
+			socket.once("connect", resolve).once("error", reject);
+		});
+		const connection = new EditorConnection(socket);
+		const [channel, apiInfo] = await connection.request<[number, ApiInfo]>("nvim_get_api_info");
+		connection.#channel = channel;
+		connection.#registerHandleTypes(apiInfo);
+		return connection;
+	}
+
+	/** This connection's channel id in Neovim, which Lua code uses to notify it. */
+	get channel(): number {
+		return this.#channel;
+	}
+
+	request<T = unknown>(method: string, args: unknown[] = []): Promise<T> {
+		if (this.#isClosed) return Promise.reject(new EditorConnectionClosedError(method));
+		const id = this.#nextRequestId++;
+		return new Promise<T>((resolve, reject) => {
+			this.#pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject });
+			this.#write([REQUEST, id, method, args]);
+		});
+	}
+
+	notify(method: string, args: unknown[] = []): void {
+		if (!this.#isClosed) this.#write([NOTIFICATION, method, args]);
+	}
+
+	/** Calls handler for each notification Neovim sends with this method name; returns a function that stops it. */
+	onNotification(method: string, handler: (args: unknown[]) => void): () => void {
+		const handlers = this.#notificationHandlers.get(method) ?? new Set();
+		this.#notificationHandlers.set(method, handlers);
+		handlers.add(handler);
+		return () => handlers.delete(handler);
+	}
+
+	/** Closes this connection only; the editor server keeps running. */
+	close(): Promise<void> {
+		this.#socket.end();
+		return this.closed;
+	}
+
+	#write(message: Message): void {
+		this.#socket.write(encode(message, { extensionCodec: this.#codec }));
+	}
+
+	async #read(): Promise<void> {
+		try {
+			for await (const message of decodeMultiStream(this.#socket, { extensionCodec: this.#codec })) {
+				this.#dispatch(message as Message);
+			}
+		} catch {
+			// A reset connection ends like a closed one: every pending request is rejected below.
+		} finally {
+			this.#isClosed = true;
+			this.#socket.destroy();
+			for (const pending of this.#pending.values()) pending.reject(new EditorConnectionClosedError(pending.method));
+			this.#pending.clear();
+		}
+	}
+
+	#dispatch(message: Message): void {
+		switch (message[0]) {
+			case RESPONSE: {
+				const [, id, error, result] = message;
+				const pending = this.#pending.get(id);
+				this.#pending.delete(id);
+				if (!pending) return;
+				if (error === null || error === undefined) pending.resolve(result);
+				else pending.reject(new EditorRequestError(pending.method, error));
+				return;
+			}
+			case NOTIFICATION: {
+				const [, method, args] = message;
+				for (const handler of this.#notificationHandlers.get(method) ?? []) handler(args);
+				return;
+			}
+			case REQUEST: {
+				// Neovim waits for an answer to rpcrequest(), so even an unexpected one gets one.
+				const [, id, method] = message;
+				this.#write([RESPONSE, id, `Castro does not answer requests from Neovim (${method})`, null]);
+				return;
+			}
+		}
+	}
+
+	/** Neovim sends buffers, windows and tabpages as msgpack extension types, whose numbers its API info gives. */
+	#registerHandleTypes(apiInfo: ApiInfo): void {
+		for (const kind of ["Buffer", "Window", "Tabpage"] as const) {
+			this.#codec.register({
+				type: apiInfo.types[kind].id,
+				encode: (value) => (value instanceof EditorHandle && value.kind === kind ? encode(value.id) : null),
+				decode: (data) => new EditorHandle(kind, decode(data) as number),
+			});
+		}
+	}
+}

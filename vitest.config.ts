@@ -23,6 +23,15 @@ export default defineConfig({
 					testTimeout: 60_000,
 				},
 			},
+			{
+				extends: true,
+				test: {
+					name: "nvim",
+					include: ["test/nvim/**/*.test.ts"],
+					globalSetup: ["test/support/castro-package.ts"],
+					testTimeout: 30_000,
+				},
+			},
 		],
 	},
 });

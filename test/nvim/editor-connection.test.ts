@@ -1,0 +1,37 @@
+import { describe, expect } from "vitest";
+import { EditorConnectionClosedError, EditorHandle, EditorRequestError } from "../../src/editor/rpc.ts";
+import { test } from "./fixtures.ts";
+
+describe("Castro's connection to an editor server", () => {
+	test("answers requests and reports Neovim's errors", async ({ editor }) => {
+		expect(await editor.request("nvim_eval", ["1 + 1"])).toBe(2);
+		await expect(editor.request("nvim_eval", ["NoSuchFunction()"])).rejects.toThrow(EditorRequestError);
+	});
+
+	test("passes buffers through as handles", async ({ editor }) => {
+		const buffer = await editor.request<EditorHandle>("nvim_get_current_buf");
+		expect(buffer).toBeInstanceOf(EditorHandle);
+		expect(buffer.kind).toBe("Buffer");
+		await editor.request("nvim_buf_set_lines", [buffer, 0, -1, false, ["from Castro"]]);
+		expect(await editor.request("nvim_buf_get_lines", [buffer, 0, -1, false])).toEqual(["from Castro"]);
+	});
+
+	test("delivers Neovim's notifications", async ({ editor }) => {
+		const received = new Promise<unknown[]>((resolve) => editor.onNotification("castro_test", resolve));
+		await editor.request("nvim_exec_lua", ["vim.rpcnotify(..., 'castro_test', 1, 'two')", [editor.channel]]);
+		expect(await received).toEqual([1, "two"]);
+	});
+
+	test("answers Neovim's requests, so Neovim never waits on it", async ({ editor }) => {
+		await expect(
+			editor.request("nvim_exec_lua", ["return vim.rpcrequest(..., 'castro_test')", [editor.channel]]),
+		).rejects.toThrow("Castro does not answer requests from Neovim (castro_test)");
+	});
+
+	test("fails what is pending when the editor server dies", async ({ editorServer, editor }) => {
+		const pending = editor.request("nvim_exec_lua", ["vim.wait(10000, function() return false end)", []]);
+		editorServer.kill();
+		await expect(pending).rejects.toThrow(EditorConnectionClosedError);
+		await expect(editor.request("nvim_eval", ["1"])).rejects.toThrow(EditorConnectionClosedError);
+	});
+});
