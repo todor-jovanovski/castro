@@ -1,0 +1,17 @@
+import { readFileSync } from "node:fs";
+import { defineConfig } from "vitest/config";
+
+const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+	version: string;
+	dependencies: Record<string, string>;
+};
+
+export default defineConfig({
+	define: {
+		CASTRO_VERSION: JSON.stringify(manifest.version),
+		PI_VERSION: JSON.stringify(manifest.dependencies["@earendil-works/pi-coding-agent"]),
+	},
+	test: {
+		projects: [{ extends: true, test: { name: "unit", include: ["src/**/*.test.ts", "build/**/*.test.ts"] } }],
+	},
+});

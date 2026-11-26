@@ -1,0 +1,159 @@
+// Builds Castro's package into dist/castro (ADR-0014):
+//   bin/castro.js    the castro launcher
+//   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
+//                    its dist/bundle holds pi and Castro, built by pi's own build script
+//   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
+import {
+	chmodSync,
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { isBuiltin } from "node:module";
+import { dirname, join, relative } from "node:path";
+import { packageDir, packageName, repoDir } from "./paths.ts";
+import { preparePiBuild, runPiBuildScript } from "./pi-build.ts";
+
+const piBuild = preparePiBuild();
+const piPackageSource = join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent");
+const piDir = join(packageDir, "pi");
+const bundleDir = join(piDir, "dist", "bundle");
+
+rmSync(packageDir, { recursive: true, force: true });
+copyPiPackage(piPackageSource, piDir);
+runPiBuildScript(piBuild, bundleDir, { withCastro: true });
+const runtimePackages = copyRuntimePackages(runtimeSpecifiers(), piBuild.installDir, join(packageDir, "node_modules"));
+writeCastroPackage();
+console.log(`Built ${relative(repoDir, packageDir)} on pi ${piBuild.version}, with ${runtimePackages.join(", ")}`);
+
+/**
+ * Copies pi's npm package without its unbundled modules, which the bundle replaces.
+ * pi reads the rest relative to its package folder: themes, interactive assets, HTML export templates, and the
+ * README, changelog, docs and examples its system prompt points the agent at.
+ */
+function copyPiPackage(from: string, to: string): void {
+	for (const entry of readdirSync(from, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		const path = relative(from, join(entry.parentPath, entry.name));
+		if (path.startsWith("dist/bundle/") || isUnbundledModule(from, path)) continue;
+		mkdirSync(dirname(join(to, path)), { recursive: true });
+		copyFileSync(join(from, path), join(to, path));
+	}
+	// pi reads its files from src/ instead of dist/ when its package folder has one.
+	if (existsSync(join(to, "src")))
+		throw new Error("pi's package now has a src folder, which would redirect pi's reads");
+
+	const manifest = JSON.parse(readFileSync(join(from, "package.json"), "utf8")) as Record<string, unknown>;
+	// pi takes its name, its settings folder (~/.castro/agent) and projects' folders (.castro) from piConfig.
+	manifest.piConfig = { name: "castro", configDir: ".castro" };
+	writeFileSync(join(to, "package.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
+}
+
+/** A compiled module of pi's unbundled dist, as opposed to an asset such as an export template's template.js. */
+function isUnbundledModule(packageRoot: string, path: string): boolean {
+	if (!path.startsWith("dist/")) return false;
+	if (path.endsWith(".d.ts") || path.endsWith(".d.ts.map") || path.endsWith(".js.map")) return true;
+	return path.endsWith(".js") && existsSync(join(packageRoot, `${path.slice(0, -".js".length)}.d.ts`));
+}
+
+/**
+ * What the bundle may load from node_modules at runtime, which pi's own package gets from its dependencies:
+ * the packages pi's build script leaves external, which its own check of the build's imports enforces, and those the
+ * bundle resolves by path, such as QuickJS's wasm file. The latter can include ones only pi's unbundled mode needs.
+ */
+function runtimeSpecifiers(): Set<string> {
+	const script = readFileSync(piBuild.scriptPath, "utf8");
+	const declared = /const allowedExternalPackages = new Set\(\[([^\]]*)\]\)/.exec(script)?.[1];
+	if (declared === undefined) {
+		throw new Error("pi's build script no longer declares allowedExternalPackages; update runtimeSpecifiers");
+	}
+	const specifiers = new Set([...declared.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? ""));
+	for (const entry of readdirSync(bundleDir, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+		const code = readFileSync(join(entry.parentPath, entry.name), "utf8");
+		for (const match of code.matchAll(/\.resolve\(\s*"([^".][^"]*)"\s*\)/g)) {
+			if (match[1] && !isBuiltin(match[1])) specifiers.add(match[1]);
+		}
+	}
+	return specifiers;
+}
+
+/**
+ * Copies the packages named by these specifiers from pi's install, with what they depend on.
+ * Optional ones that pi's installer leaves out, such as bufferutil, are left out the same way, as are specifiers that
+ * name no installed package.
+ */
+function copyRuntimePackages(specifiers: Set<string>, installDir: string, nodeModulesDir: string): string[] {
+	const lockfile = JSON.parse(readFileSync(join(installDir, "package-lock.json"), "utf8")) as {
+		packages: Record<string, { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }>;
+	};
+	const installed = (lockPath: string) => lockPath in lockfile.packages && existsSync(join(installDir, lockPath));
+
+	const lockPaths = new Set<string>();
+	const add = (lockPath: string) => {
+		if (lockPaths.has(lockPath)) return;
+		lockPaths.add(lockPath);
+		const entry = lockfile.packages[lockPath];
+		for (const dependency of Object.keys({ ...entry?.dependencies, ...entry?.optionalDependencies })) {
+			const dependencyPath = locateDependency(lockPath, dependency, installed);
+			if (dependencyPath) add(dependencyPath);
+		}
+	};
+	for (const specifier of specifiers) {
+		const lockPath = `node_modules/${packageName(specifier)}`;
+		if (installed(lockPath)) add(lockPath);
+	}
+
+	// Copying a package copies the packages nested in it.
+	const outermost = [...lockPaths].filter((path) => ![...lockPaths].some((other) => path.startsWith(`${other}/`)));
+	for (const lockPath of outermost) {
+		cpSync(join(installDir, lockPath), join(nodeModulesDir, relative("node_modules", lockPath)), { recursive: true });
+	}
+	return outermost.map((path) => relative("node_modules", path)).sort();
+}
+
+/** Where npm installed a package's dependency: nested inside it, inside its parents, or at the top. */
+function locateDependency(from: string, dependency: string, installed: (lockPath: string) => boolean) {
+	let base = from;
+	while (true) {
+		const candidate = `${base}/node_modules/${dependency}`;
+		if (installed(candidate)) return candidate;
+		const parent = base.lastIndexOf("/node_modules/");
+		if (parent === -1) break;
+		base = base.slice(0, parent);
+	}
+	const topLevel = `node_modules/${dependency}`;
+	return installed(topLevel) ? topLevel : undefined;
+}
+
+function writeCastroPackage(): void {
+	const manifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
+	const castroManifest = {
+		name: manifest.name,
+		version: manifest.version,
+		description: manifest.description,
+		private: true,
+		type: "module",
+		bin: { castro: "bin/castro.js" },
+		engines: manifest.engines,
+	};
+	writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(castroManifest, null, "\t")}\n`);
+
+	const launcher = join(packageDir, "bin", "castro.js");
+	mkdirSync(dirname(launcher), { recursive: true });
+	writeFileSync(
+		launcher,
+		`#!/usr/bin/env node
+import { enableCompileCache } from "node:module";
+
+enableCompileCache();
+await import("../pi/dist/bundle/castro.js");
+`,
+	);
+	chmodSync(launcher, 0o755);
+}

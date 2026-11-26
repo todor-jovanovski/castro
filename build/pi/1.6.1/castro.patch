@@ -1,0 +1,58 @@
+--- a/build-coding-agent-bundle.mjs
++++ b/build-coding-agent-bundle.mjs
+@@ -7,11 +7,15 @@
+ import { build } from "esbuild";
+ 
+ const scriptDir = dirname(fileURLToPath(import.meta.url));
+-const repoRoot = resolve(scriptDir, "..");
+-const codingAgentDir = join(repoRoot, "packages", "coding-agent");
+-const aiDistDir = join(repoRoot, "packages", "ai", "dist");
++// Castro: build from pi's packages as pi's installer lays them out, into the folder Castro names, with Castro's
++// code added to the main build when CASTRO_BUILD_HOOKS names Castro's build hooks.
++const repoRoot = process.env.CASTRO_PI_INSTALL_DIR;
++const codingAgentDir = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent");
++const aiDistDir = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist");
+ const codingAgentDistDir = join(codingAgentDir, "dist");
+-const bundleDir = join(codingAgentDistDir, "bundle");
++const bundleDir = process.env.CASTRO_BUNDLE_DIR;
++const castroHooks = process.env.CASTRO_BUILD_HOOKS ? await import(process.env.CASTRO_BUILD_HOOKS) : undefined;
++const extendMainBuild = castroHooks?.extendMainBuild ?? ((options) => options);
+ const banner = {
+ 	js: 'import { createRequire as __piCreateRequire } from "node:module"; const require = __piCreateRequire(import.meta.url);',
+ };
+@@ -154,7 +158,7 @@
+ rmSync(bundleDir, { force: true, recursive: true });
+ mkdirSync(bundleDir, { recursive: true });
+ 
+-const mainResult = await build({
++const mainResult = await build(extendMainBuild({
+ 	...commonBuildOptions(),
+ 	entryNames: "[name]",
+ 	entryPoints: {
+@@ -165,12 +169,12 @@
+ 	outdir: bundleDir,
+ 	chunkNames: "chunks/[name]-[hash]",
+ 	splitting: true,
+-});
++}));
+ 
+-const bedrockLoaderOutput = findContainingOutput(mainResult.metafile, "packages/ai/dist/api/bedrock-converse-stream.lazy.js");
+-const oauthLoaderOutput = findContainingOutput(mainResult.metafile, "packages/ai/dist/auth/oauth/load.js");
+-const imageResizeOutput = findContainingOutput(mainResult.metafile, "packages/coding-agent/dist/utils/image-resize.js");
+-const configOutput = findContainingOutput(mainResult.metafile, "packages/coding-agent/dist/config.js");
++const bedrockLoaderOutput = findContainingOutput(mainResult.metafile, "pi-ai/dist/api/bedrock-converse-stream.lazy.js");
++const oauthLoaderOutput = findContainingOutput(mainResult.metafile, "pi-ai/dist/auth/oauth/load.js");
++const imageResizeOutput = findContainingOutput(mainResult.metafile, "pi-coding-agent/dist/utils/image-resize.js");
++const configOutput = findContainingOutput(mainResult.metafile, "pi-coding-agent/dist/config.js");
+ if (dirname(bedrockLoaderOutput) !== dirname(oauthLoaderOutput)) {
+ 	throw new Error("Bedrock and OAuth lazy loaders were emitted into different directories");
+ }
+@@ -194,7 +198,7 @@
+ 
+ // Every OAuth flow loaded through importOAuthModule() must have a lazy entry,
+ // otherwise the flow fails at runtime with a missing module error.
+-const oauthLoadSource = readFileSync(join(repoRoot, "packages", "ai", "src", "auth", "oauth", "load.ts"), "utf8");
++const oauthLoadSource = readFileSync(join(aiDistDir, "auth", "oauth", "load.js"), "utf8");
+ for (const match of oauthLoadSource.matchAll(/importOAuthModule\("\.\/([^"]+)\.ts"\)/g)) {
+ 	if (!(match[1] in lazyEntryPoints)) {
+ 		throw new Error(`OAuth flow "${match[1]}" is lazily imported but has no lazy bundle entry`);

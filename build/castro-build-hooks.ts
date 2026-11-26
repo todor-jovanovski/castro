@@ -1,0 +1,70 @@
+// Imported by pi's patched build script (CASTRO_BUILD_HOOKS) to add Castro's code to pi's main build.
+import { readFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
+import { join } from "node:path";
+import type { BuildOptions, Plugin } from "esbuild";
+import { castroSourceDir, isInside, packageName, readPackageVersion, repoDir } from "./paths.ts";
+
+const piInstallDir = requiredEnv("CASTRO_PI_INSTALL_DIR");
+
+/** Castro's entry joins pi's main build, so Castro's code and pi share one module graph. */
+export function extendMainBuild(options: BuildOptions): BuildOptions {
+	const castroPackage = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as { version: string };
+	const piVersion = readPackageVersion(join(piInstallDir, "node_modules", "@earendil-works", "pi-coding-agent"));
+	if (Array.isArray(options.entryPoints) || !options.entryPoints) {
+		throw new Error("pi's main build no longer names its entry points; Castro's build hooks need updating");
+	}
+	return {
+		...options,
+		entryPoints: { ...options.entryPoints, castro: join(castroSourceDir, "cli", "main.ts") },
+		define: {
+			...options.define,
+			CASTRO_VERSION: JSON.stringify(castroPackage.version),
+			PI_VERSION: JSON.stringify(piVersion),
+		},
+		plugins: [...(options.plugins ?? []), sharePiModules],
+	};
+}
+
+const RESOLVING_FROM_PI = Symbol("resolving from pi's installed packages");
+
+/**
+ * Resolves the packages Castro's code imports from pi's installed packages whenever they are there, so Castro and pi
+ * use one copy of every module they share; pi's libraries keep global state.
+ * Castro's own copy of such a package, which its tests and type checks use, must be the same version.
+ */
+const sharePiModules: Plugin = {
+	name: "castro-share-pi-modules",
+	setup(build) {
+		build.onResolve({ filter: /^[^./]/ }, async (args) => {
+			if (args.pluginData === RESOLVING_FROM_PI || isBuiltin(args.path) || !isInside(args.importer, castroSourceDir)) {
+				return undefined;
+			}
+			const fromPi = await build.resolve(args.path, {
+				kind: args.kind,
+				resolveDir: piInstallDir,
+				pluginData: RESOLVING_FROM_PI,
+			});
+			if (fromPi.errors.length > 0) return undefined;
+			const name = packageName(args.path);
+			const piVersion = readPackageVersion(join(piInstallDir, "node_modules", name));
+			const castroVersion = readPackageVersion(join(repoDir, "node_modules", name));
+			if (castroVersion !== piVersion) {
+				return {
+					errors: [
+						{
+							text: `Castro has ${name} ${castroVersion ?? "(not installed)"}, but pi's lockfile has ${piVersion}; pin the same version in package.json`,
+						},
+					],
+				};
+			}
+			return fromPi;
+		});
+	},
+};
+
+function requiredEnv(name: string): string {
+	const value = process.env[name];
+	if (!value) throw new Error(`${name} is not set; the build sets it before running pi's build script`);
+	return value;
+}

@@ -1,0 +1,36 @@
+{
+	"name": "castro",
+	"version": "0.1.0",
+	"private": true,
+	"description": "An agent-native development environment that lives entirely in the terminal",
+	"type": "module",
+	"engines": {
+		"node": ">=24.16.0"
+	},
+	"scripts": {
+		"prepare": "git config core.hooksPath .githooks",
+		"build": "node build/build.ts",
+		"check": "npm run lint && npm run typecheck && npm run build && npm run test:all && npm run test:reproduce",
+		"lint": "biome check",
+		"format": "biome check --write",
+		"typecheck": "tsc",
+		"test": "vitest run --project unit",
+		"test:all": "vitest run",
+		"test:pi": "vitest run --project pi",
+		"test:nvim": "vitest run --project nvim",
+		"test:e2e": "vitest run --project e2e",
+		"test:reproduce": "node build/reproduce.ts"
+	},
+	"dependencies": {
+		"@earendil-works/pi-ai": "1.6.1",
+		"@earendil-works/pi-coding-agent": "1.6.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.9",
+		"@types/node": "24.19.4",
+		"diff": "9.0.0",
+		"esbuild": "0.28.2",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	}
+}
