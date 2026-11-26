@@ -32,6 +32,15 @@ export default defineConfig({
 					testTimeout: 30_000,
 				},
 			},
+			{
+				extends: true,
+				test: {
+					name: "e2e",
+					include: ["test/e2e/**/*.test.ts"],
+					globalSetup: ["test/support/castro-package.ts", "test/support/herdr-registry-guard.ts"],
+					testTimeout: 60_000,
+				},
+			},
 		],
 	},
 });

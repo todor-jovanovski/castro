@@ -18,7 +18,7 @@
 		"test:all": "vitest run",
 		"test:pi": "npm run build && vitest run --project pi",
 		"test:nvim": "npm run build && vitest run --project nvim",
-		"test:e2e": "vitest run --project e2e",
+		"test:e2e": "npm run build && vitest run --project e2e",
 		"test:reproduce": "node build/reproduce.ts"
 	},
 	"dependencies": {

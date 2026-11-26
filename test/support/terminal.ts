@@ -1,5 +1,8 @@
-import { Terminal } from "@xterm/headless";
+// @xterm/headless is CommonJS that Node cannot read named exports from.
+import xterm from "@xterm/headless";
 import { type IPty, spawn } from "node-pty";
+
+const { Terminal } = xterm;
 
 export interface TerminalOptions {
 	cwd: string;
@@ -20,10 +23,10 @@ export interface TerminalExit {
 export class TerminalSession {
 	readonly exited: Promise<TerminalExit>;
 	readonly #pty: IPty;
-	readonly #terminal: Terminal;
+	readonly #terminal: xterm.Terminal;
 	#running = true;
 
-	private constructor(pty: IPty, terminal: Terminal) {
+	private constructor(pty: IPty, terminal: xterm.Terminal) {
 		this.#pty = pty;
 		this.#terminal = terminal;
 		pty.onData((data) => terminal.write(data));
@@ -69,6 +72,20 @@ export class TerminalSession {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		throw new Error(`The screen never showed ${expected}; it shows:\n${this.screen()}`);
+	}
+
+	/** Where text last appears on the screen, as 1-based row and column, the way terminals number cells. */
+	find(text: string): { row: number; column: number } | undefined {
+		const lines = this.screen().split("\n");
+		const row = lines.findLastIndex((line) => line.includes(text));
+		if (row === -1) return undefined;
+		return { row: row + 1, column: (lines[row] ?? "").lastIndexOf(text) + 1 };
+	}
+
+	/** Clicks a cell with the left button, sent as the SGR mouse report a terminal sends to a program tracking clicks. */
+	click(at: { row: number; column: number }, { ctrl = false }: { ctrl?: boolean } = {}): void {
+		const button = ctrl ? 16 : 0;
+		this.write(`\x1b[<${button};${at.column};${at.row}M\x1b[<${button};${at.column};${at.row}m`);
 	}
 
 	async waitForExit(timeoutMs = 20_000): Promise<TerminalExit> {

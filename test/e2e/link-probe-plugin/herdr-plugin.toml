@@ -1,0 +1,19 @@
+# A herdr plugin for end-to-end tests: records every castro: link Ctrl+clicked in a throwaway herdr server.
+id = "castro.test-link-probe"
+name = "Castro test link probe"
+version = "0.0.1"
+min_herdr_version = "0.9.4"
+description = "Records Ctrl+clicked castro: links in $HOME/clicked-links.log"
+platforms = ["macos"]
+
+[[actions]]
+id = "record-link"
+title = "Record the clicked link"
+contexts = ["workspace"]
+command = ["sh", "-c", "printf '%s\\n' \"$HERDR_PLUGIN_CLICKED_URL\" >> \"$HOME/clicked-links.log\""]
+
+[[link_handlers]]
+id = "castro"
+title = "Record castro: links"
+pattern = "^castro:"
+action = "record-link"
