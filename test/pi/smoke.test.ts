@@ -68,10 +68,12 @@ describe("the built castro", () => {
 
 	test("exports a session with the HTML templates", async ({ sandbox }) => {
 		const model = scriptedModel(sandbox, [{ text: "Something worth exporting." }]);
-		await sandbox.run([...model.args, "-p", "Say something"], { env: model.env });
-		const [session] = globSync("sessions/**/*.jsonl", { cwd: sandbox.agentDir });
+		const session = await sandbox.run([...model.args, "-p", "Say something"], { env: model.env });
+		expect(session.status, session.stderr).toBe(0);
+		const [sessionFile] = globSync("sessions/**/*.jsonl", { cwd: sandbox.agentDir });
+		if (!sessionFile) throw new Error("The session left no session file");
 		const output = join(sandbox.root, "session.html");
-		const result = await sandbox.run(["--export", join(sandbox.agentDir, String(session)), output]);
+		const result = await sandbox.run(["--export", join(sandbox.agentDir, sessionFile), output]);
 		expect(result.status, result.stderr).toBe(0);
 		const html = readFileSync(output, "utf8");
 		const sessionData = /<script id="session-data" type="application\/json">([^<]*)<\/script>/.exec(html)?.[1] ?? "";

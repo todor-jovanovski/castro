@@ -1,6 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+	closeSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -35,6 +36,7 @@ export class TestHerdr {
 		this.env = env;
 		const log = openSync(join(root, "server.log"), "w");
 		this.#server = spawn("herdr", ["--session", session, "server"], { env, stdio: ["ignore", log, log] });
+		closeSync(log);
 		this.#serverExited = new Promise((resolve) => this.#server.once("exit", () => resolve()));
 	}
 
@@ -45,7 +47,11 @@ export class TestHerdr {
 		const home = join(root, "home");
 		const configDir = join(home, ".config", "herdr");
 		mkdirSync(configDir, { recursive: true });
-		writeFileSync(join(configDir, "config.toml"), "onboarding = false\n");
+		// No first-run setup, and no checks of herdr.dev that would make tests depend on the network.
+		writeFileSync(
+			join(configDir, "config.toml"),
+			"onboarding = false\n\n[update]\nversion_check = false\nmanifest_check = false\n",
+		);
 		const session = `castro-e2e-${randomUUID().slice(0, 6)}`;
 		const longestSocket = join(configDir, "sessions", session, "herdr-client.sock");
 		if (Buffer.byteLength(longestSocket) > 103) throw new Error(`herdr's socket path is too long: ${longestSocket}`);

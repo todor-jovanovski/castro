@@ -8,7 +8,7 @@
 		"node": ">=24.16.0"
 	},
 	"scripts": {
-		"prepare": "git config core.hooksPath .githooks",
+		"prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git config core.hooksPath .githooks; fi",
 		"build": "node build/build.ts",
 		"check": "npm run lint && npm run typecheck && npm run build && npm run test:all && npm run test:reproduce",
 		"lint": "biome check",
@@ -29,10 +29,12 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@types/node": "24.19.4",
+		"@types/proper-lockfile": "4.1.4",
 		"@xterm/headless": "6.0.0",
 		"diff": "9.0.0",
 		"esbuild": "0.28.2",
 		"node-pty": "1.2.0-beta.18",
+		"proper-lockfile": "4.1.2",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}

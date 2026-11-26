@@ -21,16 +21,20 @@ async function newPane(herdr: TestHerdr): Promise<string> {
 	return created.root_pane.pane_id;
 }
 
-async function waitForFile(path: string, timeoutMs = 10_000): Promise<string> {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		try {
-			return readFileSync(path, "utf8");
-		} catch {
-			await new Promise((resolve) => setTimeout(resolve, 50));
-		}
+const readIfThere = (path: string) => {
+	try {
+		return readFileSync(path, "utf8");
+	} catch {
+		return "";
 	}
-	throw new Error(`${path} never appeared`);
+};
+
+async function waitForText(path: string, expected: string, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (!readIfThere(path).includes(expected)) {
+		if (Date.now() > deadline) throw new Error(`${path} never held ${expected}; it holds:\n${readIfThere(path)}`);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
 }
 
 describe("Castro in herdr", () => {
@@ -49,23 +53,28 @@ describe("Castro in herdr", () => {
 		const client = herdr.attachClient();
 		try {
 			const pane = await newPane(herdr);
-			const url = "castro:///tmp/with%20space/na%C3%AFve.md#L12";
+			const plainUrl = "castro:///tmp/plain.md#L1";
+			const ctrlUrl = "castro:///tmp/with%20space/na%C3%AFve.md#L12";
+			const link = (url: string, text: string) => `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
 			const links = join(herdr.root, "links.txt");
-			writeFileSync(
-				links,
-				`\x1b]8;;${url}\x1b\\plain-link\x1b]8;;\x1b\\ and \x1b]8;;${url}\x1b\\ctrl-link\x1b]8;;\x1b\\\n`,
-			);
+			writeFileSync(links, `${link(plainUrl, "plain-link")} and ${link(ctrlUrl, "ctrl-link")}\n`);
 			await herdr.cli("pane", "run", pane, `cat ${shellQuote(links)}`);
 			await client.waitForScreen("ctrl-link");
 
 			const plain = client.find("plain-link");
 			const ctrl = client.find("ctrl-link");
 			if (!plain || !ctrl) throw new Error(`The links are not on the screen:\n${client.screen()}`);
-			client.click(plain);
+			// The Ctrl+click first; then, past any double-click window, a plain click, which must add nothing.
+			const clicked = join(herdr.home, "clicked-links.log");
 			client.click(ctrl, { ctrl: true });
-
-			const clicked = await waitForFile(join(herdr.home, "clicked-links.log"));
-			expect(clicked).toBe(`${url}\n`);
+			await waitForText(clicked, ctrlUrl).catch(async (error) => {
+				const pluginLog = await herdr.cli("plugin", "log", "list").catch((e) => e.message);
+				throw new Error(`${error.message}\nscreen:\n${client.screen()}\nplugin log: ${JSON.stringify(pluginLog)}`);
+			});
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			client.click(plain);
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			expect(readFileSync(clicked, "utf8")).toBe(`${ctrlUrl}\n`);
 		} finally {
 			client.dispose();
 		}

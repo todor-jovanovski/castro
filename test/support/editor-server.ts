@@ -32,14 +32,18 @@ export class TestEditorServer {
 		for (const dir of Object.values(xdg)) mkdirSync(dir);
 		const child = spawn("nvim", ["--headless", "--listen", socketPath, "-u", initPath], {
 			env: { PATH: process.env.PATH, HOME: root, ...xdg },
-			stdio: "ignore",
+			stdio: ["ignore", "ignore", "pipe"],
+		});
+		let stderr = "";
+		child.stderr?.setEncoding("utf8").on("data", (data: string) => {
+			stderr += data;
 		});
 		const server = new TestEditorServer(root, socketPath, child);
 		const deadline = Date.now() + 10_000;
 		while (!existsSync(socketPath)) {
 			if (Date.now() > deadline || child.exitCode !== null) {
 				await server.stop();
-				throw new Error("Neovim did not start listening on its socket");
+				throw new Error(`Neovim did not start listening on its socket:\n${stderr}`);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}

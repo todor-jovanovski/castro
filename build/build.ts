@@ -4,6 +4,8 @@
 //                    its dist/bundle holds pi and Castro, built by pi's own build script
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
 //   nvim/            Castro's Neovim configuration
+// It builds in a staging folder and moves the result into place, so a failed or interrupted build leaves the last
+// good package, never half of one.
 import {
 	chmodSync,
 	copyFileSync,
@@ -12,26 +14,37 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
-import { packageDir, packageName, repoDir } from "./paths.ts";
-import { preparePiBuild, runPiBuildScript } from "./pi-build.ts";
+import { withBuildLock } from "./lock.ts";
+import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
+import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
 
-const piBuild = preparePiBuild();
-const piPackageSource = join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent");
-const piDir = join(packageDir, "pi");
-const bundleDir = join(piDir, "dist", "bundle");
+await withBuildLock(() => {
+	const piBuild = preparePiBuild();
+	const staging = join(workDir, "package");
+	const bundleDir = join(staging, "pi", "dist", "bundle");
+	rmSync(staging, { recursive: true, force: true });
 
-rmSync(packageDir, { recursive: true, force: true });
-copyPiPackage(piPackageSource, piDir);
-runPiBuildScript(piBuild, bundleDir, { withCastro: true });
-const runtimePackages = copyRuntimePackages(runtimeSpecifiers(), piBuild.installDir, join(packageDir, "node_modules"));
-writeCastroPackage();
-cpSync(join(repoDir, "nvim"), join(packageDir, "nvim"), { recursive: true });
-console.log(`Built ${relative(repoDir, packageDir)} on pi ${piBuild.version}, with ${runtimePackages.join(", ")}`);
+	copyPiPackage(join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent"), join(staging, "pi"));
+	runPiBuildScript(piBuild, bundleDir, { withCastro: true });
+	const runtimePackages = copyRuntimePackages(
+		runtimeSpecifiers(piBuild, bundleDir),
+		piBuild.installDir,
+		join(staging, "node_modules"),
+	);
+	writeCastroPackage(staging);
+	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
+
+	rmSync(packageDir, { recursive: true, force: true });
+	mkdirSync(dirname(packageDir), { recursive: true });
+	renameSync(staging, packageDir);
+	console.log(`Built ${relative(repoDir, packageDir)} on pi ${piBuild.version}, with ${runtimePackages.join(", ")}`);
+});
 
 /**
  * Copies pi's npm package without its unbundled modules, which the bundle replaces.
@@ -68,7 +81,7 @@ function isUnbundledModule(packageRoot: string, path: string): boolean {
  * the packages pi's build script leaves external, which its own check of the build's imports enforces, and those the
  * bundle resolves by path, such as QuickJS's wasm file. The latter can include ones only pi's unbundled mode needs.
  */
-function runtimeSpecifiers(): Set<string> {
+function runtimeSpecifiers(piBuild: PiBuild, bundleDir: string): Set<string> {
 	const script = readFileSync(piBuild.scriptPath, "utf8");
 	const declared = /const allowedExternalPackages = new Set\(\[([^\]]*)\]\)/.exec(script)?.[1];
 	if (declared === undefined) {
@@ -133,7 +146,7 @@ function locateDependency(from: string, dependency: string, installed: (lockPath
 	return installed(topLevel) ? topLevel : undefined;
 }
 
-function writeCastroPackage(): void {
+function writeCastroPackage(packageDir: string): void {
 	const manifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
 	const castroManifest = {
 		name: manifest.name,

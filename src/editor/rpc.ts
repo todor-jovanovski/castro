@@ -3,6 +3,8 @@ import { decode, decodeMultiStream, ExtensionCodec, encode } from "@msgpack/msgp
 
 // Castro cannot use the `neovim` npm client inside pi's process, which it shares: that client replaces the global
 // console when it connects. This one speaks Neovim's msgpack-RPC with nothing else.
+// Strings are decoded as UTF-8. Neovim converts a file to UTF-8 when it reads it, but a line it could not convert,
+// as in a binary file, comes back with its other bytes replaced, so it must not be written back as it came.
 
 const REQUEST = 0;
 const RESPONSE = 1;
@@ -83,7 +85,10 @@ export class EditorConnection {
 	static async connect(socketPath: string): Promise<EditorConnection> {
 		const socket = connect(socketPath);
 		await new Promise<void>((resolve, reject) => {
-			socket.once("connect", resolve).once("error", reject);
+			socket.once("error", reject).once("connect", () => {
+				socket.off("error", reject);
+				resolve();
+			});
 		});
 		const connection = new EditorConnection(socket);
 		const [channel, apiInfo] = await connection.request<[number, ApiInfo]>("nvim_get_api_info");
@@ -100,14 +105,21 @@ export class EditorConnection {
 	request<T = unknown>(method: string, args: unknown[] = []): Promise<T> {
 		if (this.#isClosed) return Promise.reject(new EditorConnectionClosedError(method));
 		const id = this.#nextRequestId++;
+		// Encoded first, so arguments msgpack cannot carry fail the call without leaving it pending.
+		let encoded: Uint8Array;
+		try {
+			encoded = this.#encode([REQUEST, id, method, args]);
+		} catch (error) {
+			return Promise.reject(error);
+		}
 		return new Promise<T>((resolve, reject) => {
 			this.#pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject });
-			this.#write([REQUEST, id, method, args]);
+			this.#socket.write(encoded);
 		});
 	}
 
 	notify(method: string, args: unknown[] = []): void {
-		if (!this.#isClosed) this.#write([NOTIFICATION, method, args]);
+		if (!this.#isClosed) this.#socket.write(this.#encode([NOTIFICATION, method, args]));
 	}
 
 	/**
@@ -121,15 +133,18 @@ export class EditorConnection {
 		return () => handlers.delete(handler);
 	}
 
-	/** Closes this connection only, failing what is still pending; the editor server keeps running. */
+	/**
+	 * Closes this connection only, failing what is still pending; the editor server keeps running.
+	 * It sends what was already written, but does not wait for Neovim, which may be busy, to close its end.
+	 */
 	close(): Promise<void> {
 		this.#markClosed();
-		this.#socket.end();
+		this.#socket.end(() => this.#socket.destroy());
 		return this.closed;
 	}
 
-	#write(message: Message): void {
-		this.#socket.write(encode(message, { extensionCodec: this.#codec }));
+	#encode(message: Message): Uint8Array {
+		return encode(message, { extensionCodec: this.#codec });
 	}
 
 	async #read(): Promise<void> {
@@ -182,7 +197,9 @@ export class EditorConnection {
 			case REQUEST: {
 				// Neovim waits for an answer to rpcrequest(), so even an unexpected one gets one.
 				const [, id, method] = message;
-				this.#write([RESPONSE, id, `Castro does not answer requests from Neovim (${method})`, null]);
+				this.#socket.write(
+					this.#encode([RESPONSE, id, `Castro does not answer requests from Neovim (${method})`, null]),
+				);
 				return;
 			}
 		}

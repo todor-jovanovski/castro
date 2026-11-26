@@ -104,6 +104,7 @@ export class TerminalSession {
 	}
 
 	write(data: string): void {
+		if (!this.#running) throw new Error("The program in the terminal has exited");
 		this.#pty.write(data);
 	}
 

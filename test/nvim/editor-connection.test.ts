@@ -38,13 +38,21 @@ describe("Castro's connection to an editor server", () => {
 		expect(await editor.request("nvim_eval", ["1 + 1"])).toBe(2);
 	});
 
-	test("fails what is pending at once when closed", async ({ editor }) => {
+	test("closes at once, failing what is pending, even while Neovim is busy", async ({ editor }) => {
+		// Busy for two seconds without running its event loop, so it cannot even see the connection close.
+		const busy = "local start = vim.uv.hrtime() while vim.uv.hrtime() - start < 2e9 do end";
+		const pending = editor.request("nvim_exec_lua", [busy, []]);
+		await new Promise((resolve) => setTimeout(resolve, 100));
 		const started = Date.now();
-		const pending = editor.request("nvim_exec_lua", ["vim.wait(10000, function() return false end)", []]);
 		const closing = editor.close();
 		await expect(pending).rejects.toThrow(EditorConnectionClosedError);
 		await closing;
-		expect(Date.now() - started).toBeLessThan(5000);
+		expect(Date.now() - started).toBeLessThan(1000);
+	});
+
+	test("fails a request whose arguments msgpack cannot carry, and carries on", async ({ editor }) => {
+		await expect(editor.request("nvim_eval", [() => "1"])).rejects.toThrow();
+		expect(await editor.request("nvim_eval", ["1 + 1"])).toBe(2);
 	});
 
 	test("fails what is pending when the editor server dies", async ({ editorServer, editor }) => {

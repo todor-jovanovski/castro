@@ -16,6 +16,7 @@
 
 The patch points the script at pi's installed packages instead of pi's monorepo, and adds Castro's entry through `castro-build-hooks.ts`.
 The build installs pi's packages from the lockfile the way pi's installer does, into `.build/pi-<version>/install`, and writes the patched script next to it.
+It lays the package out in `.build/package` and moves it to `dist/castro` only once it is complete, holding a lock in `.build` that the reproduction check and the tests' copy of the package also take.
 
 To change the patch, edit a copy of the patched script and regenerate it:
 

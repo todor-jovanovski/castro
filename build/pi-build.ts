@@ -83,7 +83,8 @@ function installPi(sourceDir: string, installDir: string): string {
 	const lockfile = readFileSync(join(sourceDir, "install-lock", "package-lock.json"));
 	const stamp = createHash("sha256").update(manifest).update(lockfile).digest("hex");
 	const stampPath = join(installDir, ".castro-install-stamp");
-	if (existsSync(stampPath) && readFileSync(stampPath, "utf8") === stamp) return installDir;
+	const installed = existsSync(stampPath) && readFileSync(stampPath, "utf8") === stamp;
+	if (installed && existsSync(join(installDir, "node_modules"))) return installDir;
 
 	rmSync(installDir, { recursive: true, force: true });
 	mkdirSync(installDir, { recursive: true });

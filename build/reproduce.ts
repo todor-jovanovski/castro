@@ -2,8 +2,9 @@
 // pi's npm package. pi builds that bundle in its monorepo, whose dependency tree differs a little from its installer
 // lockfile (the monorepo has supports-color, which debug then bundles), so names and counts must match exactly,
 // the self-contained workers byte for byte, and sizes only closely.
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
+import { withBuildLock } from "./lock.ts";
 import { workDir } from "./paths.ts";
 import { preparePiBuild, runPiBuildScript } from "./pi-build.ts";
 
@@ -11,14 +12,14 @@ const TOTAL_SIZE_TOLERANCE = 0.0025;
 const FILE_SIZE_TOLERANCE = 0.01;
 const FILE_SIZE_SLACK_BYTES = 4096;
 
-const piBuild = preparePiBuild();
-const npmBundle = join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle");
-const reproducedBundle = join(workDir, `pi-${piBuild.version}`, "reproduction", "bundle");
-rmSync(reproducedBundle, { recursive: true, force: true });
-runPiBuildScript(piBuild, reproducedBundle, { withCastro: false });
-
-const npm = bundleFiles(npmBundle);
-const reproduced = bundleFiles(reproducedBundle);
+const { piVersion, npm, reproduced } = await withBuildLock(() => {
+	const piBuild = preparePiBuild();
+	const npmBundle = join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle");
+	const reproducedBundle = join(workDir, `pi-${piBuild.version}`, "reproduction", "bundle");
+	rmSync(reproducedBundle, { recursive: true, force: true });
+	runPiBuildScript(piBuild, reproducedBundle, { withCastro: false });
+	return { piVersion: piBuild.version, npm: bundleFiles(npmBundle), reproduced: bundleFiles(reproducedBundle) };
+});
 const problems: string[] = [];
 
 for (const name of new Set([...npm.keys(), ...reproduced.keys()])) {
@@ -32,7 +33,7 @@ for (const name of new Set([...npm.keys(), ...reproduced.keys()])) {
 	const [reproducedFile] = reproducedFiles;
 	if (npmFiles.length !== 1 || !npmFile || !reproducedFile) continue;
 	if (name.endsWith("-worker.js")) {
-		if (!readFileSync(npmFile.path).equals(readFileSync(reproducedFile.path))) {
+		if (!npmFile.content.equals(reproducedFile.content)) {
 			problems.push(`${name}: the self-contained worker differs from pi's`);
 		}
 		continue;
@@ -52,16 +53,17 @@ if (Math.abs(totalDifference) > TOTAL_SIZE_TOLERANCE) {
 
 const fileCount = [...npm.values()].flat().length;
 if (problems.length > 0) {
-	console.error(`pi ${piBuild.version}'s patched build script does not reproduce pi's npm bundle:`);
+	console.error(`pi ${piVersion}'s patched build script does not reproduce pi's npm bundle:`);
 	for (const problem of problems) console.error(`  ${problem}`);
-	process.exit(1);
+	process.exitCode = 1;
+} else {
+	console.log(
+		`pi ${piVersion}'s patched build script reproduces pi's npm bundle: ${fileCount} files, total size ${(totalDifference * 100).toFixed(3)}% off`,
+	);
 }
-console.log(
-	`pi ${piBuild.version}'s patched build script reproduces pi's npm bundle: ${fileCount} files, total size ${(totalDifference * 100).toFixed(3)}% off`,
-);
 
 interface BundleFile {
-	path: string;
+	content: Buffer;
 	size: number;
 }
 
@@ -72,7 +74,8 @@ function bundleFiles(bundle: string): Map<string, BundleFile[]> {
 		if (!entry.isFile()) continue;
 		const path = join(entry.parentPath, entry.name);
 		const name = relative(bundle, path).replace(/-[A-Z0-9]{8}\.js$/, ".js");
-		files.set(name, [...(files.get(name) ?? []), { path, size: statSync(path).size }]);
+		const content = readFileSync(path);
+		files.set(name, [...(files.get(name) ?? []), { content, size: content.length }]);
 	}
 	return files;
 }

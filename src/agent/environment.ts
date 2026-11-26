@@ -1,7 +1,8 @@
 /**
  * Prepares the process for pi, which reads some of this while its modules load, so it runs before pi is imported.
  */
-export function prepareForPi(env: NodeJS.ProcessEnv = process.env): void {
+export function prepareForPi(): void {
+	const env = process.env;
 	// What pi's own command line sets before it starts (pi's setupCli, which its package does not export).
 	process.title = "castro";
 	env.PI_CODING_AGENT = "true";

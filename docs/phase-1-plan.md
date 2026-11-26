@@ -65,7 +65,7 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 
 ### 7. The agent and the editor
 
-- `castro.request`, rewritten from experiment 3, on the msgpack-RPC client from milestone 2.
+- `castro.request`, rewritten from experiment 3, on the msgpack-RPC client from milestone 2, with requests a tool can abandon when its call is cancelled, since a busy editor server answers late or never.
 - The first editor tools: definitions, usages and diagnostics.
 - Clickable file references: `path:line` in the agent's text through pi's Markdown transformer, and the paths in tool headers through renderers that replace only the headers.
 - The location line and unfocused, and sending the selection and errors from the editor to the agent.
