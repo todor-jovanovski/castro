@@ -1,0 +1,290 @@
+# Castro specification
+
+Status: design settled; the next step is Phase 0 of the build plan.
+Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
+
+## Goal
+
+One terminal environment for all coding work, with or without agents: running one or several agents, navigating code (go to definition, find usages), running and debugging, searching, exploring files and reviewing git changes, without leaving the terminal.
+The agent keeps short- and long-term memory, renews its context before it bloats, and continues work across sessions without being pointed at them.
+Providers and subscriptions are easy to switch, and usage is visible per provider.
+Everything runs inside herdr.
+
+## Architecture
+
+- Castro reuses existing tools and builds only what spans them ([ADR-0001](adr/0001-reuse-tools-build-what-spans-them.md)).
+- herdr provides workspaces, tabs, panes, agent state and persistence.
+- The editor is Neovim, with one headless editor server per workspace.
+  Editors attach to it with `--remote-ui`, and the agent uses the same server over RPC ([ADR-0002](adr/0002-neovim-editor-server-per-workspace.md)).
+- pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
+- Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
+  An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
+
+## Carried over from pi
+
+Castro runs pi's own interactive mode, so these work as they do in pi, inside Castro's settings folder:
+
+- skills, including the shared store in `~/.agents/skills`, prompt templates and themes
+- context files (`CLAUDE.md` and `AGENTS.md`)
+- MCP servers and pi packages, installed with `castro install`
+- the project trust prompt, `/tree`, `/fork`, model selection and thinking levels
+
+## Storage
+
+These are defaults chosen while writing the build plan; they are easy to change before Phase 2.
+
+- Castro's settings folder is `~/.castro`; pi's own files (sessions, logins, packages) live in `~/.castro/agent`.
+- User-edited configuration is TOML: the keymap, the account lists and run files.
+- Memory meant for people to read is Markdown: task state, handoffs and lessons.
+- Indexes and history are SQLite: the session index, briefing entries and usage.
+- Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons and private run file.
+  A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder.
+- Checkpoints are git objects in the project's own repository, under refs that no branch or stash uses.
+
+## Memory
+
+| Kind | Where it lives | When it loads |
+|---|---|---|
+| Preferences | `CLAUDE.md` and `AGENTS.md` files in parent folders | Always |
+| Project knowledge | The project's docs (`AGENTS.md`, `CONTEXT.md`, ADRs), committed or untracked per repository | The instructions file always, the rest on demand |
+| Lessons | Private, outside the repository, one set per project shared by all its workspaces | A one-line index always, the full text when relevant |
+| Task state | With the task | Always, while the task is active |
+| Session history | pi's session files, inside Castro's folder | Only when searched |
+
+Memory loads once at session start and does not change mid-session, so the provider's prompt cache stays valid.
+
+### Who writes memory
+
+- Task state, handoffs and briefing entries are written automatically.
+- The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
+  Castro adds the facts it can collect without a model: files changed, commands run and test results.
+- Lessons, preferences and project knowledge are only proposed by the agent.
+  Lessons are accepted, edited or rejected with one key; preferences and project knowledge are proposed as diffs.
+- The agent proposes a lesson when something cost real time, at each handoff, and when a task finishes.
+- Finishing a task asks which of its findings become lessons or project knowledge, then archives the task.
+
+## Tasks and sessions
+
+- A continued session keeps the task of the session it carries on from.
+- A new session takes the task named on the command line, or the open task for the current branch when that is not the default branch.
+  Otherwise it starts without a task.
+- Every new session starts with a briefing: the project's open tasks and its last few sessions, one line each, about 20 lines at most.
+- The agent attaches a session to a task when the work clearly belongs to one, and offers to turn research into a task when it becomes one.
+- The status line always shows the current task, and `/task` switches, renames or finishes tasks.
+
+## Context renewal
+
+- When the context grows past the handoff threshold, Castro hands off at the end of the turn and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
+- The threshold is tuned for quality rather than capacity, starting around 100k tokens.
+- Compaction is only a safety net for a run that overflows before its turn ends, and it builds its summary from the task state.
+- `/handoff` hands off on demand.
+
+## Agent and editor
+
+- A message you send carries a location line: the file and line, the selection range and the error count.
+  It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message.
+- One key toggles unfocused, which leaves the location line out for prompts unrelated to the editor.
+  The status line shows when you are unfocused.
+- The agent fetches code through tools when the location line makes it relevant.
+- Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
+- From the editor, one key sends the selection, an error or the current debugger frame into your next message.
+- File references in agent output are links: Ctrl+click opens the file at that line in your editor.
+- When you ask the agent to show you something, it can open a file or highlight lines in your editor.
+  While it works on its own, it never moves your cursor or changes what you are looking at.
+
+## Edits and review
+
+- When a file is open in the editor server, agent edits change the open copy and save it ([ADR-0006](adr/0006-edits-through-editor-server-and-turn-checkpoints.md)).
+  Your unsaved changes are kept, and `u` undoes an agent edit like one of your own.
+- Files that are not open are written straight to disk, so the agent is never limited to, or slowed by, what you have open.
+- At the start of every turn, Castro takes a checkpoint of the workspace, which also covers changes made by commands such as formatters and code generators.
+- Review shows what a turn, a session or the whole task changed, in diffview, and any hunk can be reverted to its checkpoint.
+- "Ask before editing" is a per-session switch that turns every edit into a proposal you accept or reject.
+
+## Running and debugging
+
+- Castro discovers run configurations live from `launchSettings.json`, npm scripts, Makefile and just targets, and `.vscode/launch.json` and `tasks.json`, and never copies them ([ADR-0007](adr/0007-discover-run-configurations-plus-a-run-file.md)).
+- The run file holds what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets, pane placement and what the agent may do with each run.
+  Its entries refer to discovered run configurations by name.
+- New run configurations go where the project already keeps them; in a project that has none, they go in the run file.
+- The run file is private per project by default, and can be committed where the team agrees.
+- `castro runs import rider` brings over Rider's private configurations once (multi-launch groups, mobile and custom project configurations), skipping those that only mirror `launchSettings.json`.
+- Each run gets its own named pane in its workspace's runs tab.
+  One key restarts it, and it keeps running when you detach.
+- The agent can start, restart, stop, read and wait on runs through herdr, within what the run file allows.
+- Debug sessions live in the editor server, so breakpoints, stepping and variables are in Neovim and shared with the agent.
+
+## Several agents
+
+- Agents you start yourself run side by side in herdr, each with its own session and, optionally, its own task.
+- Scouts are hidden, read-only and short-lived, and run on a cheaper model ([ADR-0008](adr/0008-scouts-helpers-and-one-writer-per-workspace.md)).
+  They return a short answer, so their searching stays out of the asking agent's context.
+- Helpers are full Castro agents in their own herdr panes, for anything that writes code or runs long, and each can use a different model.
+  They start in the background, herdr notifies you when they finish or need you, and their result note reaches the agent that started them as a message.
+- Only one agent writes in a workspace at a time.
+  A helper that writes while the agent that started it keeps working gets its own worktree and editor server, and its branch is merged back when you accept its work.
+  Castro warns when a second writing agent starts in a workspace, and offers it a worktree.
+
+## Providers and accounts
+
+- Each project, or a folder of projects such as `~/projects/work`, has an account list: the accounts it may use, in order of preference ([ADR-0009](adr/0009-accounts-allowed-per-project-and-switched-by-choice.md)).
+- Castro manages several accounts at the same provider, since pi keeps one login per provider name.
+- When the current account hits a limit, Castro asks which listed account to continue on, at the same provider or another, or whether to wait for the reset and resume then.
+  It never switches on its own.
+- After you choose, Castro hands off to a continued session on the new account if the context is past the handoff threshold, and otherwise switches in place at the end of the turn.
+- One key or `/account` switches provider, account or model at any time, with the same handoff rule.
+- Castro supports the logins pi supports, API keys and subscription logins, but does not ship anything that disguises requests as another product's.
+
+## Usage
+
+- Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
+  Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
+- The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
+- The account picker shows every listed account with what is left and when it resets.
+- herdr's sidebar shows each agent's account and usage on its row.
+- `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side.
+- Warnings are configurable, for example when an account passes 80% of a limit window or a task's API spend passes an amount you set.
+
+## Keybindings
+
+- The keymap is one file with three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, open a file by name, search everywhere, switch account and toggle unfocused.
+    They become herdr bindings that call Castro.
+  - editor shortcuts are IDE actions in Neovim.
+  - agent shortcuts belong to the Castro agent.
+- `castro keys` writes the WezTerm, herdr, Neovim and pi configurations from the keymap, and refuses a key that is already taken in another layer.
+- The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations, Alt+F7 usages, F7 and F8 stepping, Cmd+F8 breakpoint), working in every Neovim mode.
+  Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
+- Cmd shortcuts need the Kitty keyboard protocol turned on in WezTerm, which `castro keys` does.
+- Cmd+click becomes Ctrl+click, and Rider's Shift Shift becomes a regular shortcut, because terminals cannot pass either on.
+
+## Neovim configuration
+
+- Castro owns a small configuration of about 20 plugins, pinned in a lockfile, modelled on LazyVim without depending on it ([ADR-0012](adr/0012-own-neovim-configuration-modelled-on-lazyvim.md)).
+- Starting plugin set:
+  - language servers through Neovim's built-in client, with roslyn.nvim for C# and easy-dotnet.nvim for .NET project tasks
+  - completion and syntax: blink.cmp and Tree-sitter
+  - files and search: snacks.nvim's picker and explorer
+  - git and review: gitsigns and diffview
+  - debugging: nvim-dap with nvim-dap-view
+  - formatting: conform.nvim
+  - key hints: which-key
+  - theme: rose-pine, matching WezTerm
+  - castro.nvim: Castro's own plugin, holding the agent's editor tools, the location line, sending to the agent, applying agent edits and checkpoint review
+- Every shortcut comes from the keymap; plugins are managed by `vim.pack` and its lockfile.
+
+## Processes
+
+- Castro has no background service ([ADR-0011](adr/0011-no-background-service.md)).
+- The first Castro command that needs a workspace's editor server starts it, detached from any pane, and records where to reach it.
+  A command that finds it dead starts a new one.
+- The herdr plugin stops an editor server when its workspace closes.
+  An editor server with no editor attached and no agent activity for a few hours stops itself.
+- Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
+- The herdr plugin provides:
+  - actions that open the editor, the runs tab, the usage dashboard and the account picker
+  - the editor pane
+  - the link handler that opens a Ctrl+clicked file reference in the editor
+  - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
+
+## Repository and tooling
+
+- TypeScript on Node 24 for everything outside Neovim, and Lua for the Neovim configuration and castro.nvim ([ADR-0013](adr/0013-typescript-on-node-outside-neovim.md)).
+- One repository:
+  - `src/`: the `castro` command and its pi extensions, as one TypeScript package, split only when something needs to stand alone
+  - `nvim/`: the Neovim configuration and castro.nvim
+  - `herdr-plugin/`: the manifest and the thin scripts that call `castro`
+  - `docs/`: vocabulary, decisions and this specification
+- Frequently used commands start from a small entry point that loads only what they need, never pi unless they start an agent, and use Node's compile cache.
+- Tests at four levels:
+  - unit tests with vitest
+  - pi integration tests: real pi sessions with Castro's extensions, driven by pi's scripted test model (`fauxProvider`), so they spend no tokens; these gate pi upgrades
+  - Neovim tests: a real headless Neovim driven over RPC, covering castro.nvim, edits through the editor server and checkpoints
+  - end-to-end tests in a throwaway named herdr session, covering the plugin, runs and helpers
+- macOS only, until there is a reason for Linux.
+- A private GitHub repository until Castro is the everyday tool, with CI on macOS runners.
+- An automated job moves Castro to each new pi version and merges only when the tests pass.
+- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, as pi's own installer does.
+
+## Risks
+
+- Debugging MAUI apps on Android and iOS relies on community debuggers that are much rougher than Rider's.
+  Prove it on a work app before relying on it.
+- Using Claude subscription logins outside Claude Code, and switching between several subscriptions at the same provider, may breach the providers' terms.
+  Castro only switches when you ask.
+- Cmd shortcuts passing through WezTerm, herdr and the app in the pane is confirmed only from documentation.
+  Prove it first, with Ctrl+Alt shortcuts as the fallback.
+- Ctrl+click on file references in the agent pane depends on how pi and herdr share mouse input.
+  Prove it early.
+- Roslyn running inside the editor server for a large solution, shared with the agent, has not been measured.
+  Prove its speed and memory use on a large work solution.
+
+## Build plan
+
+Continuity comes right after the skeleton: it is what was missing, it depends on nothing risky, and every later phase is then built with tasks and handoffs working.
+Each phase ends with its tests passing at every level it touches.
+
+### Phase 0: prove the risky assumptions
+
+Short, throwaway experiments; each records its finding in this specification or an ADR.
+
+1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
+   If they do not, the default keymap moves to Ctrl+Alt shortcuts.
+2. Ctrl+click on a file reference in the agent pane opens it in the editor through herdr's link handler.
+   If pi's mouse handling prevents it, find the alternative before Phase 1.
+3. A headless editor server with an editor attached, and a pi extension asking Roslyn for definitions and usages through it, on a large work solution.
+   Record response times and memory use.
+4. pi started from a `castro` entry point through `main()` with an inline extension and its own settings folder, reporting state and its resume command to herdr.
+   Done when herdr shows the agent's state and restores it after a server restart.
+5. Debugging a MAUI app on Android with a community debugger, on a work app.
+   Done when a breakpoint is hit and variables can be read; otherwise MAUI debugging is recorded as unsupported for now.
+
+### Phase 1: a skeleton for daily use
+
+- The `castro` command on a pinned pi with its own settings folder, and `castro install` for pi packages.
+- The repository with all four test levels, CI on macOS, the automated pi upgrade job, and `castro update` and `castro rollback`.
+- Editor servers started when needed and stopped when idle; the herdr plugin with the editor pane, the link handler, the workspace-close hook and the startup tidy-up.
+- The Neovim configuration with the C#, TypeScript and Python language servers, and a first castro.nvim.
+- The location line, unfocused, sending the selection and errors to the agent, and clickable file references.
+- The first editor tools for the agent: definitions, usages and diagnostics.
+- The keymap file and `castro keys`, with a starter set.
+- herdr reporting: the agent's state and its resume command.
+
+Done when Castro replaces plain pi for daily work.
+
+### Phase 2: continuity
+
+- Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr.
+- Briefings for new sessions.
+- Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
+- Lessons: proposals, approval, the index and the private per-project store.
+- Searching session history.
+
+Done when a full day of work runs through automatic handoffs without pointing an agent at anything.
+
+### Phase 3: edits and review
+
+- Edit and write tools that go through the editor server for open files and straight to disk otherwise.
+- A checkpoint every turn, review by turn, session or task in diffview, and reverting hunks to a checkpoint.
+- The "ask before editing" switch.
+
+### Phase 4: running and debugging
+
+- Discovering run configurations, the run file, the runs tab, and the agent's run tools.
+- Debugging through the editor server, the agent's debugger tools, and sending the current debugger frame to the agent.
+- `castro runs import rider`.
+
+Done when Rider is no longer needed to run and debug the web projects.
+
+### Phase 5: accounts and usage
+
+- Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
+- Recording usage, the status line, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings.
+
+### Phase 6: several agents
+
+- Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the warning when a second writing agent starts.
+
+### Phase 7: the full keymap and remaining editor tools
+
+- The full Rider-style keymap, and the remaining editor tools: implementations, symbols and rename.

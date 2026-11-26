@@ -1,0 +1,175 @@
+# Castro
+
+Castro is an agent-native development environment that lives entirely in the terminal.
+It reuses existing tools for the heavy lifting and adds what none of them provide on their own.
+
+## Language
+
+### Core
+
+**Castro**:
+The whole environment: the reused tools plus everything Castro adds on top of them.
+_Avoid_: the IDE, the app
+
+**Reused tool**:
+An existing program Castro runs instead of building, such as herdr, the editor, the agent harness, a language server or a debug adapter.
+_Avoid_: tool (on its own, which means a capability the model can call), plugin, component
+
+**Project**:
+One codebase, identified by its repository, which may be checked out as several workspaces.
+_Avoid_: repo, codebase
+
+**Workspace**:
+One checkout of a project, either its main checkout or one of its worktrees, shown as one herdr workspace.
+_Avoid_: project (when meaning the checkout), folder
+
+**Agent harness**:
+The program that runs an agent: it calls the model, runs the agent's tools and records its session.
+Castro has exactly one agent harness, pi.
+_Avoid_: agent CLI, coding agent (when meaning the program)
+
+**Session**:
+One continuous conversation with the agent harness, recorded as it happens.
+_Avoid_: conversation, chat, thread, herdr session (herdr's persistent server, a different thing)
+
+**Task**:
+One piece of work with a goal and an end, such as a ticket, a feature, a bugfix or an investigation.
+A task belongs to a project and carries its task state across any number of sessions.
+Tasks are optional: research, planning and grilling sessions often have none.
+_Avoid_: feature (as the unit of work), ticket, job
+
+**New session**:
+A session that does not continue another one.
+It starts with a briefing.
+_Avoid_: fresh session (used loosely for continued sessions too)
+
+**Continued session**:
+A session that carries on from another through a handoff.
+It keeps that session's task and starts from the handoff instead of a briefing.
+
+**Briefing**:
+The short context a new session starts with: the project's open tasks and what its last few sessions did, one line each.
+_Avoid_: digest, recap, summary
+
+**Handoff**:
+The note a session leaves for the continued session that carries on its work.
+Castro writes one automatically when the context grows past the handoff threshold or an account switch happens with a large context, and on request.
+_Avoid_: compaction, summary, task state (a handoff is written from the task state, not the same thing)
+
+**Compaction**:
+pi's in-place summarizing of older messages within one session.
+In Castro it is only a safety net for a run that overflows before its turn ends.
+_Avoid_: handoff
+
+### Providers
+
+**Provider**:
+A service that serves models, such as Anthropic, OpenAI or GitHub Copilot.
+_Avoid_: vendor, API
+
+**Account**:
+One login or API key at one provider, such as your personal Claude subscription or a work API key.
+_Avoid_: profile, credential, subscription (a subscription is one kind of account)
+
+**Account list**:
+The accounts a project, or a folder of projects, may use, in order of preference.
+_Avoid_: allowlist, pool
+
+**Limit window**:
+A provider's allowance for an account over a period, such as Claude's 5-hour and weekly limits, which resets at a known time.
+_Avoid_: quota, rate limit
+
+### Agents
+
+**Subagent**:
+An agent started by another agent; always either a scout or a helper.
+
+**Scout**:
+A hidden, read-only subagent that answers one question for another agent with a short answer.
+_Avoid_: explorer, subagent (on its own)
+
+**Helper**:
+A full Castro agent that another agent starts to do a piece of work, in its own herdr pane.
+_Avoid_: worker, child agent, subagent (on its own)
+
+**Result note**:
+What a helper leaves for the agent that started it when it finishes.
+_Avoid_: handoff, report
+
+### Memory
+
+**Short-term memory**:
+What the agent is working with right now: the session's context plus the active task state.
+
+**Long-term memory**:
+Everything that outlives the work at hand: preferences, project knowledge, lessons and session history.
+
+**Preferences**:
+How you like agents to work, whatever the project.
+_Avoid_: rules, global memory, user memory
+
+**Project knowledge**:
+What is true about a project for anyone working on it: conventions, architecture, vocabulary and decisions.
+_Avoid_: docs (on its own), project memory
+
+**Lesson**:
+Something learned the hard way in a project that is not documentation, such as a gotcha, a dead end or a required order of steps.
+Lessons are private, shared by all of a project's workspaces, and kept only once you approve them.
+_Avoid_: note, learning, memory (on its own)
+
+**Task state**:
+The working record of one task: its goal, plan, what is done and what is left, open questions and key files.
+_Avoid_: handoff, scratchpad, progress notes
+
+**Session history**:
+The recorded sessions of the past, searched only when asked.
+_Avoid_: transcripts, logs, chat history
+
+### Editing
+
+**Editor server**:
+The background Neovim that Castro keeps running for one workspace.
+It holds the open files, language servers and debug sessions that you and the agent share.
+_Avoid_: nvim instance, language host, daemon
+
+**Editor**:
+Neovim as you see it in a pane: a window onto a workspace's editor server.
+Closing it leaves the editor server and everything in it running.
+_Avoid_: IDE
+
+**Checkpoint**:
+A snapshot of a workspace's files that Castro takes at the start of every turn, so any turn, session or task can be reviewed and undone.
+_Avoid_: commit, stash, backup
+
+**Location line**:
+The one line added to a message you send, saying where you are in the editor: the file and line, the selection and the error count.
+It is left out while you are unfocused, which one key toggles.
+_Avoid_: editor context, cursor info
+
+### Keys
+
+**Keymap**:
+Castro's single keybindings file, with global, editor and agent sections, from which every tool's shortcuts are written.
+_Avoid_: keybindings config, shortcuts file
+
+**Global shortcut**:
+A shortcut from the keymap's global section, which works in any pane.
+_Avoid_: hotkey
+
+### Running
+
+**Run configuration**:
+Something Castro knows how to start, either found in a project's existing files or defined in its run file.
+_Avoid_: launch config, profile, task (a task is a piece of work)
+
+**Run file**:
+Castro's small per-project file for what existing run configurations cannot express, such as run groups, readiness signals and device targets.
+_Avoid_: Castro format, overlay, config
+
+**Run group**:
+Run configurations that start together, in a set order.
+_Avoid_: compound, multi-launch
+
+**Run**:
+A started run configuration, shown in its own herdr pane.
+_Avoid_: process, job, task
