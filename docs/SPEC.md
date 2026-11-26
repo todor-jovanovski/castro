@@ -174,6 +174,11 @@ Memory loads once at session start and does not change mid-session, so the provi
   - editor shortcuts are IDE actions in Neovim.
   - agent shortcuts belong to the Castro agent.
 - `castro keys` writes the WezTerm, herdr, Neovim and pi configurations from the keymap, and refuses a key that is already taken in another layer.
+  - Neovim's configuration and pi's keybindings are Castro's own, so it writes them whole.
+  - WezTerm and herdr configuration is yours, so Castro touches it in one marked place each: one line in `~/.wezterm.lua` that loads a file Castro generates, added once you agree, and a marked section at the end of herdr's `config.toml`, which herdr cannot include from elsewhere.
+    The rest of both files is never changed, a backup is kept before Castro's first change to each, and `castro keys --remove` takes both out again.
+  - Clashes are checked against WezTerm's effective keys (`wezterm show-keys`), herdr's defaults and your herdr configuration, and the other layers.
+  - Castro checks at startup that its herdr section is still there, since `herdr config reset-keys` removes it, and offers to restore it.
 - The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
   It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one Cmd chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.

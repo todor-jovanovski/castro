@@ -53,6 +53,7 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 ### 6. The keymap
 
 - The keymap file and its starter set, and `castro keys`, which writes WezTerm's, herdr's, Neovim's and pi's keybindings and refuses a key taken in another layer.
+- WezTerm and herdr configuration is touched in one marked place each, as the spec's Keybindings section describes, with a backup, removal, and the startup check for herdr's section.
 - It comes before the agent's editor features, so they get their keys from the keymap rather than from bindings written for the moment.
 
 ### 7. The agent and the editor
@@ -110,6 +111,5 @@ docs/
 
 These are decided one at a time before building, and this section shrinks as they are.
 
-- How `castro keys` writes into configuration you own: WezTerm can load a generated file from one line in `~/.wezterm.lua`, but herdr's `config.toml` has no includes, so Castro would manage a marked section of it.
 - Which editor server a C# workspace pins when it has several solutions.
 - The starter keymap.

@@ -13,5 +13,6 @@ It uses no function keys, since they are not on every keyboard; the actions Ride
 ## Consequences
 
 - The generated configurations are outputs: editing them by hand is lost on the next `castro keys`.
+- Configuration files you own, WezTerm's and herdr's, are changed in one marked place each, and the rest of them stays yours.
 - Cmd shortcuts need the Kitty keyboard protocol in WezTerm, and WezTerm's own default must be removed for each Cmd key the keymap uses.
 - Cmd+click and Rider's Shift Shift cannot work in a terminal; Ctrl+click and a regular shortcut replace them.
