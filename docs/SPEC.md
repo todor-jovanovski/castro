@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 of the build plan is in progress; experiments 1 to 4 are done.
+Status: Phase 0 experiments 1 to 4 are done, and planning Phase 1 is next; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
