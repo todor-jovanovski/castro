@@ -326,6 +326,8 @@ What follows from them:
 
 ### Phase 1: a skeleton for daily use
 
+The order of work, repository layout and test setup are in the [Phase 1 plan](phase-1-plan.md).
+
 - The `castro` command on a pinned pi with its own settings folder, and `castro install` for pi packages.
 - `castro import` for pi and Claude Code setups, and the offers to import.
 - The repository with all four test levels, CI on macOS, the automated pi upgrade job, and `castro update` and `castro rollback`.
