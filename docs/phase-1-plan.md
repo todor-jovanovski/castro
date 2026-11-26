@@ -39,7 +39,9 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 
 ### 4. Editor servers and the Neovim configuration
 
-- Castro's Neovim configuration in `nvim/`: the starting plugin set, pinned with `vim.pack`'s lockfile, and the C#, TypeScript and Python language servers.
+- Castro's Neovim configuration in `nvim/`: the starting plugin set, pinned with `vim.pack`'s lockfile.
+- Tools through mason.nvim at the versions in Castro's tool lockfile, installed in the background by the editor server for what its workspace needs, and the offer to install a language server for a file type Castro has not configured.
+- The C#, TypeScript and Python language servers configured as LazyVim does: Roslyn, vtsls, and basedpyright with ruff.
 - Editor server lifecycle ([ADR-0011](adr/0011-no-background-service.md)): the first command that needs one starts it detached, at a socket path derived from the workspace, under a lock so two commands never start two; a dead one is replaced; one with no editor attached and no agent activity for a few hours stops itself.
 - `castro editor`, which attaches an editor to the workspace's editor server with `--remote-ui`, starting the server if needed.
 
@@ -60,10 +62,10 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 - Clickable file references: `path:line` in the agent's text through pi's Markdown transformer, and the paths in tool headers through renderers that replace only the headers.
 - The location line and unfocused, and sending the selection and errors from the editor to the agent.
 
-### 8. Releases and pi upgrades
+### 8. Releases and upgrades
 
 - `castro update` and `castro rollback` from tagged GitHub releases, once you have put the repository on GitHub.
-- The automated pi upgrade job.
+- The automated upgrade job for pi, Neovim plugins and mason tools.
 
 ## Repository layout
 
@@ -108,7 +110,6 @@ docs/
 
 These are decided one at a time before building, and this section shrinks as they are.
 
-- How language servers are installed: mason.nvim, as LazyVim does, or by Castro itself.
 - How `castro keys` writes into configuration you own: WezTerm can load a generated file from one line in `~/.wezterm.lua`, but herdr's `config.toml` has no includes, so Castro would manage a marked section of it.
 - Which editor server a C# workspace pins when it has several solutions.
 - The starter keymap.

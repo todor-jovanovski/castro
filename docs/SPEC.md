@@ -184,7 +184,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 - Castro owns a small configuration of about 20 plugins, pinned in a lockfile, modelled on LazyVim without depending on it ([ADR-0012](adr/0012-own-neovim-configuration-modelled-on-lazyvim.md)).
 - Starting plugin set:
-  - language servers through Neovim's built-in client, with roslyn.nvim for C# and easy-dotnet.nvim for .NET project tasks
+  - language servers through Neovim's built-in client and nvim-lspconfig's configurations, with roslyn.nvim for C# and easy-dotnet.nvim for .NET project tasks
+  - tools through mason.nvim: language servers, debug adapters, formatters and linters
   - completion and syntax: blink.cmp and Tree-sitter
   - files and search: snacks.nvim's picker and explorer
   - git and review: gitsigns and diffview
@@ -194,6 +195,10 @@ Memory loads once at session start and does not change mid-session, so the provi
   - theme: rose-pine, matching WezTerm
   - castro.nvim: Castro's own plugin, holding the agent's editor tools, the location line, sending to the agent, applying agent edits and checkpoint review
 - Every shortcut comes from the keymap; plugins are managed by `vim.pack` and its lockfile.
+- mason installs tools at the versions pinned in Castro's tool lockfile, never its latest.
+  An editor server installs what its workspace needs in the background, such as Roslyn for a solution, and the agent's editor tools wait for the install rather than fail.
+- Opening a file type Castro has not configured offers to install a matching language server from mason's registry, configured by nvim-lspconfig, so any language mason knows is supported.
+- The languages configured first follow LazyVim: Roslyn for C#, vtsls for TypeScript, and basedpyright with ruff for Python.
 
 ## Processes
 
@@ -228,6 +233,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - CI runs on GitHub's hosted macOS runners, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch.
   While the repository is private, those runners are paid by the minute beyond a small monthly allowance, so CI runs on merges to `main`, release tags and pi upgrades rather than on every push; the full suite also runs locally before every commit.
 - An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
+  The same job moves Neovim plugins and mason tools to new versions, also only when the tests pass.
 - Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, as pi's own installer does.
 
 ## Risks
