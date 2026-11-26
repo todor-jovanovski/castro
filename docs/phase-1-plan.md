@@ -30,7 +30,7 @@ If herdr does not pass it on, file links fall back to `file://` and the plain-cl
 
 ### 3. Castro as your daily agent
 
-- The installed layout of ADR-0004: versions side by side under `~/.castro/install`, a `castro` launcher on the `PATH`, and installing from a local build.
+- The installed layout of ADR-0004: versions side by side under `~/.castro/install`, a `castro` launcher on the `PATH`, and installing from a local build, which stays the way to try a build during development.
 - pi's settings folder at `~/.castro/agent`, `piConfig` naming Castro, and projects' `.castro` folders.
 - herdr reporting, rewritten from experiment 4: state from pi's events, the resume command as `castro --session <session file path>`, and releasing the pane only on a real quit.
 - `castro install`, and `castro import` with its offers ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
@@ -62,7 +62,7 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 
 ### 8. Releases and pi upgrades
 
-- `castro update` and `castro rollback` from tagged releases.
+- `castro update` and `castro rollback` from tagged GitHub releases, once you have put the repository on GitHub.
 - The automated pi upgrade job.
 
 ## Repository layout
@@ -89,7 +89,8 @@ docs/
 - pi integration tests: the built `castro`, driven by pi's scripted test model through a test-only extension, so they test what ships.
 - Neovim tests: a real headless Neovim with Castro's configuration, driven over RPC with Castro's own client; C# against a small fixture solution with Roslyn.
 - End-to-end tests: a throwaway herdr server and session under a throwaway home folder, so the plugin they register never reaches your sessions; herdr's CLI drives panes, and mouse clicks are sent to a nested client as terminal mouse reports.
-- CI runs all four levels on macOS runners, installing pinned versions of Node, Neovim, herdr, .NET and Roslyn's language server.
+- The full suite runs locally before every commit.
+- CI runs all four levels on GitHub's hosted macOS runners, on merges to `main`, release tags and pi upgrades, installing pinned versions of Node, Neovim, herdr, .NET and Roslyn's language server on a clean Mac each time.
 
 ## Where the Phase 0 findings land
 
@@ -107,7 +108,6 @@ docs/
 
 These are decided one at a time before building, and this section shrinks as they are.
 
-- Where Phase 1 installs Castro from: local builds only, or GitHub releases, which needs the repository on GitHub.
 - How language servers are installed: mason.nvim, as LazyVim does, or by Castro itself.
 - How `castro keys` writes into configuration you own: WezTerm can load a generated file from one line in `~/.wezterm.lua`, but herdr's `config.toml` has no includes, so Castro would manage a marked section of it.
 - Which editor server a C# workspace pins when it has several solutions.

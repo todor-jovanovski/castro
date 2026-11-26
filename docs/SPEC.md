@@ -224,7 +224,9 @@ Memory loads once at session start and does not change mid-session, so the provi
   - Neovim tests: a real headless Neovim driven over RPC, covering castro.nvim, edits through the editor server and checkpoints
   - end-to-end tests in a throwaway named herdr session, covering the plugin, runs and helpers
 - macOS only, until there is a reason for Linux.
-- A private GitHub repository until Castro is the everyday tool, with CI on macOS runners.
+- A private GitHub repository until Castro has a stable version, then a public one.
+- CI runs on GitHub's hosted macOS runners, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch.
+  While the repository is private, those runners are paid by the minute beyond a small monthly allowance, so CI runs on merges to `main`, release tags and pi upgrades rather than on every push; the full suite also runs locally before every commit.
 - An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
 - Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, as pi's own installer does.
 
