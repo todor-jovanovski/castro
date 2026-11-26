@@ -19,6 +19,7 @@ Everything runs inside herdr.
 - pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
+- Castro and pi are built into one bundle with pi's own build script, taken from the pinned release and patched for Castro ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
 
 ## Carried over from pi
 
@@ -204,7 +205,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - end-to-end tests in a throwaway named herdr session, covering the plugin, runs and helpers
 - macOS only, until there is a reason for Linux.
 - A private GitHub repository until Castro is the everyday tool, with CI on macOS runners.
-- An automated job moves Castro to each new pi version and merges only when the tests pass.
+- An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
 - Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, as pi's own installer does.
 
 ## Risks
@@ -288,10 +289,17 @@ Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry]
 - pi's own messages still name the `pi` command, such as the exit hint `pi --session <id>`.
   The name comes from pi's `package.json`, which is meant to be changed only by source forks.
 
+While planning Phase 1, the startup cost was measured again, as the time until Castro's code is loaded, with one pi package installed: about 315 ms through pi's public export, 145 ms through pi's prebuilt bundle with Castro's code loaded by pi's extension loader, and 125 ms with Castro and pi built into one bundle.
+
+- pi's build script, taken from its release tag and patched in 8 lines for the installed package layout, reproduces the bundle in pi's npm package from the package and pi's installer lockfile: the same 86 files and names, identical self-contained workers, and sizes within 0.1%.
+- Given its own `package.json` with `piConfig.name` set to `castro`, that bundle names itself `castro` in its help and reads `CASTRO_CODING_AGENT_DIR`, and it ran a session with the scripted test model.
+- pi's build script changed 17 times between August 22 and October 12, 2026, and not at all in the five releases since.
+
+Castro is therefore built that way ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
+
 Open for Phase 1:
 
-- How Castro is built against pi: the unbundled export, pi's prebuilt bundle, or a bundle built the way pi builds its own.
-- Whether to live with pi's command name in its messages, or ask pi upstream for an option.
+- With Castro's own `piConfig`, pi names itself `castro` in almost every message, but about eight messages hardcode `pi`; and the project folder pi reads, `.pi`, can stay shared with pi or become `.castro`.
 - What a plain click on a file reference in fullscreen pi should do: accept macOS `open`, ask pi upstream for a hook that handles link clicks, or run pi in its regular TUI mode, where a plain click does nothing.
 
 ### Phase 1: a skeleton for daily use
