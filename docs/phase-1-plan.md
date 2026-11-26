@@ -108,6 +108,53 @@ docs/
 - Registering a herdr plugin reaches every session of the user: end-to-end tests run under a throwaway home folder (milestone 2), which is still to be verified.
 - Roslyn's background builds rewrite generated files: recorded for checkpoints in Phase 3, not Phase 1.
 
+## Starter keymap (proposed)
+
+The starter keymap covers what exists by the end of Phase 1, using Rider's macOS shortcuts where Rider has one without a function key.
+No layer except WezTerm uses Cmd chords today: herdr's defaults sit behind Ctrl+B, pi's are Ctrl and Alt chords, and Vim never uses Cmd, so Cmd chords clash only with WezTerm's defaults and macOS.
+
+Global shortcuts, as herdr bindings, work in every pane:
+
+| Action | Key | Rider |
+|---|---|---|
+| Switch between this workspace's editor and agent, opening either if it is missing | Cmd+Esc | none; Claude Code's IDE plugins use Cmd+Esc to reach the agent |
+| Go to file | Cmd+Shift+O | same |
+| Search everywhere: files, symbols and actions | Cmd+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
+| Find in files | Cmd+Shift+F | same |
+| Toggle unfocused | Cmd+Shift+U | none |
+
+Editor shortcuts work in every Neovim mode:
+
+| Action | Key | Rider |
+|---|---|---|
+| Go to declaration | Cmd+B | same |
+| Find usages | Cmd+U | Option+F7; Rider's Cmd+U, go to super method, gets another key when Phase 7 adds it |
+| Go to symbol | Cmd+Option+O | same |
+| Go to type | Cmd+O | same |
+| Recent files | Cmd+E | same |
+| File structure | Cmd+7 | Cmd+F12; Cmd+7 is Rider's Structure window |
+| Back, forward | Cmd+[, Cmd+] | same |
+| Next, previous error | Cmd+J, Cmd+Shift+J | F2, Shift+F2 |
+| Error description | Cmd+I | Cmd+F1 |
+| Quick documentation | Cmd+D | F1; Rider's Cmd+D duplicates a line, which stays Vim's |
+| Parameter info | Cmd+P | same |
+| Context actions and quick fixes | Option+Enter | same |
+| Reformat | Cmd+Option+L | same |
+| Comment | Cmd+/ | same |
+| Go to line | Cmd+L | same |
+| Find action | Cmd+Shift+A | same |
+| Close tab | Cmd+W | same |
+| Switcher | Ctrl+Tab | same |
+| File explorer | Cmd+1 | same |
+| Problems | Cmd+6 | same |
+| Git | Cmd+9 | same |
+| Send the selection, or the error under the cursor, to the agent | Cmd+Option+K | none; Claude Code's IDE plugins use Cmd+Option+K to share a selection |
+| Switch C# solution | Cmd+Shift+S | none |
+
+The agent keeps pi's own shortcuts, none of which use Cmd.
+
+Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs would be reached only from its menu or tab bar.
+
 ## Decisions still open
 
 These are decided one at a time before building, and this section shrinks as they are.
