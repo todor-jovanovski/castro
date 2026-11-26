@@ -1,0 +1,97 @@
+import { Terminal } from "@xterm/headless";
+import { type IPty, spawn } from "node-pty";
+
+export interface TerminalOptions {
+	cwd: string;
+	env: Record<string, string>;
+	cols?: number;
+	rows?: number;
+}
+
+export interface TerminalExit {
+	exitCode: number;
+	signal?: number;
+}
+
+/**
+ * A program running in a pseudo-terminal, with its output kept as a screen by a headless xterm.js, which also answers
+ * the program's terminal queries as a real terminal would.
+ */
+export class TerminalSession {
+	readonly exited: Promise<TerminalExit>;
+	readonly #pty: IPty;
+	readonly #terminal: Terminal;
+	#running = true;
+
+	private constructor(pty: IPty, terminal: Terminal) {
+		this.#pty = pty;
+		this.#terminal = terminal;
+		pty.onData((data) => terminal.write(data));
+		terminal.onData((data) => {
+			if (this.#running) pty.write(data);
+		});
+		this.exited = new Promise((resolve) =>
+			pty.onExit((exit) => {
+				this.#running = false;
+				resolve(exit);
+			}),
+		);
+	}
+
+	static start(command: string, args: string[], options: TerminalOptions): TerminalSession {
+		const cols = options.cols ?? 120;
+		const rows = options.rows ?? 40;
+		const pty = spawn(command, args, {
+			name: "xterm-256color",
+			cols,
+			rows,
+			cwd: options.cwd,
+			env: { TERM: "xterm-256color", ...options.env },
+		});
+		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }));
+	}
+
+	/** The visible screen, one line per row, without trailing spaces. */
+	screen(): string {
+		const buffer = this.#terminal.buffer.active;
+		const lines: string[] = [];
+		for (let row = 0; row < this.#terminal.rows; row++) {
+			lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+		}
+		return lines.join("\n");
+	}
+
+	async waitForScreen(expected: string | RegExp, timeoutMs = 10_000): Promise<string> {
+		const deadline = Date.now() + timeoutMs;
+		while (Date.now() < deadline) {
+			const screen = this.screen();
+			if (typeof expected === "string" ? screen.includes(expected) : expected.test(screen)) return screen;
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		throw new Error(`The screen never showed ${expected}; it shows:\n${this.screen()}`);
+	}
+
+	async waitForExit(timeoutMs = 20_000): Promise<TerminalExit> {
+		let timer: NodeJS.Timeout | undefined;
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(
+				() => reject(new Error(`The program did not exit in ${timeoutMs} ms; the screen shows:\n${this.screen()}`)),
+				timeoutMs,
+			);
+		});
+		try {
+			return await Promise.race([this.exited, timeout]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	write(data: string): void {
+		this.#pty.write(data);
+	}
+
+	dispose(): void {
+		if (this.#running) this.#pty.kill();
+		this.#terminal.dispose();
+	}
+}

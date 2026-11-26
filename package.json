@@ -16,7 +16,7 @@
 		"typecheck": "tsc",
 		"test": "vitest run --project unit",
 		"test:all": "vitest run",
-		"test:pi": "vitest run --project pi",
+		"test:pi": "npm run build && vitest run --project pi",
 		"test:nvim": "vitest run --project nvim",
 		"test:e2e": "vitest run --project e2e",
 		"test:reproduce": "node build/reproduce.ts"
@@ -28,8 +28,10 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@types/node": "24.19.4",
+		"@xterm/headless": "6.0.0",
 		"diff": "9.0.0",
 		"esbuild": "0.28.2",
+		"node-pty": "1.2.0-beta.18",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}

@@ -12,6 +12,17 @@ export default defineConfig({
 		PI_VERSION: JSON.stringify(manifest.dependencies["@earendil-works/pi-coding-agent"]),
 	},
 	test: {
-		projects: [{ extends: true, test: { name: "unit", include: ["src/**/*.test.ts", "build/**/*.test.ts"] } }],
+		projects: [
+			{ extends: true, test: { name: "unit", include: ["src/**/*.test.ts", "build/**/*.test.ts"] } },
+			{
+				extends: true,
+				test: {
+					name: "pi",
+					include: ["test/pi/**/*.test.ts"],
+					globalSetup: ["test/support/castro-package.ts"],
+					testTimeout: 60_000,
+				},
+			},
+		],
 	},
 });

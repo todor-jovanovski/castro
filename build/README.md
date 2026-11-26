@@ -28,3 +28,5 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 
 - The build stops if the patch no longer applies to the script.
 - `npm run test:reproduce` builds pi without Castro and compares the result with the bundle in pi's npm package.
+- The smoke tests in `test/pi` load every lazily loaded file, the themes and the HTML export templates, and run sessions with pi's scripted test model.
+  Like every pi integration test, they run a copy of the package outside the repository, so nothing resolves from the repository's own `node_modules`.
