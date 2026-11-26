@@ -30,11 +30,26 @@ Castro runs pi's own interactive mode, so these work as they do in pi, inside Ca
 - MCP servers and pi packages, installed with `castro install`
 - the project trust prompt, `/tree`, `/fork`, model selection and thinking levels
 
+What pi reads from a project's `.pi` folder, Castro reads from the project's `.castro` folder instead, so a setup made for pi never reaches Castro unless you import it ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
+
+## Importing a setup
+
+- `castro import` lists what it finds in your pi and Claude Code setups, for yourself and for the current project, and copies only what you tick.
+- Nothing is imported automatically.
+  The first `castro` run offers an import once when it finds a pi setup, and a project with a `.pi` folder but no `.castro` folder gets a one-line offer at its first session; a "no" is remembered.
+- From pi: settings, packages (reinstalled from their sources at the same versions, with the files they keep in pi's folder), skills, prompt templates, themes, extensions, custom models, MCP servers, API keys and, unticked by default, sessions.
+- From Claude Code: skills, MCP servers, and slash commands as prompt templates.
+- Subscription logins are not copied, because pi saves a new refresh token on every refresh and two copies would log each other out.
+  Castro offers to sign in instead, or to move pi's login, which logs pi out.
+- Keybindings are never imported, because the keymap writes them.
+
 ## Storage
 
 These are defaults chosen while writing the build plan; they are easy to change before Phase 2.
 
 - Castro's settings folder is `~/.castro`; pi's own files (sessions, logins, packages) live in `~/.castro/agent`.
+- A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
+  Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
 - User-edited configuration is TOML: the keymap, the account lists and run files.
 - Memory meant for people to read is Markdown: task state, handoffs and lessons.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
@@ -296,15 +311,16 @@ While planning Phase 1, the startup cost was measured again, as the time until C
 - pi's build script changed 17 times between August 22 and October 12, 2026, and not at all in the five releases since.
 
 Castro is therefore built that way ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
+Its `piConfig` names it `castro` in all but about eight of pi's messages, which hardcode `pi` and stay as they are, and makes it read projects' `.castro` folders instead of `.pi`.
 
 Open for Phase 1:
 
-- With Castro's own `piConfig`, pi names itself `castro` in almost every message, but about eight messages hardcode `pi`; and the project folder pi reads, `.pi`, can stay shared with pi or become `.castro`.
 - What a plain click on a file reference in fullscreen pi should do: accept macOS `open`, ask pi upstream for a hook that handles link clicks, or run pi in its regular TUI mode, where a plain click does nothing.
 
 ### Phase 1: a skeleton for daily use
 
 - The `castro` command on a pinned pi with its own settings folder, and `castro install` for pi packages.
+- `castro import` for pi and Claude Code setups, and the offers to import.
 - The repository with all four test levels, CI on macOS, the automated pi upgrade job, and `castro update` and `castro rollback`.
 - Editor servers started when needed and stopped when idle; the herdr plugin with the editor pane, the link handler, the workspace-close hook and the startup tidy-up.
 - The Neovim configuration with the C#, TypeScript and Python language servers, and a first castro.nvim.

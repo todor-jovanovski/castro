@@ -28,6 +28,11 @@ The program that runs an agent: it calls the model, runs the agent's tools and r
 Castro has exactly one agent harness, pi.
 _Avoid_: agent CLI, coding agent (when meaning the program)
 
+**Setup**:
+The configuration you already have in another agent harness, such as pi or Claude Code, for yourself or for one project: settings, packages, skills, prompt templates, MCP servers, logins and sessions.
+Castro starts without it and brings over only what you choose to import.
+_Avoid_: config, profile, environment
+
 **Session**:
 One continuous conversation with the agent harness, recorded as it happens.
 _Avoid_: conversation, chat, thread, herdr session (herdr's persistent server, a different thing)
