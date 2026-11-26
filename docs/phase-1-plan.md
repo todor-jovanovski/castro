@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: draft, under review; nothing here is built yet.
+Status: every decision below is made and nothing is built yet.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -34,6 +34,7 @@ If herdr does not pass it on, file links fall back to `file://` and the plain-cl
 - pi's settings folder at `~/.castro/agent`, `piConfig` naming Castro, and projects' `.castro` folders.
 - herdr reporting, rewritten from experiment 4: state from pi's events, the resume command as `castro --session <session file path>`, and releasing the pane only on a real quit.
 - `castro install`, and `castro import` with its offers ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
+- Outside herdr, `castro` works as a plain agent and skips reporting.
 
 At the end of this milestone you import your pi setup and switch to `castro`.
 
@@ -108,7 +109,7 @@ docs/
 - Registering a herdr plugin reaches every session of the user: end-to-end tests run under a throwaway home folder (milestone 2), which is still to be verified.
 - Roslyn's background builds rewrite generated files: recorded for checkpoints in Phase 3, not Phase 1.
 
-## Starter keymap (proposed)
+## Starter keymap
 
 The starter keymap covers what exists by the end of Phase 1, using Rider's macOS shortcuts where Rider has one without a function key.
 No layer except WezTerm uses Cmd chords today: herdr's defaults sit behind Ctrl+B, pi's are Ctrl and Alt chords, and Vim never uses Cmd, so Cmd chords clash only with WezTerm's defaults and macOS.
@@ -153,10 +154,5 @@ Editor shortcuts work in every Neovim mode:
 
 The agent keeps pi's own shortcuts, none of which use Cmd.
 
-Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs would be reached only from its menu or tab bar.
-
-## Decisions still open
-
-These are decided one at a time before building, and this section shrinks as they are.
-
-- The starter keymap.
+Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs are reached from its menu or tab bar; herdr's tabs are the ones in daily use.
+The keymap is easy to change later, so this set is a starting point to adjust with use.
