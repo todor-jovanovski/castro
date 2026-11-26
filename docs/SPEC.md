@@ -10,6 +10,8 @@ The agent keeps short- and long-term memory, renews its context before it bloats
 Providers and subscriptions are easy to switch, and usage is visible per provider.
 Everything runs inside herdr.
 
+Castro is the environment for all of its user's work, so it aims for a seamless experience and broad support for the languages, project types and tools developers use, and never settles for the quickest solution where a thorough one exists.
+
 ## Architecture
 
 - Castro reuses existing tools and builds only what spans them ([ADR-0001](adr/0001-reuse-tools-build-what-spans-them.md)).

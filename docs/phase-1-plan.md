@@ -8,6 +8,7 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 
 ## Principles
 
+- No corner is cut for the fastest or easiest solution: Castro is the environment for all of your work, so each part is built for a seamless experience and the broadest support it can reasonably have ([AGENTS.md](../AGENTS.md)).
 - Use Castro daily as early as possible: from milestone 3 on, every agent runs through `castro`, so problems show up in real work.
 - Each milestone ends with its tests passing at every level it touches, and with a short manual checklist whose results Castro writes to a log, not ones you report.
 - Code from `experiments/` is a starting point only; it is rewritten to the repository's standards, and `experiments/` is deleted at the end of Phase 1, except experiment 5's folder if it exists by then.
@@ -106,7 +107,6 @@ docs/
 
 These are decided one at a time before building, and this section shrinks as they are.
 
-- Whether the order of milestones is right.
 - Where Phase 1 installs Castro from: local builds only, or GitHub releases, which needs the repository on GitHub.
 - How language servers are installed: mason.nvim, as LazyVim does, or by Castro itself.
 - How `castro keys` writes into configuration you own: WezTerm can load a generated file from one line in `~/.wezterm.lua`, but herdr's `config.toml` has no includes, so Castro would manage a marked section of it.
