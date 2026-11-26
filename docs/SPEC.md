@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: design settled; the next step is Phase 0 of the build plan.
+Status: Phase 0 of the build plan is in progress; experiment 4 is done.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -227,6 +227,7 @@ Each phase ends with its tests passing at every level it touches.
 ### Phase 0: prove the risky assumptions
 
 Short, throwaway experiments; each records its finding in this specification or an ADR.
+Their code lives in `experiments/` until Phase 1 replaces it.
 
 1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
    If they do not, the default keymap moves to Ctrl+Alt shortcuts.
@@ -238,6 +239,31 @@ Short, throwaway experiments; each records its finding in this specification or 
    Done when herdr shows the agent's state and restores it after a server restart.
 5. Debugging a MAUI app on Android with a community debugger, on a work app.
    Done when a breakpoint is hit and variables can be read; otherwise MAUI debugging is recorded as unsupported for now.
+
+#### Findings
+
+Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry](../experiments/04-castro-entry/)).
+
+- `main(args, { extensionFactories })` runs pi's own interactive mode with inline extensions.
+  Castro sets `PI_CODING_AGENT_DIR` itself, whatever the caller's environment says, and skills from `~/.agents/skills` and `CLAUDE.md` files load as they do in pi.
+  Commands the agent runs inherit that variable, so a `pi` started from inside Castro uses Castro's folder.
+- Projects' `.pi` folders are shared with pi, because pi takes that name from its own `package.json`.
+- herdr shows the agent's state from pi's events: `agent_start` is working, `agent_settled` is idle, and `ui_prompt_start` and `ui_prompt_end` bracket blocked.
+- After a server restart, herdr reruns the resume command in the same pane and the session continues.
+- The resume command is `castro --session <session file path>`, not the session id.
+  pi writes the session file only after the first message, and `--session <id>` fails for a session that has none yet, while a path opens or starts the session there.
+  A path also opens a session from another directory without pi's fork prompt.
+- herdr keeps the last resume command it received until a newer one replaces it or the pane is released, so every report carries it.
+- pi ends a session with reason `quit` both when you quit and on SIGHUP or SIGTERM, which is what a herdr server restart sends.
+  Castro releases the pane only when you quit, by watching those signals itself; releasing on a restart would make herdr forget the resume command.
+- Starting the agent is slower than plain pi: `castro --version` takes about 300 ms against 130 to 170 ms for `pi --version`.
+  pi's public `main` export loads its unbundled modules, while the `pi` command runs a prebuilt bundle.
+  A naive single-file bundle of Castro reaches about 230 ms, but breaks pi's lookups relative to its package (it reports version 0.0.0).
+  Only commands that start an agent pay this, since the others never load pi.
+- pi's own messages still name the `pi` command, such as the exit hint `pi --session <id>`.
+  The name comes from pi's `package.json`, which is meant to be changed only by source forks.
+
+Open for Phase 1: how Castro is built against pi (the unbundled export, pi's prebuilt bundle, or a bundle built the way pi builds its own), and whether to live with pi's command name in its messages or ask pi upstream for an option.
 
 ### Phase 1: a skeleton for daily use
 
