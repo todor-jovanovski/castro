@@ -154,5 +154,5 @@ Editor shortcuts work in every Neovim mode:
 
 The agent keeps pi's own shortcuts, none of which use Cmd.
 
-Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs are reached from its menu or tab bar; herdr's tabs are the ones in daily use.
+Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs are reached from its menu or tab bar, while herdr's tabs keep their own keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.
