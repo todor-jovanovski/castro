@@ -8,6 +8,10 @@ import { EditorConnection } from "../../src/editor/rpc.ts";
 export interface TestEditorServerOptions {
 	/** Castro's Neovim. */
 	neovim: string;
+	/** Castro's Node and castro.js, which the editor server runs for what it asks castro to do. */
+	castro: { node: string; script: string };
+	/** Where tools are installed. */
+	toolsDir: string;
 	/** The folder holding Castro's configuration as nvim/, such as the built package. */
 	configHome: string;
 	/** The plugin folder for that configuration's lockfile. */
@@ -16,6 +20,8 @@ export interface TestEditorServerOptions {
 	env?: Record<string, string>;
 	/** Sets up the throwaway home folder before Neovim starts. */
 	prepareHome?: (home: string) => void;
+	/** The folder Neovim starts in, inside the throwaway home; the home itself by default. */
+	cwd?: string;
 }
 
 /**
@@ -49,10 +55,11 @@ export class TestEditorServer {
 			{ PATH: process.env.PATH, HOME: home, ...options.env },
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
 			"editor-server",
+			{ castro: options.castro, toolsDir: options.toolsDir },
 		);
 		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {
 			env,
-			cwd: home,
+			cwd: join(home, options.cwd ?? ""),
 			stdio: ["ignore", "ignore", "pipe"],
 		});
 		let stderr = "";

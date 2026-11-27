@@ -1,0 +1,60 @@
+// castro __editor <step>: what an editor server has Castro do for it, in a process of its own, so the editor server
+// never waits on a download or a compile. Every folder is named on the command line, by the editor server that knows
+// them; on success a step prints its result as JSON, and on failure what went wrong, for the editor to show.
+import { parseArgs } from "node:util";
+import { compileParsers } from "../editor/plugins.ts";
+import { ensureTool } from "../editor/tools/install.ts";
+import { readToolLockfile } from "../editor/tools/lockfile.ts";
+import { log } from "../log.ts";
+import { EDITOR_STEP_COMMAND } from "./route.ts";
+
+export async function runEditorStep(args: string[]): Promise<void> {
+	const [step, ...rest] = args;
+	const { values, positionals } = parseArgs({
+		args: rest,
+		allowPositionals: true,
+		options: {
+			"config-home": { type: "string" },
+			"tools-dir": { type: "string" },
+			plugins: { type: "string" },
+			neovim: { type: "string" },
+		},
+	});
+	try {
+		const configHome = required(values["config-home"], "--config-home");
+		const toolsDir = required(values["tools-dir"], "--tools-dir");
+		const installer = { toolsDir, node: process.execPath, log: (line: string) => log("editor", line) };
+		switch (step) {
+			case "ensure-tools": {
+				const lockfile = readToolLockfile(configHome);
+				const folders: Record<string, string> = {};
+				for (const name of positionals) {
+					const tool = lockfile.tools[name];
+					if (!tool) throw new Error(`Castro's tool lockfile pins no ${name}`);
+					folders[name] = await ensureTool(installer, name, tool);
+				}
+				console.log(JSON.stringify(folders));
+				break;
+			}
+			case "compile-parsers": {
+				const neovim = required(values.neovim, "--neovim");
+				const plugins = required(values.plugins, "--plugins");
+				await compileParsers({ ...installer, neovim, configHome }, plugins, positionals);
+				console.log(JSON.stringify(positionals));
+				break;
+			}
+			default:
+				throw new Error(`castro ${EDITOR_STEP_COMMAND}: no step ${step ?? ""}`);
+		}
+	} catch (error) {
+		const message = (error as Error).message;
+		log("editor", `${step} ${positionals.join(" ")} failed: ${message}`);
+		console.error(message);
+		process.exitCode = 1;
+	}
+}
+
+function required(value: string | undefined, option: string): string {
+	if (!value) throw new Error(`castro ${EDITOR_STEP_COMMAND} needs ${option}`);
+	return value;
+}

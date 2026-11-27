@@ -8,6 +8,8 @@ local M = {}
 ---@class castro.Neovim
 ---@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"lock-plugins"
 ---@field plugins string the plugin folder, laid out as an XDG data folder
+---@field castro { node: string, script: string }? for an editor server, how to run castro
+---@field toolsDir string? for an editor server, where tools are installed
 ---@field update boolean? in "lock-plugins", whether to move every plugin to its newest allowed version
 ---@field languages string[]? in "list-parsers", the languages whose parsers to list; all configured ones if empty
 ---@field sources table<string, string>? in "compile-parsers", each parser's checked source folder

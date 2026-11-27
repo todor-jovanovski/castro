@@ -14,6 +14,10 @@ export type NeovimMode = "editor-server" | "install-plugins" | "list-parsers" | 
 
 /** What a mode needs besides the folders; nvim/lua/castro/environment.lua describes each. */
 export interface NeovimSettings {
+	/** For an editor server: how to run castro, for what it asks castro to do. */
+	castro?: { node: string; script: string };
+	/** For an editor server: where tools are installed, ~/.castro/tools. */
+	toolsDir?: string;
 	update?: boolean;
 	languages?: string[];
 	sources?: Record<string, string>;

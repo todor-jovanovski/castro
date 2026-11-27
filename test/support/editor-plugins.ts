@@ -16,6 +16,8 @@ declare module "vitest" {
 	export interface ProvidedContext {
 		/** The plugin folder for the repository's plugin lockfile. */
 		editorPlugins: string;
+		/** Where the tools the tests install are kept between runs, as ~/.castro/tools keeps them. */
+		toolsDir: string;
 	}
 }
 
@@ -44,6 +46,7 @@ export default async function setup(project: TestProject): Promise<void> {
 			}
 		});
 		project.provide("editorPlugins", target);
+		project.provide("toolsDir", toolsDir);
 	} finally {
 		rmSync(configHome, { recursive: true, force: true });
 	}

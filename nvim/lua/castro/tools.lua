@@ -1,0 +1,85 @@
+-- The tools Castro configures, installed by castro itself from its tool lockfile (ADR-0018) the first time a
+-- workspace needs each, in a process of its own, so the editor server carries on meanwhile.
+local M = {}
+
+---@type castro.Neovim
+local castro
+local lockfile
+---@type table<string, string> each installed tool's folder
+local folders = {}
+---@type table<string, fun(folder: string?, err: string?)[]> what waits for a tool being installed
+local waiting = {}
+
+---@param settings castro.Neovim
+function M.setup(settings)
+  castro = settings
+  local path = vim.fs.joinpath(vim.fn.stdpath("config"), "castro-tools-lock.json")
+  lockfile = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+end
+
+--- The parsers whose sources the tool lockfile pins.
+---@return table<string, unknown>
+function M.parsers() return lockfile.parsers end
+
+--- The command that runs a tool's program, which must be installed: Node programs run on Castro's own Node.
+---@param name string the tool
+---@param command string? its program, the tool's own name by default
+---@return string[]
+function M.command(name, command)
+  local folder = assert(folders[name], name .. " is not installed")
+  local program = lockfile.tools[name].commands[command or name]
+  local path = vim.fs.joinpath(folder, program.path)
+  if program.runtime == "node" then return { castro.castro.node, path } end
+  return { path }
+end
+
+--- Calls back with the tool's folder once it is installed, or with why it could not be.
+---@param name string
+---@param callback fun(folder: string?, err: string?)
+function M.ensure(name, callback)
+  if folders[name] then return callback(folders[name]) end
+  if not lockfile.tools[name] then return callback(nil, "Castro's tool lockfile pins no " .. name) end
+  if waiting[name] then return table.insert(waiting[name], callback) end
+  waiting[name] = { callback }
+  vim.notify("Installing " .. name .. " " .. lockfile.tools[name].version, vim.log.levels.INFO)
+  M.run_castro({ "ensure-tools", name }, function(result, err)
+    if result then folders[name] = result[name] end
+    local callbacks = waiting[name]
+    waiting[name] = nil
+    if err then vim.notify("Could not install " .. name .. ": " .. err, vim.log.levels.ERROR) end
+    for _, waiter in ipairs(callbacks) do
+      waiter(folders[name], err)
+    end
+  end)
+end
+
+--- Runs `castro __editor <step>` for this editor server, and calls back on the main loop with its JSON result.
+---@param args string[]
+---@param callback fun(result: any, err: string?)
+function M.run_castro(args, callback)
+  local command = {
+    castro.castro.node,
+    castro.castro.script,
+    "__editor",
+    args[1],
+    "--config-home",
+    vim.fs.dirname(vim.fn.stdpath("config")),
+    "--tools-dir",
+    castro.toolsDir,
+    "--plugins",
+    castro.plugins,
+    "--neovim",
+    vim.v.progpath,
+  }
+  vim.list_extend(command, args, 2)
+  vim.system(command, { text = true }, function(out)
+    vim.schedule(function()
+      if out.code ~= 0 then return callback(nil, vim.trim(out.stderr ~= "" and out.stderr or out.stdout)) end
+      local ok, result = pcall(vim.json.decode, out.stdout)
+      if not ok then return callback(nil, "castro answered " .. out.stdout) end
+      callback(result)
+    end)
+  end)
+end
+
+return M

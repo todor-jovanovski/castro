@@ -14,11 +14,15 @@ declare module "vitest" {
 		neovimMirror: string;
 		/** Castro's pinned Neovim, extracted. */
 		neovimProgram: string;
+		/** Castro's pinned Node, extracted. */
+		nodeProgram: string;
 	}
 }
 
 export default async function setup(project: TestProject): Promise<void> {
-	project.provide("nodeMirror", await keepRelease(NODE, pinnedNode()));
+	const node = pinnedNode();
+	project.provide("nodeMirror", await keepRelease(NODE, node));
+	project.provide("nodeProgram", extractRuntime(NODE, node));
 	const neovim = pinnedNeovim();
 	project.provide("neovimMirror", await keepRelease(NEOVIM, neovim));
 	project.provide("neovimProgram", extractRuntime(NEOVIM, neovim));

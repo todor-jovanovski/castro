@@ -26,6 +26,11 @@ switch (routeCommand(args)) {
 		await runImport(args.slice(1));
 		break;
 	}
+	case "editor-step": {
+		const { runEditorStep } = await import("./editor-step.ts");
+		await runEditorStep(args.slice(1));
+		break;
+	}
 	case "pi":
 		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) await offerImport();
 		await startPi(args);

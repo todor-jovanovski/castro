@@ -37,6 +37,11 @@ describe("Castro's Neovim configuration", () => {
 		await attachedEditor.close();
 	});
 
+	test("starts without an error", async ({ editor }) => {
+		const { output } = await editor.request<{ output: string }>("nvim_exec2", ["messages", { output: true }]);
+		expect(output).not.toMatch(/E\d+:|Error/);
+	});
+
 	test("loads every plugin from the plugin folder castro update installed", async ({ editor }) => {
 		const runtimePath = await editor.request<string[]>("nvim_list_runtime_paths");
 		const site = join(castroNeovim.plugins, "nvim", "site", "pack", "core", "opt");

@@ -263,6 +263,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Opening a file type Castro has not configured offers to install a matching language server from mason's registry, configured by nvim-lspconfig, so any language mason knows is supported.
   mason installs it at the version named by the registry that Castro pins, so the language servers you add update with Castro and go back with a rollback.
 - The languages configured first follow LazyVim: Roslyn for C#, vtsls for TypeScript, and basedpyright with ruff for Python.
+  Each language server is installed the first time a file of its type opens in a workspace, and starts once it is in place.
+- Formatting runs when asked for, never on save, so lines you did not touch never change on their own.
 
 ## Processes
 

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { test as base, inject } from "vitest";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
 import { TestEditorServer, type TestEditorServerOptions } from "../support/editor-server.ts";
@@ -5,6 +6,8 @@ import { TestEditorServer, type TestEditorServerOptions } from "../support/edito
 /** Castro's pinned Neovim, with the built package's configuration and its installed plugins, as castro runs them. */
 export const castroNeovim: TestEditorServerOptions = {
 	neovim: inject("neovimProgram"),
+	castro: { node: inject("nodeProgram"), script: join(inject("castroPackage"), "bin", "castro.js") },
+	toolsDir: inject("toolsDir"),
 	configHome: inject("castroPackage"),
 	plugins: inject("editorPlugins"),
 };

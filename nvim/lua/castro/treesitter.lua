@@ -37,9 +37,55 @@ M.configured = {
 
 local function install_dir(plugins) return vim.fs.joinpath(plugins, "nvim", "site") end
 
+---@type table<string, integer[]|false> the buffers waiting for a parser being compiled, or false if it failed
+local compiling = {}
+
+--- Highlights a buffer with its parser, and indents with it where nvim-treesitter has indent queries.
+local function start(buffer, language)
+  if not vim.api.nvim_buf_is_valid(buffer) or not pcall(vim.treesitter.start, buffer, language) then return end
+  if vim.treesitter.query.get(language, "indents") then
+    vim.bo[buffer].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+  end
+end
+
+--- Compiles a language's parser the first time a file of its type opens, in castro, then starts it in the buffers
+--- of that type that waited.
+local function compile(buffer, language)
+  if compiling[language] == false then return end
+  if compiling[language] then return table.insert(compiling[language], buffer) end
+  compiling[language] = { buffer }
+  vim.notify("Compiling the Tree-sitter parser for " .. language, vim.log.levels.INFO)
+  require("castro.tools").run_castro({ "compile-parsers", language }, function(_, err)
+    local buffers = compiling[language]
+    if err then
+      compiling[language] = false
+      return vim.notify("Could not compile the Tree-sitter parser for " .. language .. ": " .. err, vim.log.levels.ERROR)
+    end
+    compiling[language] = nil
+    if not vim.treesitter.language.add(language) then return end
+    for _, waiting in ipairs(buffers) do
+      start(waiting, language)
+    end
+  end)
+end
+
 --- Makes the parsers compiled into the plugin folder, and their queries, available.
 ---@param plugins string
 function M.setup(plugins) require("nvim-treesitter").setup({ install_dir = install_dir(plugins) }) end
+
+--- Highlights every file whose language has a parser, compiling the parser on first use when Castro pins its source.
+function M.highlight()
+  local pinned = require("castro.tools").parsers()
+  vim.api.nvim_create_autocmd("FileType", {
+    group = vim.api.nvim_create_augroup("castro.treesitter", {}),
+    callback = function(event)
+      local language = vim.treesitter.language.get_lang(event.match)
+      if not language then return end
+      if vim.treesitter.language.add(language) then return start(event.buf, language) end
+      if pinned[language] then compile(event.buf, language) end
+    end,
+  })
+end
 
 --- The parsers to compile for these languages: they and every one they require, among those with a source.
 ---@param languages string[]

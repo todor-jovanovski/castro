@@ -17,6 +17,7 @@ describe("routeCommand", () => {
 		expect(routeCommand(["update", "--from", "dist/castro"])).toBe("update");
 		expect(routeCommand(["rollback"])).toBe("rollback");
 		expect(routeCommand(["import", "--list"])).toBe("import");
+		expect(routeCommand(["__editor", "ensure-tools", "ruff"])).toBe("editor-step");
 	});
 });
 
