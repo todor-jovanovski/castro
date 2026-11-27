@@ -127,6 +127,10 @@ export async function compileParsers(installer: PluginInstaller, plugins: string
 		stale: 60_000,
 		retries: { retries: 3000, minTimeout: 200, maxTimeout: 1000 },
 	});
+	// What a compile that was interrupted left, which only the lock's holder can tell is no longer in use.
+	for (const entry of readdirSync(plugins)) {
+		if (entry.startsWith(".parsers-")) rmSync(join(plugins, entry), { recursive: true, force: true });
+	}
 	const work = mkdtempSync(join(plugins, ".parsers-"));
 	try {
 		const editorHome = join(work, "editor");

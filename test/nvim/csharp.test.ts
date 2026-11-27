@@ -2,7 +2,7 @@
 // App.slnx holds App and Lib, Lib.slnf holds Lib, and scratch/Loose.cs is in no project.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { describe, expect } from "vitest";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
 import { withoutRepositoryVariables, workspaceOf } from "../../src/editor/workspace.ts";
@@ -16,7 +16,14 @@ const ROSLYN = { timeout: 240_000 };
 /** The fixture as a git checkout named shop in the home folder, restored, with what to change in it first. */
 function prepareShop(home: string, change: (shop: string) => void = () => {}): string {
 	const shop = join(home, "shop");
-	cpSync(FIXTURE, shop, { recursive: true });
+	// Without the build output a restore or a Roslyn left in the fixture, which names the fixture's own paths.
+	cpSync(FIXTURE, shop, {
+		recursive: true,
+		filter: (source) =>
+			!relative(FIXTURE, source)
+				.split(sep)
+				.some((part) => part === "bin" || part === "obj"),
+	});
 	change(shop);
 	const env = { ...withoutRepositoryVariables(process.env), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 	execFileSync("git", ["-C", shop, "init", "-q"], { env });
@@ -133,6 +140,22 @@ describe("C# solutions", () => {
 				end
 				return false`;
 			expect(await waitFor(editor, definedInLib, [buffer, column])).toBe(true);
+		},
+	);
+
+	test(
+		"are asked for again when a C# file next comes into view, not at once, if dismissed",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer();
+			const editor = await server.connect();
+			await attachEditorAnswering(server, editor, "none of them");
+			await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+			expect(await waitFor(editor, "return #_G.asked > 0", [], 10_000)).toBe(true);
+			expect(await waitFor(editor, "return #_G.asked > 1", [], 2000)).toBe(false);
+			await open(editor, join(server.home, "shop", "src", "Lib", "Greeter.cs"));
+			expect(await waitFor(editor, "return #_G.asked > 1", [], 10_000)).toBe(true);
+			expect(await editor.request("nvim_exec_lua", ["return require('castro.csharp').current()", []])).toBe(null);
 		},
 	);
 

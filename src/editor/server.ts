@@ -4,7 +4,17 @@
 // socket, and which pruning reads to keep the version an editor server runs.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
@@ -212,13 +222,22 @@ async function waitForExit(record: EditorServerRecord | undefined): Promise<void
 	}
 }
 
+/**
+ * An editor server belongs to no pane, so it drops herdr's variables naming the pane and tab that started it; a castro
+ * started in one of its terminals would otherwise report to that pane.
+ */
+function withoutPaneVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const { HERDR_PANE_ID: _pane, HERDR_TAB_ID: _tab, ...rest } = env;
+	return rest;
+}
+
 async function start(
 	workspace: Workspace,
 	runtime: EditorServerRuntime,
 	paths: ReturnType<typeof editorServerPaths>,
 ): Promise<EditorServerRecord> {
 	const env = neovimEnvironment(
-		withoutRepositoryVariables(runtime.env),
+		withoutPaneVariables(withoutRepositoryVariables(runtime.env)),
 		{ configHome: runtime.versionDir, plugins: runtime.plugins, editorHome: join(runtime.home, ".castro", "nvim") },
 		"editor-server",
 		{
@@ -226,7 +245,6 @@ async function start(
 			toolsDir: runtime.toolsDir,
 			languageServers: runtime.languageServers,
 			workspace,
-			record: paths.record,
 			logFile: logFile(runtime.home),
 			idleStopMs: runtime.idleStopMs ?? DEFAULT_IDLE_STOP_MS,
 		},
@@ -240,6 +258,7 @@ async function start(
 		stdio: ["ignore", output, output],
 	});
 	child.unref();
+	closeSync(output);
 	let spawnError: Error | undefined;
 	child.once("error", (error) => {
 		spawnError = error;
@@ -295,6 +314,8 @@ export function liveEditorServers(home: string = homedir()): EditorServerRecord[
 		for (const entry of entries.filter((name) => name.endsWith(".json"))) {
 			const record = readRecord(join(dir, entry));
 			if (record && isRecordedServerLive(record)) live.push(record);
+			// Its socket went with it, so nothing can race to start the next editor server at it.
+			else if (record) rmSync(join(dir, entry), { force: true });
 		}
 	}
 	return live;

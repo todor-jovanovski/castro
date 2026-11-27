@@ -73,7 +73,7 @@ describe("castro editor", () => {
 				again.write(":CastroStop\r");
 				await again.waitForExit();
 				expect(isRecordedServerLive(record)).toBe(false);
-				expect(readRecord(paths.record)).toBeUndefined();
+				expect(liveEditorServers(sandbox.home)).toEqual([]);
 			} finally {
 				again.dispose();
 			}

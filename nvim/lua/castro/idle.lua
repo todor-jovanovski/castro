@@ -65,11 +65,8 @@ function M.stop(reason)
     client:stop()
   end
   vim.wait(5000, function() return #vim.lsp.get_clients() == 0 end, 100)
-  -- The record is the lifecycle's, but this editor server is the one that knows it is gone.
-  if castro.record then
-    local ok, lines = pcall(vim.fn.readfile, castro.record)
-    if ok and vim.json.decode(table.concat(lines, "\n")).pid == vim.fn.getpid() then os.remove(castro.record) end
-  end
+  -- Its record stays until it has exited: Neovim removes its socket as it exits, and a command that found no record
+  -- could start the next editor server at that socket a moment before.
   vim.cmd.qall({ bang = true })
 end
 

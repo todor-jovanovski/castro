@@ -122,22 +122,29 @@ local function someone_looking()
   return vim.bo[vim.api.nvim_get_current_buf()].filetype == "cs"
 end
 
-local function ask()
-  if asking then return end
-  if not someone_looking() then
-    -- Asked once someone looks at a C# file.
+local ask
+
+--- Asks once someone next looks at a C# file: after what opens the current one, whose own window events would
+--- otherwise ask again at once.
+local function ask_later()
+  vim.schedule(function()
     vim.api.nvim_create_autocmd({ "BufWinEnter", "UIEnter" }, {
       group = vim.api.nvim_create_augroup("castro.csharp.ask", {}),
       once = true,
       callback = function() vim.schedule(ask) end,
     })
-    return
-  end
+  end)
+end
+
+ask = function()
+  if asking then return end
+  if not someone_looking() then return ask_later() end
   asking = true
   local name = vim.fs.basename(workspace.root)
   choose(M.solutions(), nil, "Which C# solution should " .. name .. " load?", function(solution)
     asking = false
-    if not solution then return ask() end
+    -- Dismissed, it is asked again the next time a C# file comes into view, not at once.
+    if not solution then return ask_later() end
     remember(solution)
     decide(solution)
   end)

@@ -111,7 +111,9 @@ describe("editor servers", () => {
 		const runtime = sandbox.runtime({ idleStopMs: 1500 });
 		const first = await ensureEditorServer(workspace, runtime);
 		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
+		// Its record stays until a command or an update forgets it.
 		const paths = editorServerPaths(workspace.root, sandbox.home);
+		expect(liveEditorServers(sandbox.home)).toEqual([]);
 		expect(readRecord(paths.record)).toBeUndefined();
 		expect(castroLog(sandbox.home)).toMatch(
 			/stopping the editor server for .*: no editor and no agent request for 0 minutes/,
@@ -165,6 +167,22 @@ describe("editor servers", () => {
 			`Could not start an editor server for ${workspace.root}: spawn ${join(sandbox.home, "no-such-nvim")} ENOENT`,
 		);
 		expect(liveEditorServers(sandbox.home)).toEqual([]);
+	});
+
+	test("belong to no pane: what they start never learns the pane that started them", async ({ sandbox }) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const herdr = { HERDR_ENV: "1", HERDR_PANE_ID: "w1:p1", HERDR_TAB_ID: "w1:t1", HERDR_SOCKET_PATH: "/herdr.sock" };
+		const record = await ensureEditorServer(
+			workspace,
+			sandbox.runtime({ env: { ...sandbox.runtime().env, ...herdr } }),
+		);
+		const editor = await connect(record);
+		const seen = await editor.request<string>("nvim_exec_lua", [
+			"return vim.fn.system({ '/bin/sh', '-c', 'printf %s \"$HERDR_PANE_ID,$HERDR_TAB_ID,$HERDR_SOCKET_PATH\"' })",
+			[],
+		]);
+		expect(seen).toBe(",,/herdr.sock");
+		await editor.close();
 	});
 
 	test("are kept by an agent's requests", async ({ sandbox }) => {
