@@ -35,7 +35,9 @@ The Neovim level needed Castro's msgpack-RPC client, so it was written here rath
 
 ### 3. Castro as your daily agent
 
-- The installed layout of ADR-0004: versions side by side under `~/.castro/install`, a `castro` launcher on the `PATH`, and installing from a local build, which stays the way to try a build during development.
+- The installed layout of ADR-0004: versions side by side under `~/.castro/install`, a `castro` launcher on the `PATH`, `castro update --from <build folder>`, which installs a local build and stays the way to try a build during development, and `castro rollback`, since local builds become your daily agent from here on.
+- `castro update` as the spec's [Carried over from pi](SPEC.md#carried-over-from-pi) section describes: Castro in place of pi, with pi's package and model catalog updates kept; until milestone 8 it has no releases to update from and says so.
+- Castro's own Node ([ADR-0016](adr/0016-castro-runs-on-its-own-pinned-node.md)): the version in `.node-version` and the SHA-256 of its macOS downloads recorded in the package, downloaded and verified when installing, run by the launcher by its full path, and kept out of the `PATH` of the agent's commands, with pi's package installs on Castro's own npm.
 - pi's settings folder at `~/.castro/agent`, `piConfig` naming Castro, and projects' `.castro` folders.
 - herdr reporting, rewritten from experiment 4: state from pi's events, the resume command as `castro --session <session file path>`, and releasing the pane only on a real quit.
 - `castro install`, and `castro import` with its offers ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
@@ -72,8 +74,8 @@ At the end of this milestone you import your pi setup and switch to `castro`.
 
 ### 8. Releases and upgrades
 
-- `castro update` and `castro rollback` from tagged GitHub releases, once you have put the repository on GitHub.
-- The automated upgrade job for pi, Neovim plugins and mason tools.
+- `castro update` from tagged GitHub releases, once you have put the repository on GitHub.
+- The automated upgrade job for pi, Node, Neovim plugins and mason tools.
 
 ## Repository layout
 

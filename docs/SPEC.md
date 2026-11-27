@@ -22,6 +22,7 @@ Castro is the environment for all of its user's work, so it aims for a seamless 
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
 - Castro and pi are built into one bundle with pi's own build script, taken from the pinned release and patched for Castro ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
+- Castro runs on its own Node, at the exact version each release was tested on, which installing Castro downloads and verifies; it is never put on the `PATH` of the commands the agent runs ([ADR-0016](adr/0016-castro-runs-on-its-own-pinned-node.md)).
 
 ## Carried over from pi
 
@@ -33,6 +34,14 @@ Castro runs pi's own interactive mode, so these work as they do in pi, inside Ca
 - the project trust prompt, `/tree`, `/fork`, model selection and thinking levels
 
 What pi reads from a project's `.pi` folder, Castro reads from the project's `.castro` folder instead, so a setup made for pi never reaches Castro unless you import it ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
+
+`castro update` keeps the shape of pi's command, with Castro in place of pi:
+
+- `castro update` updates Castro itself, which brings its pinned pi and Node, and `--all` also updates your packages.
+- `--extensions`, `--extension <source>` and `--models` update packages and refresh model catalogs as pi does.
+- `castro update pi` explains that pi comes with Castro's releases.
+- `castro update --from <build folder>` installs a local build as a new version beside the others, which is how a build is tried during development.
+- `castro rollback` goes back to the version that was current before the last update or rollback.
 
 ## Importing a setup
 
@@ -249,8 +258,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - CI runs on GitHub's hosted macOS runners, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch.
   While the repository is private, those runners are paid by the minute beyond a small monthly allowance, so CI runs on merges to `main`, release tags and pi upgrades rather than on every push; the full suite also runs locally before every commit.
 - An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
-  The same job moves Neovim plugins and mason tools to new versions, also only when the tests pass.
-- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, as pi's own installer does.
+  The same job moves Node, Neovim plugins and mason tools to new versions, also only when the tests pass.
+- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, each with its own Node, as pi's own installer does.
 
 ## Risks
 
