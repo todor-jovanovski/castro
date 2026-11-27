@@ -21,6 +21,7 @@ _Avoid_: repo, codebase
 
 **Workspace**:
 One checkout of a project, either its main checkout or one of its worktrees, shown as one herdr workspace.
+A folder outside git is a workspace, and a project, of its own.
 _Avoid_: project (when meaning the checkout), folder
 
 **Agent harness**:
@@ -60,6 +61,10 @@ _Avoid_: digest, recap, summary
 The note a session leaves for the continued session that carries on its work.
 Castro writes one automatically when the context grows past the handoff threshold or an account switch happens with a large context, and on request.
 _Avoid_: compaction, summary, task state (a handoff is written from the task state, not the same thing)
+
+**Frozen session**:
+A session kept whole and ready while you are away: it never hands off on its own, its editor server keeps running, and the provider's prompt cache is kept warm.
+_Avoid_: paused session, pinned session
 
 **Compaction**:
 pi's in-place summarizing of older messages within one session.

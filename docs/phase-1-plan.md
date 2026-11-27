@@ -50,11 +50,15 @@ You installed your own `castro`, imported your pi setup with a login of its own,
 
 ### 4. Editor servers and the Neovim configuration
 
-- Castro's Neovim configuration in `nvim/`: the starting plugin set, pinned with `vim.pack`'s lockfile.
-- Tools through mason.nvim at the versions in Castro's tool lockfile, installed in the background by the editor server for what its workspace needs, and the offer to install a language server for a file type Castro has not configured.
+- Castro's own Neovim ([ADR-0017](adr/0017-castro-runs-its-own-pinned-neovim.md)): its version and the SHA-256 of its macOS downloads recorded in the package, downloaded and verified when installing as Castro's Node is, and run by its full path.
+- Castro's Neovim configuration in `nvim/`, pinned with `vim.pack`'s lockfile and installed by `castro update` into a folder per lockfile, with the Tree-sitter parsers of the configured languages ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
+  It holds the plugins Phase 1 uses: nvim-lspconfig, roslyn.nvim, mason.nvim, blink.cmp, nvim-treesitter, snacks.nvim, gitsigns, conform.nvim, which-key, rose-pine and a first castro.nvim; the rest of the starting set comes with the phase that uses it, diffview with review and nvim-dap, nvim-dap-view and easy-dotnet with running and debugging.
+- No shortcuts of Castro's own yet: Vim's keys work and plugins are reached by their commands, since every shortcut comes from the keymap in milestone 6.
+- Castro's tool lockfile and `npm run lock-tools`, with Castro's own installer for the tools it configures (GitHub assets, NuGet and npm, every file checked against its hash), each in its own folder, installed in the background by the editor server for what its workspace needs ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
+- The offer to install a language server through mason for a file type Castro has not configured, from the registry Castro pins.
 - The C#, TypeScript and Python language servers configured as LazyVim does: Roslyn, vtsls, and basedpyright with ruff.
 - One C# solution per editor server, chosen and switched as the spec's "C# solutions" section describes.
-- Editor server lifecycle ([ADR-0011](adr/0011-no-background-service.md)): the first command that needs one starts it detached, at a socket path derived from the workspace, under a lock so two commands never start two; a dead one is replaced; one with no editor attached and no agent activity for a few hours stops itself.
+- Editor server lifecycle ([ADR-0011](adr/0011-no-background-service.md)): the first command that needs one starts it detached, at a socket path derived from the workspace, under a lock so two commands never start two; a dead one is replaced; one with no editor attached and no agent request for 3 hours stops itself, as the spec's "Processes" section describes.
 - `castro editor`, which attaches an editor to the workspace's editor server with `--remote-ui`, starting the server if needed.
 
 ### 5. The herdr plugin
@@ -78,7 +82,7 @@ You installed your own `castro`, imported your pi setup with a login of its own,
 ### 8. Releases and upgrades
 
 - `castro update` from tagged GitHub releases, once you have put the repository on GitHub.
-- The automated upgrade job for pi, Node, Neovim plugins and mason tools.
+- The automated upgrade job for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry.
 
 ## Repository layout
 
@@ -102,10 +106,12 @@ docs/
 
 - Unit tests: vitest, next to the code.
 - pi integration tests: the built `castro`, driven by pi's scripted test model through a test-only extension, so they test what ships.
-- Neovim tests: a real headless Neovim with Castro's configuration, driven over RPC with Castro's own client; C# against a small fixture solution with Roslyn.
+- Neovim tests: Castro's own pinned Neovim, headless, with Castro's configuration, plugins and tools installed from its lockfiles by Castro's own code, driven over RPC with Castro's own client.
+  C# runs against a real Roslyn and a fixture in `test/fixtures/csharp`: three projects without package references, so they restore offline, one solution in each of the three formats, a file in none, and a `global.json` pinning the SDK.
 - End-to-end tests: a throwaway herdr server and session under a throwaway home folder, so the plugin they register never reaches your sessions; herdr's CLI drives panes, and mouse clicks are sent to a nested client as terminal mouse reports.
 - The full suite runs locally before every commit.
-- CI runs all four levels on GitHub's hosted macOS runners, on merges to `main`, release tags and pi upgrades, installing pinned versions of Node, Neovim, herdr, .NET and Roslyn's language server on a clean Mac each time.
+- CI runs all four levels on GitHub's hosted macOS runners, on merges to `main`, release tags and pi upgrades, installing pinned versions of Node, herdr and .NET on a clean Mac each time.
+  The tests themselves download Castro's Neovim, plugins and tools and check them against their pins, as installing Castro does, with nothing cached in CI so a broken install cannot hide; locally they are kept in `.build`, keyed by their pins.
 
 ## Where the Phase 0 findings land
 

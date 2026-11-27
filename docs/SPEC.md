@@ -23,6 +23,7 @@ Castro is the environment for all of its user's work, so it aims for a seamless 
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
 - Castro and pi are built into one bundle with pi's own build script, taken from the pinned release and patched for Castro ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
 - Castro runs on its own Node, at the exact version each release was tested on, which installing Castro downloads and verifies; it is never put on the `PATH` of the commands the agent runs ([ADR-0016](adr/0016-castro-runs-on-its-own-pinned-node.md)).
+- Editor servers and editors run Castro's own Neovim, pinned and installed the same way, never the `nvim` on the `PATH` ([ADR-0017](adr/0017-castro-runs-its-own-pinned-neovim.md)).
 
 ## Carried over from pi
 
@@ -40,7 +41,7 @@ The commands you and the agent run get the values `castro` was started with, so 
 
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
-- `castro update` updates Castro itself, which brings its pinned pi and Node, and `--all` also updates your packages.
+- `castro update` updates Castro itself, which brings its pinned pi, Node and Neovim, and `--all` also updates your packages.
 - `--extensions`, `--extension <source>` and `--models` update packages and refresh model catalogs as pi does.
 - `castro update pi` explains that pi comes with Castro's releases.
 - `castro update --from <build folder>` installs a local build as a new version beside the others, which is how a build is tried during development.
@@ -72,15 +73,18 @@ The commands you and the agent run get the values `castro` was started with, so 
 These are defaults chosen while writing the build plan; they are easy to change before Phase 2.
 
 - Castro's settings folder is `~/.castro`; pi's own files (sessions, logins, packages) live in `~/.castro/agent`.
-- Installed versions, their Node and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`.
+- Installed versions, their Node and Neovim, and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`.
+- Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool and version under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
 - User-edited configuration is TOML: the keymap, the account lists and run files.
 - Memory meant for people to read is Markdown: task state, handoffs and lessons.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
-- Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons and private run file.
-  A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder.
+- Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
+  It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
+  An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
+  A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
 - Checkpoints are git objects in the project's own repository, under refs that no branch or stash uses.
 
 ## Memory
@@ -120,6 +124,18 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The threshold is tuned for quality rather than capacity, starting around 100k tokens.
 - Compaction is only a safety net for a run that overflows before its turn ends, and it builds its summary from the task state.
 - `/handoff` hands off on demand.
+- Between runs, pi keeps the provider's prompt cache warm while a refresh costs less than the miss it prevents, for up to 30 minutes.
+  When it stops and the context is past a size worth renewing, Castro hands off just before the cache expires, so writing the handoff reads the cache cheaply and your next message starts small.
+
+### Frozen sessions
+
+- `/freeze` freezes the current session, and again unfreezes it; the status line shows a frozen session.
+- A frozen session never hands off on its own, and compacts only to survive an overflow, so its context stays whole.
+- Its workspace's editor server never stops for being idle.
+- Castro keeps its prompt cache warm until you unfreeze or quit, moving it to the provider's 1-hour cache, which costs far less to keep: about $0.08 an hour for a 150k-token context on Opus, after one cache write.
+  `/freeze` shows the expected cost per hour, and on a subscription the refreshes count against its limit windows.
+- pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi.
+  Until then, a frozen session stays warm for about 90 minutes: 30 of warming, then the 1-hour cache.
 
 ## Agent and editor
 
@@ -140,11 +156,12 @@ Memory loads once at session start and does not change mid-session, so the provi
 ### C# solutions
 
 - An editor server loads one solution at a time for C#, as a Rider window opens one solution.
-- Castro asks which the first time C# is needed in a workspace, wherever you are: in the editor, or in the agent's pane when the agent needed it first.
-  The list shows every `.sln`, `.slnx` and `.slnf` file with its project count, and the one you last chose in the project comes first.
-- The choice is remembered per project, so its worktrees reuse it.
+- The choice is remembered per project, as a path within the checkout, so its worktrees and a restarted editor server reuse it without asking.
+- Castro asks only when C# is first needed and the project has no remembered solution, or the remembered one is missing from this checkout, wherever you are: in the editor, or in the agent's pane when the agent needed it first.
+  The list shows every `.sln`, `.slnx` and `.slnf` file with its project count, found among the files git does not ignore, or outside git by a walk that skips `bin`, `obj`, `node_modules` and the like.
   A workspace with exactly one solution uses it without asking, and one with none uses Roslyn's project mode.
-- A command and a key switch solutions at any time, which reloads Roslyn, and the status line shows the current solution.
+- A command and a key switch solutions at any time, listing the current one first, which reloads Roslyn, and the status line shows the current solution.
+- Nothing is written into the project's checkout; finding solutions runs only when Castro asks or you switch, so starting an editor server with a remembered solution costs one small file read.
 - For a file outside the loaded solution, the editor says so and offers to switch to a solution that contains it, and the agent's tools say the same instead of returning empty results.
   The agent may suggest switching but never switches on its own, since reloading disrupts your editor.
 
@@ -223,9 +240,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Neovim configuration
 
 - Castro owns a small configuration of about 20 plugins, pinned in a lockfile, modelled on LazyVim without depending on it ([ADR-0012](adr/0012-own-neovim-configuration-modelled-on-lazyvim.md)).
-- Starting plugin set:
+- Starting plugin set, each added in the phase that first uses it:
   - language servers through Neovim's built-in client and nvim-lspconfig's configurations, with roslyn.nvim for C# and easy-dotnet.nvim for .NET project tasks
-  - tools through mason.nvim: language servers, debug adapters, formatters and linters
+  - mason.nvim for the language servers you add beyond those Castro configures
   - completion and syntax: blink.cmp and Tree-sitter
   - files and search: snacks.nvim's picker and explorer
   - git and review: gitsigns and diffview
@@ -235,9 +252,15 @@ Memory loads once at session start and does not change mid-session, so the provi
   - theme: rose-pine, matching WezTerm
   - castro.nvim: Castro's own plugin, holding the agent's editor tools, the location line, sending to the agent, applying agent edits and checkpoint review
 - Every shortcut comes from the keymap; plugins are managed by `vim.pack` and its lockfile.
-- mason installs tools at the versions pinned in Castro's tool lockfile, never its latest.
+- `castro update` installs a version's plugins before making it current, so a rollback needs no download.
+- The tools Castro configures (language servers, debug adapters, formatters and linters) are pinned in Castro's tool lockfile with a hash for every file they download, and Castro installs them itself, each into its own folder, so versions of Castro running side by side never disturb each other's tools ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
+  Tools that run on Node run on Castro's own.
+- Tree-sitter parsers are compiled on your Mac by nvim-treesitter, with the tree-sitter CLI from Castro's tool lockfile and the C compiler of Xcode's Command Line Tools, which Castro checks for and asks you to install when missing.
+  Each parser's source is pinned to the commit nvim-treesitter names, and Castro checks the downloaded source against a SHA-256 in its tool lockfile before nvim-treesitter builds from it; `npm run lock-tools` downloads only parsers whose commit changed.
+  Parsers live with the plugins they belong to: `castro update` compiles those of the configured languages, and the first file of another type has its parser compiled in the background, under a lock so two editor servers never build the same one.
   An editor server installs what its workspace needs in the background, such as Roslyn for a solution, and the agent's editor tools wait for the install rather than fail.
 - Opening a file type Castro has not configured offers to install a matching language server from mason's registry, configured by nvim-lspconfig, so any language mason knows is supported.
+  mason installs it at the version named by the registry that Castro pins, so the language servers you add update with Castro and go back with a rollback.
 - The languages configured first follow LazyVim: Roslyn for C#, vtsls for TypeScript, and basedpyright with ruff for Python.
 
 ## Processes
@@ -245,8 +268,16 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Castro has no background service ([ADR-0011](adr/0011-no-background-service.md)).
 - The first Castro command that needs a workspace's editor server starts it, detached from any pane, and records where to reach it.
   A command that finds it dead starts a new one.
+- A command's workspace is the git worktree holding the folder it runs in, or the superproject's when that is a submodule, and outside git the folder itself.
+  Its path is resolved to the one macOS keeps on disk, so links and differences in case lead to the same workspace and never start a second editor server.
+- A workspace's editor server listens at `~/.castro/editor-servers/<hash>.sock`, where the hash is the first 16 hex digits of the SHA-256 of the workspace's path, beside a record of the workspace's path, the server's process and its Castro and Neovim versions.
+  A command trusts a socket only when its record names the same workspace.
+  Where a long home folder would take the socket past macOS's 104-byte limit, the sockets go in `/tmp/castro-<uid>` instead, a folder only you can open.
 - The herdr plugin stops an editor server when its workspace closes.
-  An editor server with no editor attached and no agent activity for a few hours stops itself.
+- An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
+  An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
+  It never stops while it holds unsaved changes, a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later.
+  It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
   - actions that open the editor, the runs tab, the usage dashboard and the account picker
@@ -273,8 +304,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - CI runs on GitHub's hosted macOS runners, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch.
   While the repository is private, those runners are paid by the minute beyond a small monthly allowance, so CI runs on merges to `main`, release tags and pi upgrades rather than on every push; the full suite also runs locally before every commit.
 - An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
-  The same job moves Node, Neovim plugins and mason tools to new versions, also only when the tests pass.
-- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, each with its own Node, as pi's own installer does.
+  The same job moves Node, Neovim, Neovim plugins, Castro's tools and mason's registry to new versions, also only when the tests pass.
+- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, each with its own Node and Neovim, as pi's own installer does for Node.
 
 ## Risks
 
@@ -437,6 +468,7 @@ Done when Castro replaces plain pi for daily work.
 - Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr.
 - Briefings for new sessions.
 - Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
+- The handoff before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
 - Lessons: proposals, approval, the index and the private per-project store.
 - Searching session history.
 
@@ -460,6 +492,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 - Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
 - Recording usage, the status line, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings.
+- What keeping frozen sessions warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents
 
