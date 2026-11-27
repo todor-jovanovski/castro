@@ -6,10 +6,14 @@ local M = {}
 
 --- Castro's settings for this Neovim: what it runs for, and where its plugins are.
 ---@class castro.Neovim
----@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"lock-plugins"
+---@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"install-mason"|"lock-plugins"
 ---@field plugins string the plugin folder, laid out as an XDG data folder
 ---@field castro { node: string, script: string }? for an editor server, how to run castro
 ---@field toolsDir string? for an editor server, where tools are installed
+---@field languageServers string? for an editor server, the file keeping the language servers you added
+---@field package string? in "install-mason", the package to install
+---@field masonRoot string? in "install-mason", the mason root to install it into
+---@field registry string? in "install-mason", the mason registry release to install from
 ---@field update boolean? in "lock-plugins", whether to move every plugin to its newest allowed version
 ---@field languages string[]? in "list-parsers", the languages whose parsers to list; all configured ones if empty
 ---@field sources table<string, string>? in "compile-parsers", each parser's checked source folder

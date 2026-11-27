@@ -9,8 +9,9 @@ Castro's tool lockfile records each tool's source, version and commands, and for
 npm tools run on Castro's own Node ([ADR-0016](0016-castro-runs-on-its-own-pinned-node.md)), so basedpyright comes from its npm release rather than from PyPI, and Castro's Python support needs no Python.
 We chose this because mason checks no hash on what it downloads, installs npm tools with their dependencies floating, runs them on whatever `node` the `PATH` has, ties PyPI tools to a system Python that an upgrade removes, and its registry's default version can lag behind what Castro needs, as Roslyn's did behind roslyn.nvim's minimum.
 
-mason installs only the language servers you add for file types Castro has not configured, from mason's registry pinned by tag and SHA-256 in Castro's tool lockfile.
-Castro keeps only their names, and installs the version that its own pinned registry names, so they update with Castro and go back with a rollback.
+mason installs only the language servers you add for file types Castro has not configured, from mason's registry pinned by tag and SHA-256 in Castro's tool lockfile, which Castro downloads and checks itself, since mason checks no registry it downloads against anything.
+Each goes into a mason root of its own, `~/.castro/tools/mason/<package>@<version>`, never moved once installed, since mason links its programs by absolute path.
+Castro keeps only their names, in `~/.castro/language-servers.json`, and installs the version that its own pinned registry names, so they update with Castro and go back with a rollback.
 
 ## Considered Options
 

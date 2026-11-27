@@ -22,6 +22,10 @@ local steps = {
     plugins.load(castro.plugins)
     return require("castro.treesitter").compile(castro.plugins, castro.sources)
   end,
+  ["install-mason"] = function()
+    plugins.load(castro.plugins)
+    require("castro.added_servers").install(castro)
+  end,
 }
 local step = steps[castro.mode]
 if step then
@@ -46,3 +50,4 @@ require("castro.treesitter").setup(castro.plugins)
 require("castro.treesitter").highlight()
 require("castro.editing").setup()
 require("castro.languages").setup()
+require("castro.added_servers").setup(castro)

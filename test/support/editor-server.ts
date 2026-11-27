@@ -55,7 +55,11 @@ export class TestEditorServer {
 			{ PATH: process.env.PATH, HOME: home, ...options.env },
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
 			"editor-server",
-			{ castro: options.castro, toolsDir: options.toolsDir },
+			{
+				castro: options.castro,
+				toolsDir: options.toolsDir,
+				languageServers: join(home, ".castro", "language-servers.json"),
+			},
 		);
 		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {
 			env,

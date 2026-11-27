@@ -262,6 +262,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   An editor server installs what its workspace needs in the background, such as Roslyn for a solution, and the agent's editor tools wait for the install rather than fail.
 - Opening a file type Castro has not configured offers to install a matching language server from mason's registry, configured by nvim-lspconfig, so any language mason knows is supported.
   mason installs it at the version named by the registry that Castro pins, so the language servers you add update with Castro and go back with a rollback.
+  Only someone looking at the file in the editor is asked, never for files the agent opens, and "Never" for a file type is remembered, with the servers you added, in `~/.castro/language-servers.json`.
 - The languages configured first follow LazyVim: Roslyn for C#, vtsls for TypeScript, and basedpyright with ruff for Python.
   Each language server is installed the first time a file of its type opens in a workspace, and starts once it is in place.
 - Formatting runs when asked for, never on save, so lines you did not touch never change on their own.

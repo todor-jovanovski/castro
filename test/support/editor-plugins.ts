@@ -2,7 +2,7 @@
 // into .build/nvim-plugins/<id> unless they are there, as castro update installs them into ~/.castro, with the tools
 // that takes kept in .build/tools.
 // Tests that install Castro find them already there through seed-editor-plugins.ts, so only this setup downloads them.
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { withBuildLock } from "../../build/lock.ts";
@@ -10,7 +10,8 @@ import { repoDir, workDir } from "../../build/paths.ts";
 import { castroNeovim, castroNode } from "../../build/runtime-cache.ts";
 import { pinnedNeovim } from "../../build/runtimes.ts";
 import { editorPluginsId, installEditorPlugins } from "../../src/editor/plugins.ts";
-import { readToolLockfile, toolFolderName } from "../../src/editor/tools/lockfile.ts";
+import { readToolLockfile } from "../../src/editor/tools/lockfile.ts";
+import { pruneTools } from "../../src/editor/tools/prune.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
@@ -38,12 +39,8 @@ export default async function setup(project: TestProject): Promise<void> {
 			for (const entry of readdirSync(dir)) {
 				if (!entry.startsWith(".") && join(dir, entry) !== target) rmSync(join(dir, entry), { recursive: true });
 			}
-			const pinned = Object.entries(readToolLockfile(configHome).tools).map(([name, tool]) =>
-				toolFolderName(name, tool),
-			);
-			for (const entry of existsSync(toolsDir) ? readdirSync(toolsDir) : []) {
-				if (!pinned.includes(entry)) rmSync(join(toolsDir, entry), { recursive: true, force: true });
-			}
+			// The language servers the tests add are kept.
+			pruneTools(toolsDir, [readToolLockfile(configHome)], ["taplo", "yaml-language-server"]);
 		});
 		project.provide("editorPlugins", target);
 		project.provide("toolsDir", toolsDir);

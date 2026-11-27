@@ -12,6 +12,9 @@
 //     update.lock              held by castro update and castro rollback
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH
 //   ~/.castro/tools/<name>@<version>+<hash>/  a tool Castro configures, shared by the versions that pin it (ADR-0018)
+//   ~/.castro/tools/mason/<package>@<version>/  a language server you added, in a mason root of its own
+//   ~/.castro/tools/mason-registry/<tag>/       the mason registry release a version pins
+//   ~/.castro/language-servers.json             the language servers you added
 // The launcher's contract with every version is `current`, versions/<build>/node/bin/node and
 // versions/<build>/bin/castro.js, so any version's launcher starts any other version.
 import { homedir } from "node:os";
@@ -33,6 +36,7 @@ export interface InstallLayout {
 	/** The link on the PATH. */
 	entryPoint: string;
 	toolsDir: string;
+	languageServers: string;
 }
 
 export function installLayout(home: string = homedir()): InstallLayout {
@@ -53,6 +57,7 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		lockFile: join(root, "update.lock"),
 		entryPoint: join(home, ".local", "bin", "castro"),
 		toolsDir: join(home, ".castro", "tools"),
+		languageServers: join(home, ".castro", "language-servers.json"),
 	};
 }
 

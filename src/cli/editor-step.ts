@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { compileParsers } from "../editor/plugins.ts";
 import { ensureTool } from "../editor/tools/install.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
+import { ensureMasonTool, ensureRegistry, registryFile } from "../editor/tools/mason.ts";
 import { log } from "../log.ts";
 import { EDITOR_STEP_COMMAND } from "./route.ts";
 
@@ -24,6 +25,12 @@ export async function runEditorStep(args: string[]): Promise<void> {
 		const configHome = required(values["config-home"], "--config-home");
 		const toolsDir = required(values["tools-dir"], "--tools-dir");
 		const installer = { toolsDir, node: process.execPath, log: (line: string) => log("editor", line) };
+		const masonInstaller = () => ({
+			...installer,
+			configHome,
+			neovim: required(values.neovim, "--neovim"),
+			plugins: required(values.plugins, "--plugins"),
+		});
 		switch (step) {
 			case "ensure-tools": {
 				const lockfile = readToolLockfile(configHome);
@@ -33,6 +40,19 @@ export async function runEditorStep(args: string[]): Promise<void> {
 					if (!tool) throw new Error(`Castro's tool lockfile pins no ${name}`);
 					folders[name] = await ensureTool(installer, name, tool);
 				}
+				console.log(JSON.stringify(folders));
+				break;
+			}
+			case "ensure-registry": {
+				const registry = await ensureRegistry(masonInstaller(), readToolLockfile(configHome).registry);
+				console.log(JSON.stringify({ registry: registryFile(registry) }));
+				break;
+			}
+			case "ensure-mason": {
+				const lockfile = readToolLockfile(configHome);
+				const folders: Record<string, string> = {};
+				for (const name of positionals)
+					folders[name] = await ensureMasonTool(masonInstaller(), lockfile.registry, name);
 				console.log(JSON.stringify(folders));
 				break;
 			}

@@ -5,12 +5,23 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** The file keeping the language servers you added and the file types you declined offers for. */
+export function defaultLanguageServersFile(home: string = homedir()): string {
+	return join(home, ".castro", "language-servers.json");
+}
+
 /** Where Castro's Neovim keeps its data, state and cache, whichever version runs it. */
 export function defaultEditorHome(home: string = homedir()): string {
 	return join(home, ".castro", "nvim");
 }
 
-export type NeovimMode = "editor-server" | "install-plugins" | "list-parsers" | "compile-parsers" | "lock-plugins";
+export type NeovimMode =
+	| "editor-server"
+	| "install-plugins"
+	| "list-parsers"
+	| "compile-parsers"
+	| "install-mason"
+	| "lock-plugins";
 
 /** What a mode needs besides the folders; nvim/lua/castro/environment.lua describes each. */
 export interface NeovimSettings {
@@ -18,6 +29,11 @@ export interface NeovimSettings {
 	castro?: { node: string; script: string };
 	/** For an editor server: where tools are installed, ~/.castro/tools. */
 	toolsDir?: string;
+	/** For an editor server: the file keeping the language servers you added. */
+	languageServers?: string;
+	package?: string;
+	masonRoot?: string;
+	registry?: string;
 	update?: boolean;
 	languages?: string[];
 	sources?: Record<string, string>;

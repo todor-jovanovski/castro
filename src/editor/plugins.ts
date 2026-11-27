@@ -230,6 +230,7 @@ const STEP_NAMES: Record<NeovimMode, string> = {
 	"lock-plugins": "Locking Castro's Neovim plugins",
 	"list-parsers": "Listing Tree-sitter parsers",
 	"compile-parsers": "Compiling Tree-sitter parsers",
+	"install-mason": "Installing a language server with mason",
 };
 
 /** Runs Neovim to completion, failing with what it printed to stderr. */

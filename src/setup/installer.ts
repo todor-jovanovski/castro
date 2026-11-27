@@ -20,7 +20,8 @@ import {
 import { basename, delimiter, dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { installEditorPlugins } from "../editor/plugins.ts";
-import { readToolLockfile, toolFolderName } from "../editor/tools/lockfile.ts";
+import { readToolLockfile } from "../editor/tools/lockfile.ts";
+import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
 import { log as logToFile } from "../log.ts";
 import { BUILD_ID_PATTERN, type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
@@ -266,20 +267,14 @@ function prune(layout: InstallLayout): void {
 			rmSync(join(layout.editorPluginsDir, id), { recursive: true, force: true, maxRetries: 2 });
 		}
 	}
-	const usedTools = new Set<string>();
-	for (const build of listDir(layout.versionsDir)) {
+	const lockfiles = listDir(layout.versionsDir).flatMap((build) => {
 		try {
-			for (const [name, tool] of Object.entries(readToolLockfile(versionDir(layout, build)).tools)) {
-				usedTools.add(toolFolderName(name, tool));
-			}
-		} catch {}
-	}
-	// Folders being installed, and their locks, start with a dot.
-	for (const entry of listDir(layout.toolsDir)) {
-		if (!entry.startsWith(".") && !entry.endsWith(".lock") && !usedTools.has(entry)) {
-			rmSync(join(layout.toolsDir, entry), { recursive: true, force: true, maxRetries: 2 });
+			return [readToolLockfile(versionDir(layout, build))];
+		} catch {
+			return [];
 		}
-	}
+	});
+	pruneTools(layout.toolsDir, lockfiles, readAddedServers(layout.languageServers));
 }
 
 function pruneRuntime(layout: InstallLayout, runtime: Runtime, dir: string): void {
