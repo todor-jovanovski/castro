@@ -281,6 +281,8 @@ Memory loads once at session start and does not change mid-session, so the provi
   Where a long home folder would take the socket past macOS's 104-byte limit, the sockets go in `/tmp/castro-<uid>` instead, a folder only you can open.
 - `castro editor` attaches an editor to the editor server of the workspace it runs in, starting it if needed.
   In the editor, quitting the last window detaches the editor and leaves the editor server running, and `:CastroStop` stops the editor server on purpose.
+  `:CastroStop` says what of yours keeps it running, if anything (unsaved changes, a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them as `:qall!` does; both wait for a tool Castro is installing.
+- An editor server's current folder is its workspace's root, whichever folder `castro editor` ran in, so a relative path means the same file in every editor attached to it and to every agent.
 - The herdr plugin stops an editor server when its workspace closes.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
   An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.

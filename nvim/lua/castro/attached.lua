@@ -1,6 +1,7 @@
 -- Editors attach to the editor server, and closing one leaves the editor server and everything in it running
 -- (CONTEXT.md). Quitting the last window would stop the editor server, so in Castro's editor the quit commands
--- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose.
+-- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose, and
+-- :CastroStop! does even when that ends work of yours, as :qall! does.
 local M = {}
 
 --- Quits as asked, detaching the editor instead of stopping the editor server.
@@ -52,11 +53,20 @@ function M.setup()
     end,
     { nargs = 1, bang = true, desc = "Quit, detaching the editor rather than stopping the editor server" }
   )
-  vim.api.nvim_create_user_command("CastroStop", function()
-    local why_not = require("castro.idle").busy()
-    if why_not then return vim.notify("The editor server keeps running: " .. why_not, vim.log.levels.WARN) end
-    require("castro.idle").stop("you asked")
-  end, { desc = "Stop this workspace's editor server" })
+  vim.api.nvim_create_user_command("CastroStop", function(command)
+    local idle = require("castro.idle")
+    local yours = idle.yours()
+    -- What Castro is installing finishes in a moment, and is no one's to discard.
+    local working = require("castro.tools").working()
+    if working or (yours and not command.bang) then
+      local hint = working and "try again when it is done" or ":CastroStop! stops it anyway"
+      return vim.notify(
+        string.format("The editor server keeps running: %s; %s.", working or yours, hint),
+        vim.log.levels.WARN
+      )
+    end
+    idle.stop(yours and ("you asked, discarding " .. yours) or "you asked")
+  end, { bang = true, desc = "Stop this workspace's editor server; with !, even when that ends work of yours" })
   for typed, kind in pairs(COMMANDS) do
     -- Only the command itself, typed alone at the start of the command line, becomes Castro's.
     vim.cmd(

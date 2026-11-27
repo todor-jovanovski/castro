@@ -172,6 +172,49 @@ describe("editor servers", () => {
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
 	});
 
+	test("are stopped by :CastroStop, which says what of yours keeps them, and by :CastroStop! anyway", async ({
+		sandbox,
+	}) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const record = await ensureEditorServer(workspace, sandbox.runtime());
+		const editor = await connect(record);
+		writeFileSync(join(workspace.root, "notes.txt"), "draft\n");
+		await editor.request("nvim_command", ["edit notes.txt"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, 1, false, ["unsaved"]]);
+		const stop = (command: string) =>
+			editor.request<string>("nvim_exec_lua", [
+				`local said
+				local notify = vim.notify
+				vim.notify = function(message) said = message end
+				vim.cmd(...)
+				vim.notify = notify
+				return said`,
+				[command],
+			]);
+		expect(await stop("CastroStop")).toBe(
+			"The editor server keeps running: unsaved changes in notes.txt; :CastroStop! stops it anyway.",
+		);
+
+		// What Castro is installing holds off even :CastroStop!.
+		await editor.request("nvim_exec_lua", [
+			"local tools = require('castro.tools') _G.working = tools.working tools.working = function() return 'castro running ensure-tools' end",
+			[],
+		]);
+		expect(await stop("CastroStop!")).toBe(
+			"The editor server keeps running: castro running ensure-tools; try again when it is done.",
+		);
+		await editor.request("nvim_exec_lua", ["require('castro.tools').working = _G.working", []]);
+		expect(isRecordedServerLive(record)).toBe(true);
+
+		editor.notify("nvim_command", ["CastroStop!"]);
+		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
+		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("draft\n");
+		expect(castroLog(sandbox.home)).toContain(
+			`stopping the editor server for ${workspace.root}: you asked, discarding unsaved changes in notes.txt`,
+		);
+		await editor.close();
+	});
+
 	test("are never doubled when one does not answer: the command says so", async ({ sandbox }) => {
 		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
 		const runtime = sandbox.runtime({ claimTimeoutMs: 1000 });

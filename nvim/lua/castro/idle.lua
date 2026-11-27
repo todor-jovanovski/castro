@@ -49,9 +49,9 @@ local function unsaved(buffer)
   return #lines > 1 or lines[1] ~= ""
 end
 
---- Why the editor server cannot stop now, if it cannot.
+--- What of yours stopping would end: unsaved changes, a running terminal job or a debug session.
 ---@return string?
-function M.busy()
+function M.yours()
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
     if unsaved(buffer) then
       local name = vim.api.nvim_buf_get_name(buffer)
@@ -63,6 +63,14 @@ function M.busy()
     end
   end
   if package.loaded.dap and require("dap").session() then return "a debug session" end
+  return nil
+end
+
+--- Why the editor server cannot stop now, if it cannot: what of yours it holds, or what Castro is doing in it.
+---@return string?
+function M.busy()
+  local yours = M.yours()
+  if yours then return yours end
   local working = require("castro.tools").working()
   if working then return working end
   return nil
