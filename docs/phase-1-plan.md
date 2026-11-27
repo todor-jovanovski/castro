@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 and 2 are done and milestone 3 is next.
+Status: every decision below is made; milestones 1 and 2 are done, and milestone 3 is built and waits on its manual check.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -44,6 +44,8 @@ The Neovim level needed Castro's msgpack-RPC client, so it was written here rath
 - Outside herdr, `castro` works as a plain agent and skips reporting.
 
 At the end of this milestone you import your pi setup and switch to `castro`.
+
+Built: everything above, with its tests at every level and the [findings](SPEC.md#findings); the manual check, installing your own `castro`, importing your setup and using it in herdr, is what remains.
 
 ### 4. Editor servers and the Neovim configuration
 

@@ -388,6 +388,24 @@ The second milestone, the build and the test harnesses, found more ([build](../b
 - `castro --version` answers in about 40 ms without loading pi, and `castro --help`, which loads pi, in about 330 ms.
 - Castro's RPC client decodes Neovim's strings as UTF-8. Neovim converts what it reads to UTF-8, but a line it could not convert, as in a binary file, loses its other bytes on the way, so edits through the editor server (Phase 3) must not write such a line back.
 
+The third milestone, Castro as the daily agent, found more, on pi 1.6.1, herdr 0.9.4 and Node 24.16.0.
+
+- pi's installer installs a Node of its own only when it finds none new enough, so pi otherwise runs on whatever `env node` finds.
+  On a Mac with several Nodes, that can be nvm's in interactive shells only, Homebrew's elsewhere, or an old installer's that is too old for pi; hence Castro's own Node ([ADR-0016](adr/0016-castro-runs-on-its-own-pinned-node.md)).
+- Node's macOS download is about 25 MB; downloading, checking and extracting it takes seconds once, and installing a build after that takes under half a second.
+- npm 11 does not put its own Node on the `PATH` of lifecycle scripts, so their `node`, and node-gyp started from them, is the `PATH`'s.
+  Castro's `bin/npm` puts Castro's Node first for npm alone, and a package's postinstall script then reports Castro's Node while the `PATH` holds another.
+- pi installs packages with `npm` from the `PATH` unless its `npmCommand` setting names another, and has no environment variable for it, so Castro wraps `SettingsManager.getNpmCommand`, a public method, when the user has set none.
+- Setting `process.title`, as pi and Castro do, replaces the command line that `ps` shows, so Castro tells which installed versions are running from records each agent keeps under `~/.castro/install/running`.
+- proper-lockfile keeps a lock fresh from the event loop, so a step that blocks it longer than the lock's stale time lets another process take the lock as abandoned; the build blocked it for the length of npm and pi's build script, so the build lock and the install lock now allow for their longest steps.
+- herdr runs a resume command by a plain command name, so `castro` must be on the `PATH` herdr's server has, which `~/.local/bin` is when herdr starts from your shell.
+- herdr keeps a pane's resume command in its session's `session.json`, restores panes under the same ids, and answers `herdr agent wait` with `agent_not_found` until the pane's program has reported.
+- pi skips its first-time setup for a distribution not named pi, so Castro never shows it.
+- In pi 1.6.1, a default model whose provider an extension registers is sometimes unavailable at startup: about 2 starts in 16 run at once showed "No models available", in plain pi as in Castro.
+  Models named with `--model` were never affected, so the tests name theirs; reporting it is the user's call.
+- Claude Code keeps skills in `~/.claude/skills`, where they may be links into `~/.agents/skills`, skills synced from claude.ai under `skills/synced`, your MCP servers in `~/.claude.json`, and the servers private to you in one project under that file's `projects`.
+- pi's prompt templates read Claude Code's `$ARGUMENTS`, `$1` and `argument-hint`, so a slash command becomes a prompt template by dropping the frontmatter pi has no use for.
+
 ### Phase 1: a skeleton for daily use
 
 The order of work, repository layout and test setup are in the [Phase 1 plan](phase-1-plan.md).
