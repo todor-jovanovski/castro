@@ -20,7 +20,10 @@ local function log(message)
   vim.fn.mkdir(vim.fs.dirname(castro.logFile), "p")
   local file = io.open(castro.logFile, "a")
   if not file then return end
-  file:write(os.date("!%Y-%m-%dT%H:%M:%SZ"), " ", vim.fn.getpid(), " editor: ", message, "\n")
+  -- The same line as src/log.ts writes, to the millisecond.
+  local seconds, microseconds = vim.uv.gettimeofday()
+  local time = os.date("!%Y-%m-%dT%H:%M:%S", seconds) .. string.format(".%03dZ", math.floor(microseconds / 1000))
+  file:write(time, " ", vim.fn.getpid(), " editor: ", (message:gsub("\n", " ")), "\n")
   file:close()
 end
 

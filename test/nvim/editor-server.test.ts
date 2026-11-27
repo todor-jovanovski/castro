@@ -209,9 +209,11 @@ describe("editor servers", () => {
 		editor.notify("nvim_command", ["CastroStop!"]);
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
 		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("draft\n");
+		// Written as src/log.ts writes its lines.
 		expect(castroLog(sandbox.home)).toContain(
-			`stopping the editor server for ${workspace.root}: you asked, discarding unsaved changes in notes.txt`,
+			` ${record.pid} editor: stopping the editor server for ${workspace.root}: you asked, discarding unsaved changes in notes.txt\n`,
 		);
+		expect(castroLog(sandbox.home)).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \d+ editor: stopping/m);
 		await editor.close();
 	});
 
