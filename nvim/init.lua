@@ -6,7 +6,37 @@ local castro = require("castro.environment").setup()
 vim.o.messagesopt = "wait:0,history:500"
 
 local plugins = require("castro.plugins")
-if castro.mode == "install-plugins" then return plugins.install() end
-if castro.mode == "lock-plugins" then return plugins.lock(castro.update) end
+
+-- The steps castro runs Neovim for, besides an editor server: each writes its result for castro, if it has one, and
+-- quits, or fails with an error status, so castro never waits on a Neovim that stopped at an error.
+local steps = {
+  ["install-plugins"] = function() plugins.install() end,
+  ["lock-plugins"] = function() plugins.lock(castro.update) end,
+  ["list-parsers"] = function()
+    plugins.load(castro.plugins)
+    local treesitter = require("castro.treesitter")
+    local languages = castro.languages and #castro.languages > 0 and castro.languages or treesitter.configured
+    return treesitter.closure(languages)
+  end,
+  ["compile-parsers"] = function()
+    plugins.load(castro.plugins)
+    return require("castro.treesitter").compile(castro.plugins, castro.sources)
+  end,
+}
+local step = steps[castro.mode]
+if step then
+  local ok, result = xpcall(step, debug.traceback)
+  if not ok then
+    io.stderr:write(tostring(result), "\n")
+    return vim.cmd.cquit(1)
+  end
+  if castro.output then
+    local file = assert(io.open(castro.output, "w"))
+    file:write(vim.json.encode(result))
+    file:close()
+  end
+  return vim.cmd.qall({ bang = true })
+end
 
 plugins.load(castro.plugins)
+require("castro.treesitter").setup(castro.plugins)

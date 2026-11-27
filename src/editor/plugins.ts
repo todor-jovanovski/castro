@@ -1,0 +1,260 @@
+// Castro's Neovim plugins, installed once per plugin lockfile into ~/.castro/install/nvim-plugins/<id> and shared by
+// the installed versions with that lockfile (ADR-0018): the plugins vim.pack's lockfile pins, the files plugins would
+// download for themselves, and Tree-sitter parsers compiled from sources the tool lockfile pins. The id covers
+// everything the folder's contents depend on.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { lock } from "proper-lockfile";
+import { currentPlatform, downloadVerified } from "../setup/runtimes.ts";
+import {
+	type NeovimFolders,
+	type NeovimMode,
+	type NeovimSettings,
+	neovimEnvironment,
+	neovimInit,
+} from "./neovim-environment.ts";
+import { ensureTool, type ToolInstaller } from "./tools/install.ts";
+import { readToolLockfile, type ToolLockfile, toolLockfilePath } from "./tools/lockfile.ts";
+
+/** vim.pack's lockfile, inside a config home. */
+export function pluginLockfile(configHome: string): string {
+	return join(configHome, "nvim", "nvim-pack-lock.json");
+}
+
+/** Where a plugin's own folder is inside a plugin folder. */
+export function pluginDir(plugins: string, plugin: string): string {
+	return join(plugins, "nvim", "site", "pack", "core", "opt", plugin);
+}
+
+/** Where compiled parsers and their queries are inside a plugin folder. */
+export function parserSite(plugins: string): string {
+	return join(plugins, "nvim", "site");
+}
+
+/**
+ * The id of the plugin folder for a configuration, on the Neovim that installs and loads it: its plugin lockfile, and
+ * what the tool lockfile pins for the folder, which is the parsers' sources, the tree-sitter CLI that compiles them
+ * and the files plugins would download for themselves.
+ */
+export function editorPluginsId(neovimVersion: string, configHome: string): string {
+	const tools = readToolLockfile(configHome);
+	const hash = createHash("sha256");
+	hash.update(`neovim ${neovimVersion}\n`);
+	hash.update(readFileSync(pluginLockfile(configHome)));
+	hash.update(
+		JSON.stringify({
+			parsers: tools.parsers,
+			pluginFiles: tools.pluginFiles,
+			treeSitter: tools.tools["tree-sitter-cli"],
+		}),
+	);
+	return hash.digest("hex").slice(0, 16);
+}
+
+export interface PluginInstaller extends Omit<ToolInstaller, "log"> {
+	/** The Neovim to install with. */
+	neovim: string;
+	/** The configuration to install for; installing must not change its lockfiles. */
+	configHome: string;
+	log?: (line: string) => void;
+}
+
+/**
+ * Installs a configuration's plugins, plugin files and configured parsers into target, in stagingDir first, so target
+ * only ever holds a complete install. The caller holds the lock that guards target's folder.
+ */
+export async function installEditorPlugins(
+	installer: PluginInstaller,
+	target: string,
+	stagingDir: string,
+): Promise<void> {
+	const { configHome } = installer;
+	if (existsSync(target)) return;
+	installer.log?.("Installing Castro's Neovim plugins");
+	mkdirSync(stagingDir, { recursive: true });
+	const staging = mkdtempSync(join(stagingDir, "nvim-plugins-"));
+	const lockfiles = [pluginLockfile(configHome), toolLockfilePath(configHome)].map((path) => readFileSync(path));
+	try {
+		const plugins = join(staging, "plugins");
+		await runStep(installer, { plugins, editorHome: join(staging, "editor") }, "install-plugins", {});
+		const tools = readToolLockfile(configHome);
+		await placePluginFiles(tools, plugins);
+		await compileParsers(installer, plugins, []);
+		const changed = [pluginLockfile(configHome), toolLockfilePath(configHome)].some(
+			(path, index) => !readFileSync(path).equals(lockfiles[index] as Buffer),
+		);
+		if (changed) throw new Error("Installing Castro's Neovim plugins changed their lockfiles");
+		mkdirSync(dirname(target), { recursive: true });
+		renameSync(plugins, target);
+	} finally {
+		rmSync(staging, { recursive: true, force: true });
+	}
+}
+
+/** Puts the files plugins would download for themselves where they look for them, checked against their hashes. */
+async function placePluginFiles(tools: ToolLockfile, plugins: string): Promise<void> {
+	for (const [plugin, entry] of Object.entries(tools.pluginFiles)) {
+		const file = entry.files[currentPlatform()];
+		const path = join(pluginDir(plugins, plugin), entry.path);
+		mkdirSync(dirname(path), { recursive: true });
+		await downloadVerified(file.url, path, file.sha256);
+	}
+}
+
+/**
+ * Compiles the parsers for these languages, or for every configured language when there are none, with what they
+ * require, into a plugin folder: each source is downloaded and checked here, then compiled by nvim-treesitter with the
+ * pinned tree-sitter CLI. Parsers already there are kept. Holds the plugin folder's parser lock, so two editor servers
+ * never compile into it at once.
+ */
+export async function compileParsers(installer: PluginInstaller, plugins: string, languages: string[]): Promise<void> {
+	const tools = readToolLockfile(installer.configHome);
+	const release = await lock(plugins, {
+		lockfilePath: join(plugins, ".parsers.lock"),
+		stale: 60_000,
+		retries: { retries: 3000, minTimeout: 200, maxTimeout: 1000 },
+	});
+	const work = mkdtempSync(join(plugins, ".parsers-"));
+	try {
+		const editorHome = join(work, "editor");
+		const listed = join(work, "listed.json");
+		await runStep(installer, { plugins, editorHome }, "list-parsers", { languages, output: listed });
+		const wanted = (JSON.parse(readFileSync(listed, "utf8")) as string[]).filter(
+			(language) => !existsSync(join(parserSite(plugins), "parser", `${language}.so`)),
+		);
+		if (wanted.length === 0) return;
+		const unpinned = wanted.filter((language) => !tools.parsers[language]);
+		if (unpinned.length > 0) {
+			throw new Error(`No source is pinned for the Tree-sitter parsers ${unpinned.join(", ")}; run npm run lock-tools`);
+		}
+		checkCompiler();
+		const treeSitter = tools.tools["tree-sitter-cli"];
+		if (!treeSitter) throw new Error("The tool lockfile pins no tree-sitter-cli");
+		const treeSitterDir = await ensureTool(installer, "tree-sitter-cli", treeSitter);
+
+		installer.log?.(`Compiling Tree-sitter parsers: ${wanted.join(", ")}`);
+		const sources: Record<string, string> = {};
+		for (const language of wanted) sources[language] = await parserSource(tools, language, join(work, "sources"));
+		const failed = join(work, "failed.json");
+		await runStep(
+			installer,
+			{ plugins, editorHome },
+			"compile-parsers",
+			{ sources, output: failed },
+			{ PATH: `${treeSitterDir}:${process.env.PATH ?? ""}` },
+		);
+		const failures = JSON.parse(readFileSync(failed, "utf8")) as string[];
+		if (failures.length > 0) throw new Error(`Could not compile the Tree-sitter parsers ${failures.join(", ")}`);
+		relativizeLinks(parserSite(plugins));
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+		await release();
+	}
+}
+
+/** Downloads a parser's source, checks it against the tool lockfile, and returns the folder it extracts to. */
+async function parserSource(tools: ToolLockfile, language: string, dir: string): Promise<string> {
+	const parser = tools.parsers[language];
+	if (!parser) throw new Error(`No source is pinned for the Tree-sitter parser ${language}`);
+	const target = join(dir, language);
+	mkdirSync(target, { recursive: true });
+	const archive = join(target, "source.tar.gz");
+	await downloadVerified(parser.url, archive, parser.sha256);
+	const tar = spawnSync("/usr/bin/tar", ["-xzf", archive, "-C", target], { encoding: "utf8" });
+	if (tar.status !== 0) throw new Error(`Could not extract ${parser.url}: ${tar.stderr}`);
+	rmSync(archive);
+	const [root, ...others] = readdirSync(target);
+	if (!root || others.length > 0) throw new Error(`${parser.url} does not hold one folder`);
+	return join(target, root);
+}
+
+/** Tree-sitter compiles parsers with the C compiler of Xcode's Command Line Tools. */
+function checkCompiler(): void {
+	const tools = spawnSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8" });
+	if (tools.status !== 0) {
+		throw new Error(
+			"Castro compiles Tree-sitter parsers with Xcode's Command Line Tools, which are not installed; install them with xcode-select --install, then try again",
+		);
+	}
+}
+
+/**
+ * nvim-treesitter links each parser's queries by absolute path into its own folder, which moves when a staged plugin
+ * folder is moved into place, so the links are made relative.
+ */
+function relativizeLinks(dir: string): void {
+	const queries = join(dir, "queries");
+	if (!existsSync(queries)) return;
+	for (const entry of readdirSync(queries)) {
+		const link = join(queries, entry);
+		if (!lstatSync(link).isSymbolicLink()) continue;
+		const destination = readlinkSync(link);
+		if (!destination.startsWith("/")) continue;
+		rmSync(link);
+		symlinkSync(relative(queries, destination), link);
+	}
+}
+
+/** Runs one of Castro's Neovim steps for a plugin folder, failing with what it printed if it fails. */
+function runStep(
+	installer: PluginInstaller,
+	folders: Omit<NeovimFolders, "configHome">,
+	mode: NeovimMode,
+	settings: NeovimSettings,
+	env: Record<string, string> = {},
+): Promise<void> {
+	const { configHome } = installer;
+	return runNeovim(
+		installer.neovim,
+		neovimEnvironment({ ...process.env, ...env }, { configHome, ...folders }, mode, settings),
+		{ args: ["--headless", "-u", neovimInit(configHome)], timeoutMs: 30 * 60_000, what: STEP_NAMES[mode] },
+	);
+}
+
+const STEP_NAMES: Record<NeovimMode, string> = {
+	"editor-server": "Running an editor server",
+	"install-plugins": "Installing Castro's Neovim plugins",
+	"lock-plugins": "Locking Castro's Neovim plugins",
+	"list-parsers": "Listing Tree-sitter parsers",
+	"compile-parsers": "Compiling Tree-sitter parsers",
+};
+
+/** Runs Neovim to completion, failing with what it printed to stderr. */
+export function runNeovim(
+	neovim: string,
+	env: NodeJS.ProcessEnv,
+	options: { args: string[]; timeoutMs: number; what: string; cwd?: string },
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(neovim, options.args, { env, cwd: options.cwd, stdio: ["ignore", "ignore", "pipe"] });
+		let stderr = "";
+		child.stderr.setEncoding("utf8").on("data", (data: string) => {
+			stderr += data;
+		});
+		const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs);
+		child.once("error", (error) => {
+			clearTimeout(timer);
+			reject(new Error(`${options.what} could not start Neovim: ${error.message}`));
+		});
+		child.once("exit", (code, signal) => {
+			clearTimeout(timer);
+			if (code === 0) return resolve();
+			const why =
+				signal === "SIGKILL" ? `took longer than ${options.timeoutMs / 1000} s` : `failed (${code ?? signal})`;
+			reject(new Error(`${options.what} ${why}${stderr.trim() ? `:\n${stderr.trim()}` : ""}`));
+		});
+	});
+}

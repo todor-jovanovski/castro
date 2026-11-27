@@ -9,18 +9,26 @@ import {
 	currentPlatform,
 	extractedFolder,
 	NEOVIM,
+	NODE,
 	type Runtime,
 	type RuntimePin,
 	runtimeInstallName,
 } from "../src/setup/runtimes.ts";
 import { workDir } from "./paths.ts";
-import { pinnedNeovim } from "./runtimes.ts";
+import { pinnedNeovim, pinnedNode } from "./runtimes.ts";
 
 /** Castro's pinned Neovim, downloaded and extracted unless it already is. */
 export async function castroNeovim(): Promise<string> {
 	const pin = pinnedNeovim();
 	await keepRelease(NEOVIM, pin);
 	return extractRuntime(NEOVIM, pin);
+}
+
+/** Castro's pinned Node, downloaded and extracted unless it already is. */
+export async function castroNode(): Promise<string> {
+	const pin = pinnedNode();
+	await keepRelease(NODE, pin);
+	return extractRuntime(NODE, pin);
 }
 
 /** Downloads the pinned build for this Mac unless it is already kept, and returns its mirror's file: URL. */

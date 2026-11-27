@@ -6,9 +6,12 @@ local M = {}
 
 --- Castro's settings for this Neovim: what it runs for, and where its plugins are.
 ---@class castro.Neovim
----@field mode "editor-server"|"install-plugins"|"lock-plugins"
+---@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"lock-plugins"
 ---@field plugins string the plugin folder, laid out as an XDG data folder
 ---@field update boolean? in "lock-plugins", whether to move every plugin to its newest allowed version
+---@field languages string[]? in "list-parsers", the languages whose parsers to list; all configured ones if empty
+---@field sources table<string, string>? in "compile-parsers", each parser's checked source folder
+---@field output string? in "list-parsers" and "compile-parsers", the file to write the result to, as JSON
 
 ---@return castro.Neovim
 function M.setup()
@@ -35,7 +38,8 @@ function M.setup()
   end
   vim.env.CASTRO_NEOVIM = nil
 
-  return { mode = settings.mode, plugins = settings.plugins, update = settings.update }
+  settings.caller = nil
+  return settings
 end
 
 return M

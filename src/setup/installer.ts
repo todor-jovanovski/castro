@@ -19,9 +19,10 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
+import { installEditorPlugins } from "../editor/plugins.ts";
+import { readToolLockfile, toolFolderName } from "../editor/tools/lockfile.ts";
 import { log as logToFile } from "../log.ts";
 import { BUILD_ID_PATTERN, type CastroPackage, readCastroPackage } from "./castro-package.ts";
-import { installEditorPlugins } from "./editor-plugins.ts";
 import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
 import { runningVersions } from "./running.ts";
 import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
@@ -107,15 +108,16 @@ async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: s
 	}
 }
 
-/** Installs a version's Neovim plugins, with its own Neovim, unless its plugin folder is there. */
+/** Installs a version's Neovim plugins, with its own Neovim and Node, unless its plugin folder is there. */
 function installVersionPlugins(layout: InstallLayout, pkg: CastroPackage, dir: string, options: InstallerOptions) {
-	return installEditorPlugins({
+	const installer = {
 		neovim: join(dir, NEOVIM.dir, NEOVIM.program),
+		node: join(dir, NODE.dir, NODE.program),
 		configHome: dir,
-		target: join(layout.editorPluginsDir, pkg.editorPlugins),
-		stagingDir: layout.stagingDir,
+		toolsDir: layout.toolsDir,
 		log: options.log,
-	});
+	};
+	return installEditorPlugins(installer, join(layout.editorPluginsDir, pkg.editorPlugins), layout.stagingDir);
 }
 
 /** Makes the version that was current before the last update or rollback current again. */
@@ -242,7 +244,7 @@ function linkTarget(path: string): string | undefined {
 
 /**
  * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node,
- * Neovim and plugin folder no remaining version uses. A version that cannot be removed now is tried again on the next switch.
+ * Neovim, plugin folder and tool no remaining version uses. A version that cannot be removed now is tried again on the next switch.
  */
 function prune(layout: InstallLayout): void {
 	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
@@ -262,6 +264,20 @@ function prune(layout: InstallLayout): void {
 	for (const id of listDir(layout.editorPluginsDir)) {
 		if (!usedPlugins.has(id)) {
 			rmSync(join(layout.editorPluginsDir, id), { recursive: true, force: true, maxRetries: 2 });
+		}
+	}
+	const usedTools = new Set<string>();
+	for (const build of listDir(layout.versionsDir)) {
+		try {
+			for (const [name, tool] of Object.entries(readToolLockfile(versionDir(layout, build)).tools)) {
+				usedTools.add(toolFolderName(name, tool));
+			}
+		} catch {}
+	}
+	// Folders being installed, and their locks, start with a dot.
+	for (const entry of listDir(layout.toolsDir)) {
+		if (!entry.startsWith(".") && !entry.endsWith(".lock") && !usedTools.has(entry)) {
+			rmSync(join(layout.toolsDir, entry), { recursive: true, force: true, maxRetries: 2 });
 		}
 	}
 }

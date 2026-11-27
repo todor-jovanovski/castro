@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
-import { editorPluginsId } from "../src/setup/editor-plugins.ts";
+import { editorPluginsId } from "../src/editor/plugins.ts";
 import type { RuntimePin } from "../src/setup/runtimes.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";

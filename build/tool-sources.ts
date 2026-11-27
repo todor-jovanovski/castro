@@ -1,0 +1,81 @@
+// Where npm run lock-tools finds each tool Castro configures, and what it provides (ADR-0018).
+// Versions are not chosen here: lock-tools takes each tool's newest release and pins it.
+import type { ArchiveFile, ToolCommand } from "../src/editor/tools/lockfile.ts";
+import type { Platform } from "../src/setup/runtimes.ts";
+
+/** A tool published as GitHub release assets. */
+interface GitHubSource {
+	kind: "github";
+	repository: string;
+	assets: Record<Platform, Omit<ArchiveFile, "url" | "sha256"> & { name: string }>;
+	commands: Record<string, ToolCommand>;
+}
+
+/** A .NET tool published on NuGet as one package per runtime, whose files sit in one folder of it. */
+interface NuGetSource {
+	kind: "nuget";
+	id: string;
+	/** The package for each platform, and the folder inside it holding the tool. */
+	packages: Record<Platform, { id: string; root: string }>;
+	commands: Record<string, ToolCommand>;
+}
+
+interface NpmSource {
+	kind: "npm";
+	package: string;
+	commands: Record<string, ToolCommand>;
+}
+
+export type ToolSource = GitHubSource | NuGetSource | NpmSource;
+
+export const TOOL_SOURCES: Record<string, ToolSource> = {
+	"roslyn-language-server": {
+		kind: "nuget",
+		id: "roslyn-language-server",
+		packages: {
+			"darwin-arm64": { id: "roslyn-language-server.osx-arm64", root: "tools/net10.0/osx-arm64" },
+			"darwin-x64": { id: "roslyn-language-server.osx-x64", root: "tools/net10.0/osx-x64" },
+		},
+		commands: { "roslyn-language-server": { path: "roslyn-language-server" } },
+	},
+	vtsls: {
+		kind: "npm",
+		package: "@vtsls/language-server",
+		commands: { vtsls: { path: "node_modules/@vtsls/language-server/bin/vtsls.js", runtime: "node" } },
+	},
+	basedpyright: {
+		kind: "npm",
+		package: "basedpyright",
+		commands: {
+			basedpyright: { path: "node_modules/basedpyright/index.js", runtime: "node" },
+			"basedpyright-langserver": { path: "node_modules/basedpyright/langserver.index.js", runtime: "node" },
+		},
+	},
+	ruff: {
+		kind: "github",
+		repository: "astral-sh/ruff",
+		assets: {
+			"darwin-arm64": { name: "ruff-aarch64-apple-darwin.tar.gz", format: "tar.gz", root: "ruff-aarch64-apple-darwin" },
+			"darwin-x64": { name: "ruff-x86_64-apple-darwin.tar.gz", format: "tar.gz", root: "ruff-x86_64-apple-darwin" },
+		},
+		commands: { ruff: { path: "ruff" } },
+	},
+	"tree-sitter-cli": {
+		kind: "github",
+		repository: "tree-sitter/tree-sitter",
+		assets: {
+			"darwin-arm64": { name: "tree-sitter-macos-arm64.gz", format: "gz", root: "tree-sitter" },
+			"darwin-x64": { name: "tree-sitter-macos-x64.gz", format: "gz", root: "tree-sitter" },
+		},
+		commands: { "tree-sitter": { path: "tree-sitter" } },
+	},
+};
+
+/** Files plugins would download for themselves, which Castro pins and places instead. */
+export const PLUGIN_FILE_SOURCES = {
+	"blink.cmp": {
+		repository: "saghen/blink.cmp",
+		path: "target/release/libblink_cmp_fuzzy.dylib",
+		assets: { "darwin-arm64": "aarch64-apple-darwin.dylib", "darwin-x64": "x86_64-apple-darwin.dylib" },
+	},
+} satisfies Record<string, { repository: string; path: string; assets: Record<Platform, string> }>;

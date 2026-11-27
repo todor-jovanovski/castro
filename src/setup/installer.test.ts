@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type LockedTool, toolFolderName } from "../editor/tools/lockfile.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, installLayout, versionDir } from "./install-layout.ts";
 import { installVersion, readCurrent, readPrevious, rollback } from "./installer.ts";
@@ -34,6 +35,12 @@ import {
 } from "./runtimes.ts";
 
 const NODE_VERSION = "24.16.0";
+const FAKE_NEOVIM_STEP = `
+const { mkdirSync, writeFileSync } = require("node:fs");
+const step = JSON.parse(process.env.CASTRO_NEOVIM);
+if (step.mode === "install-plugins") mkdirSync(process.env.XDG_DATA_HOME + "/nvim/site/pack/core/opt", { recursive: true });
+if (step.mode === "list-parsers") writeFileSync(step.output, "[]");
+`;
 const NEOVIM_VERSION = "0.12.4";
 
 let releases: string;
@@ -78,10 +85,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
  * anything else on our Node.
  */
 function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: string; pin: RuntimePin } {
-	// Run headless, the fake Neovim installs plugins as the real one does: into the data folder vim.pack uses.
+	// Run headless, the fake Neovim takes the steps of installing plugins as Castro's configuration does: it installs
+	// them into the data folder vim.pack uses, and lists no parsers to compile.
 	const headless =
 		runtime === NEOVIM
-			? 'if [ "$1" = --headless ]; then mkdir -p "$XDG_DATA_HOME/nvim/site/pack/core/opt"; exit 0; fi\n'
+			? `if [ "$1" = --headless ]; then exec "${process.execPath}" -e '${FAKE_NEOVIM_STEP}'; fi\n`
 			: "";
 	const downloads = {} as RuntimePin["downloads"];
 	for (const platform of PLATFORMS) {
@@ -107,11 +115,21 @@ function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: 
  * A package with Castro's manifest whose castro.js reports its build, as the real one does, and a plugin lockfile
  * whose plugin folder is editorPlugins.
  */
-function fakePackage(build: string, node: RuntimePin = pin, editorPlugins = "0123456789abcdef"): CastroPackage {
+function fakePackage(
+	build: string,
+	node: RuntimePin = pin,
+	editorPlugins = "0123456789abcdef",
+	tools: Record<string, LockedTool> = {},
+): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
 	mkdirSync(join(dir, "nvim"), { recursive: true });
 	writeFileSync(join(dir, "nvim", "nvim-pack-lock.json"), `{ "plugins": {} }\n`);
+	const registry = { tag: "2026-01-01-test", url: "https://example.com/registry.json.zip", sha256: "0".repeat(64) };
+	writeFileSync(
+		join(dir, "nvim", "castro-tools-lock.json"),
+		JSON.stringify({ registry, tools, parsers: {}, pluginFiles: {} }),
+	);
 	writeFileSync(
 		join(dir, "package.json"),
 		JSON.stringify({
@@ -283,6 +301,30 @@ describe("installVersion", SPAWNS, () => {
 		await installVersion(layout, fakePackage("0.1.0+ccccccc", pin, "bbbbbbbbbbbbbbbb"), options());
 		expect(existsSync(join(layout.editorPluginsDir, "bbbbbbbbbbbbbbbb", "marker"))).toBe(true);
 		expect(readdirSync(layout.editorPluginsDir)).toEqual(["bbbbbbbbbbbbbbbb"]);
+	});
+
+	it("removes the tools no remaining version pins", async () => {
+		const tool = (version: string): LockedTool => ({
+			source: "npm",
+			version,
+			package: "tool",
+			commands: {},
+			packageLock: {},
+		});
+		const [first, second] = [tool("1.0.0"), tool("2.0.0")];
+		// As editor servers install them, each when its version's first editor server needs it.
+		const installTool = (tool: LockedTool) => mkdirSync(join(layout.toolsDir, toolFolderName("tool", tool)));
+		mkdirSync(join(layout.toolsDir, ".staging-x"), { recursive: true });
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", pin, "0123456789abcdef", { tool: first }), options());
+		installTool(first);
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb", pin, "0123456789abcdef", { tool: second }), options());
+		installTool(second);
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb", pin, "0123456789abcdef", { tool: second }), options());
+		expect(readdirSync(layout.toolsDir).sort()).toEqual(
+			[".staging-x", toolFolderName("tool", first), toolFolderName("tool", second)].sort(),
+		);
+		await installVersion(layout, fakePackage("0.1.0+ccccccc", pin, "0123456789abcdef", { tool: second }), options());
+		expect(readdirSync(layout.toolsDir).sort()).toEqual([".staging-x", toolFolderName("tool", second)].sort());
 	});
 
 	it("installs an installed version's plugins again when its plugin folder is gone", async () => {

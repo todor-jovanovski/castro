@@ -10,7 +10,15 @@ export function defaultEditorHome(home: string = homedir()): string {
 	return join(home, ".castro", "nvim");
 }
 
-export type NeovimMode = "editor-server" | "install-plugins" | "lock-plugins";
+export type NeovimMode = "editor-server" | "install-plugins" | "list-parsers" | "compile-parsers" | "lock-plugins";
+
+/** What a mode needs besides the folders; nvim/lua/castro/environment.lua describes each. */
+export interface NeovimSettings {
+	update?: boolean;
+	languages?: string[];
+	sources?: Record<string, string>;
+	output?: string;
+}
 
 export interface NeovimFolders {
 	/** The folder holding Castro's configuration as `nvim/`: an installed version, or the repository. */
@@ -38,7 +46,7 @@ export function neovimEnvironment(
 	caller: NodeJS.ProcessEnv,
 	folders: NeovimFolders,
 	mode: NeovimMode,
-	options: { update?: boolean } = {},
+	settings: NeovimSettings = {},
 ): NodeJS.ProcessEnv {
 	const env = { ...caller };
 	const callerValues: Record<string, string | null> = {};
@@ -46,9 +54,10 @@ export function neovimEnvironment(
 		callerValues[name] = caller[name] ?? null;
 		delete env[name];
 	}
-	// Installing and locking put plugins in the data folder, where vim.pack keeps them; an editor server only loads
+	// Installing and locking put plugins in the data folder, where vim.pack keeps them; everything else only loads
 	// them from there, and keeps its own data apart, so the plugin folder stays as castro update left it.
-	const dataHome = mode === "editor-server" ? join(folders.editorHome, "data") : folders.plugins;
+	const dataHome =
+		mode === "install-plugins" || mode === "lock-plugins" ? folders.plugins : join(folders.editorHome, "data");
 	return {
 		...env,
 		XDG_CONFIG_HOME: folders.configHome,
@@ -58,7 +67,7 @@ export function neovimEnvironment(
 		XDG_DATA_HOME: dataHome,
 		XDG_STATE_HOME: join(folders.editorHome, "state"),
 		XDG_CACHE_HOME: join(folders.editorHome, "cache"),
-		CASTRO_NEOVIM: JSON.stringify({ mode, plugins: folders.plugins, update: options.update, caller: callerValues }),
+		CASTRO_NEOVIM: JSON.stringify({ ...settings, mode, plugins: folders.plugins, caller: callerValues }),
 	};
 }
 

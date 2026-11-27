@@ -1,0 +1,235 @@
+// npm run lock-tools: writes nvim/castro-tools-lock.json (ADR-0018) with
+//   - every tool in build/tool-sources.ts at its newest release, each file it downloads with its SHA-256 for both
+//     Macs, and npm tools with the lockfile npm writes for them
+//   - every Tree-sitter parser the pinned nvim-treesitter knows by revision, with the SHA-256 of its source archive
+//   - the files plugins would download for themselves, at the release their pinned revision is tagged as
+//   - the newest mason registry release, for the language servers you add
+// Files whose URL is unchanged keep their recorded hash, so a run downloads only what changed. GitHub's own digests
+// stand for its release assets; everything else is downloaded and hashed here. Run npm run lock-plugins first, since
+// parsers and plugin files follow the plugin lockfile.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pluginLockfile } from "../src/editor/plugins.ts";
+import { npmCli, npmManifest } from "../src/editor/tools/install.ts";
+import {
+	type ArchiveTool,
+	type LockedParser,
+	type LockedTool,
+	type NpmTool,
+	type PinnedFile,
+	type PluginFile,
+	type ToolLockfile,
+	toolLockfilePath,
+} from "../src/editor/tools/lockfile.ts";
+import { download, PLATFORMS, type Platform } from "../src/setup/runtimes.ts";
+import { repoDir, workDir } from "./paths.ts";
+import { castroNeovim, castroNode } from "./runtime-cache.ts";
+import { PLUGIN_FILE_SOURCES, TOOL_SOURCES, type ToolSource } from "./tool-sources.ts";
+
+const previous = readPrevious();
+const knownHashes = new Map<string, string>();
+for (const file of previousFiles(previous)) knownHashes.set(file.url, file.sha256);
+
+const node = await castroNode();
+const tools: Record<string, LockedTool> = {};
+for (const [name, source] of Object.entries(TOOL_SOURCES)) {
+	tools[name] = await lockTool(name, source);
+	console.log(`${name} ${tools[name].version}`);
+}
+const pluginRevisions = (
+	JSON.parse(readFileSync(pluginLockfile(repoDir), "utf8")) as {
+		plugins: Record<string, { rev: string; src: string }>;
+	}
+).plugins;
+const lockfile: ToolLockfile = {
+	registry: await lockRegistry(),
+	tools,
+	parsers: await lockParsers(),
+	pluginFiles: await lockPluginFiles(),
+};
+writeFileSync(toolLockfilePath(repoDir), `${JSON.stringify(lockfile, null, "\t")}\n`);
+console.log("nvim/castro-tools-lock.json is up to date; git diff shows what changed.");
+
+function readPrevious(): ToolLockfile | undefined {
+	const path = toolLockfilePath(repoDir);
+	return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ToolLockfile) : undefined;
+}
+
+function* previousFiles(lockfile: ToolLockfile | undefined): Generator<PinnedFile> {
+	if (!lockfile) return;
+	yield lockfile.registry;
+	for (const tool of Object.values(lockfile.tools)) {
+		if (tool.source === "archive") yield* Object.values(tool.files);
+	}
+	yield* Object.values(lockfile.parsers);
+	for (const entry of Object.values(lockfile.pluginFiles)) yield* Object.values(entry.files);
+}
+
+async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
+	if (source.kind === "npm") return lockNpm(name, source.package, source.commands);
+	if (source.kind === "github") {
+		const release = await githubRelease(source.repository, "latest");
+		const files = {} as ArchiveTool["files"];
+		for (const platform of PLATFORMS) {
+			const { name: asset, ...rest } = source.assets[platform];
+			files[platform] = { ...releaseAsset(release, asset), ...rest };
+		}
+		return { source: "archive", version: release.tag_name.replace(/^v/, ""), commands: source.commands, files };
+	}
+	const versions = (await getJson(`https://api.nuget.org/v3-flatcontainer/${source.id}/index.json`)) as {
+		versions: string[];
+	};
+	const version = versions.versions.at(-1);
+	if (!version) throw new Error(`NuGet lists no version of ${source.id}`);
+	const files = {} as ArchiveTool["files"];
+	for (const platform of PLATFORMS) {
+		const { id, root } = source.packages[platform];
+		const url = `https://api.nuget.org/v3-flatcontainer/${id}/${version}/${id}.${version}.nupkg`;
+		files[platform] = { url, sha256: await hashOf(url), format: "zip", root };
+	}
+	return { source: "archive", version, commands: source.commands, files };
+}
+
+/** An npm tool at its newest version, with the lockfile Castro's own npm writes for it. */
+async function lockNpm(name: string, pkg: string, commands: NpmTool["commands"]): Promise<NpmTool> {
+	const view = spawnSync(node, [npmCli(node), "view", pkg, "version"], { encoding: "utf8" });
+	const version = view.stdout.trim();
+	if (view.status !== 0 || !version) throw new Error(`Could not find ${pkg}'s newest version:\n${view.stderr}`);
+	const kept = previous?.tools[name];
+	if (kept?.source === "npm" && kept.version === version) return { ...kept, commands };
+	const dir = mkdtempSync(join(workDir, "lock-tools-"));
+	try {
+		writeFileSync(join(dir, "package.json"), JSON.stringify(npmManifest(pkg, version)));
+		const install = spawnSync(
+			node,
+			[npmCli(node), "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+			{ cwd: dir, encoding: "utf8" },
+		);
+		if (install.status !== 0) throw new Error(`Could not lock ${pkg} ${version}:\n${install.stderr}`);
+		const packageLock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8"));
+		return { source: "npm", version, package: pkg, commands, packageLock };
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+async function lockRegistry(): Promise<ToolLockfile["registry"]> {
+	const release = await githubRelease("mason-org/mason-registry", "latest");
+	return { tag: release.tag_name, ...releaseAsset(release, "registry.json.zip") };
+}
+
+/** Every parser the pinned nvim-treesitter installs from a pinned revision. */
+async function lockParsers(): Promise<Record<string, LockedParser>> {
+	const checkout = join(workDir, "nvim-lock-plugins", "nvim", "site", "pack", "core", "opt", "nvim-treesitter");
+	const revision = pluginRevisions["nvim-treesitter"]?.rev;
+	const head = spawnSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout?.trim();
+	if (!revision || head !== revision) {
+		throw new Error("The nvim-treesitter in .build/nvim-lock-plugins is not the locked one; run npm run lock-plugins");
+	}
+	const script = join(workDir, "lock-tools-parsers.lua");
+	writeFileSync(
+		script,
+		`local parsers = dofile(_G.arg[1])
+local pinned = {}
+for lang, parser in pairs(parsers) do
+  local info = parser.install_info
+  if info and info.url and info.revision then pinned[lang] = { url = info.url, revision = info.revision } end
+end
+io.stdout:write(vim.json.encode(pinned))
+`,
+	);
+	const list = spawnSync(
+		await castroNeovim(),
+		["--clean", "--headless", "-l", script, join(checkout, "lua", "nvim-treesitter", "parsers.lua")],
+		{ encoding: "utf8", maxBuffer: 1 << 26 },
+	);
+	rmSync(script, { force: true });
+	if (list.status !== 0) throw new Error(`Could not read nvim-treesitter's parsers:\n${list.stderr}`);
+	const pinned = JSON.parse(list.stdout) as Record<string, { url: string; revision: string }>;
+	const langs = Object.keys(pinned).sort();
+	const parsers: Record<string, LockedParser> = {};
+	await inBatches(langs, 8, async (lang) => {
+		const { url: repository, revision } = pinned[lang] as { url: string; revision: string };
+		const url = `${repository.replace(/\.git$/, "")}/archive/${revision}.tar.gz`;
+		parsers[lang] = { url, revision, sha256: await hashOf(url) };
+	});
+	console.log(`${langs.length} parsers`);
+	return Object.fromEntries(langs.map((lang) => [lang, parsers[lang] as LockedParser]));
+}
+
+async function lockPluginFiles(): Promise<Record<string, PluginFile>> {
+	const pluginFiles: Record<string, PluginFile> = {};
+	for (const [plugin, source] of Object.entries(PLUGIN_FILE_SOURCES)) {
+		const revision = pluginRevisions[plugin]?.rev;
+		if (!revision) throw new Error(`The plugin lockfile has no ${plugin}`);
+		const tag = taggedAs(source.repository, revision);
+		const release = await githubRelease(source.repository, `tags/${tag}`);
+		const files = {} as PluginFile["files"];
+		for (const platform of PLATFORMS) files[platform] = releaseAsset(release, source.assets[platform as Platform]);
+		pluginFiles[plugin] = { path: source.path, files };
+	}
+	return pluginFiles;
+}
+
+/** The release tag a repository's commit is, since a plugin's own files are published per release. */
+function taggedAs(repository: string, revision: string): string {
+	const tags = spawnSync("git", ["ls-remote", "--tags", `https://github.com/${repository}`], { encoding: "utf8" });
+	for (const line of tags.stdout.split("\n")) {
+		const [sha, ref] = line.split("\t");
+		if (sha === revision && ref) return ref.replace(/^refs\/tags\//, "").replace(/\^\{\}$/, "");
+	}
+	throw new Error(`${repository}'s locked revision ${revision} is no release tag; lock it at one`);
+}
+
+interface GitHubRelease {
+	tag_name: string;
+	assets: { name: string; digest: string | null; browser_download_url: string }[];
+}
+
+async function githubRelease(repository: string, which: string): Promise<GitHubRelease> {
+	return (await getJson(
+		`https://api.github.com/repos/${repository}/releases/${which}`,
+		githubHeaders(),
+	)) as GitHubRelease;
+}
+
+/** A release asset with the SHA-256 GitHub recorded when it was uploaded. */
+function releaseAsset(release: GitHubRelease, name: string): PinnedFile {
+	const asset = release.assets.find((candidate) => candidate.name === name);
+	const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? "")?.[1];
+	if (!asset || !sha256) throw new Error(`Release ${release.tag_name} has no ${name} with a SHA-256 digest`);
+	return { url: asset.browser_download_url, sha256 };
+}
+
+function githubHeaders(): Record<string, string> {
+	const token = process.env.GITHUB_TOKEN;
+	return { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) };
+}
+
+async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+	const response = await fetch(url, { headers });
+	if (!response.ok) throw new Error(`Could not read ${url}: HTTP ${response.status}`);
+	return response.json();
+}
+
+/** The SHA-256 of a file, recorded earlier for the same URL or downloaded and hashed now. */
+async function hashOf(url: string): Promise<string> {
+	const known = knownHashes.get(url);
+	if (known) return known;
+	const dir = mkdtempSync(join(workDir, "lock-tools-"));
+	try {
+		return await download(url, join(dir, "file"));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>): Promise<void> {
+	const queue = [...items];
+	await Promise.all(
+		Array.from({ length: size }, async () => {
+			for (let item = queue.shift(); item !== undefined; item = queue.shift()) await fn(item);
+		}),
+	);
+}

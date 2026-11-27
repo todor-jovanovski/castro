@@ -1,14 +1,16 @@
-// vitest global setup: Castro's Neovim plugins, installed from the repository's lockfile with Castro's own installer
-// into .build/nvim-plugins/<id> unless they are there, as castro update installs them into ~/.castro.
+// vitest global setup: Castro's Neovim plugins, installed from the repository's lockfiles with Castro's own installer
+// into .build/nvim-plugins/<id> unless they are there, as castro update installs them into ~/.castro, with the tools
+// that takes kept in .build/tools.
 // Tests that install Castro find them already there through seed-editor-plugins.ts, so only this setup downloads them.
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { withBuildLock } from "../../build/lock.ts";
 import { repoDir, workDir } from "../../build/paths.ts";
-import { castroNeovim } from "../../build/runtime-cache.ts";
+import { castroNeovim, castroNode } from "../../build/runtime-cache.ts";
 import { pinnedNeovim } from "../../build/runtimes.ts";
-import { editorPluginsId, installEditorPlugins } from "../../src/setup/editor-plugins.ts";
+import { editorPluginsId, installEditorPlugins } from "../../src/editor/plugins.ts";
+import { readToolLockfile, toolFolderName } from "../../src/editor/tools/lockfile.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
@@ -26,7 +28,21 @@ export default async function setup(project: TestProject): Promise<void> {
 	try {
 		cpSync(join(repoDir, "nvim"), join(configHome, "nvim"), { recursive: true });
 		const target = join(dir, editorPluginsId(pinnedNeovim().version, configHome));
-		await withBuildLock(() => installEditorPlugins({ neovim, configHome, target, stagingDir: dir }));
+		const toolsDir = join(workDir, "tools");
+		const installer = { neovim, node: await castroNode(), configHome, toolsDir };
+		await withBuildLock(async () => {
+			await installEditorPlugins(installer, target, dir);
+			// What earlier lockfiles installed.
+			for (const entry of readdirSync(dir)) {
+				if (!entry.startsWith(".") && join(dir, entry) !== target) rmSync(join(dir, entry), { recursive: true });
+			}
+			const pinned = Object.entries(readToolLockfile(configHome).tools).map(([name, tool]) =>
+				toolFolderName(name, tool),
+			);
+			for (const entry of existsSync(toolsDir) ? readdirSync(toolsDir) : []) {
+				if (!pinned.includes(entry)) rmSync(join(toolsDir, entry), { recursive: true, force: true });
+			}
+		});
 		project.provide("editorPlugins", target);
 	} finally {
 		rmSync(configHome, { recursive: true, force: true });

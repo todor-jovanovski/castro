@@ -1,0 +1,101 @@
+// Castro's own installer for the tools it configures (ADR-0018): each is downloaded from where the tool lockfile
+// says, checked against its hash, and installed into ~/.castro/tools/<name>@<version>+<hash> in staging first, under
+// a lock, so two editor servers never install the same tool twice and a folder there is always a complete install.
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { lock } from "proper-lockfile";
+import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
+import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName } from "./lockfile.ts";
+
+export interface ToolInstaller {
+	/** ~/.castro/tools. */
+	toolsDir: string;
+	/** Castro's own Node, whose npm installs npm tools. */
+	node: string;
+	platform?: Platform;
+	log?: (line: string) => void;
+}
+
+/** Installs a locked tool unless it is installed, and returns its folder. */
+export async function ensureTool(installer: ToolInstaller, name: string, tool: LockedTool): Promise<string> {
+	const folder = join(installer.toolsDir, toolFolderName(name, tool));
+	if (existsSync(folder)) return folder;
+	mkdirSync(installer.toolsDir, { recursive: true });
+	const release = await lock(installer.toolsDir, {
+		lockfilePath: `${folder}.lock`,
+		// The lock is kept fresh from the event loop, which extracting an archive blocks for a few seconds.
+		stale: 60_000,
+		// Another editor server may be downloading the same tool; wait for it rather than download it again.
+		retries: { retries: 3000, minTimeout: 200, maxTimeout: 1000 },
+	});
+	try {
+		if (existsSync(folder)) return folder;
+		installer.log?.(`Installing ${name} ${tool.version}`);
+		const staging = mkdtempSync(join(installer.toolsDir, ".staging-"));
+		try {
+			const installed =
+				tool.source === "archive"
+					? await installArchive(tool, staging, installer.platform ?? currentPlatform())
+					: installNpm(tool, staging, installer.node);
+			for (const command of Object.values(tool.commands)) {
+				const path = join(installed, command.path);
+				if (!existsSync(path)) throw new Error(`${name} ${tool.version} has no ${command.path}`);
+				if (!command.runtime) chmodSync(path, 0o755);
+			}
+			renameSync(installed, folder);
+		} finally {
+			rmSync(staging, { recursive: true, force: true });
+		}
+		return folder;
+	} finally {
+		await release();
+	}
+}
+
+async function installArchive(tool: ArchiveTool, staging: string, platform: Platform): Promise<string> {
+	const file = tool.files[platform];
+	const archive = join(staging, "download");
+	await downloadVerified(file.url, archive, file.sha256);
+	const extracted = join(staging, "extracted");
+	mkdirSync(extracted);
+	if (file.format === "gz") {
+		const program = spawnSync("/usr/bin/gunzip", ["-c", archive], { maxBuffer: 1 << 30 });
+		if (program.status !== 0) throw new Error(`Could not extract ${file.url}: ${program.stderr}`);
+		writeFileSync(join(extracted, file.root), program.stdout);
+		return extracted;
+	}
+	const command =
+		file.format === "tar.gz"
+			? spawnSync("/usr/bin/tar", ["-xzf", archive, "-C", extracted], { encoding: "utf8" })
+			: spawnSync("/usr/bin/unzip", ["-q", archive, "-d", extracted], { encoding: "utf8" });
+	if (command.status !== 0) throw new Error(`Could not extract ${file.url}: ${command.stderr}`);
+	const root = join(extracted, file.root);
+	if (!existsSync(root)) throw new Error(`${file.url} has no ${file.root}`);
+	return root;
+}
+
+function installNpm(tool: NpmTool, staging: string, node: string): string {
+	const dir = join(staging, "package");
+	mkdirSync(dir);
+	writeFileSync(join(dir, "package.json"), `${JSON.stringify(npmManifest(tool.package, tool.version), null, "\t")}\n`);
+	writeFileSync(join(dir, "package-lock.json"), `${JSON.stringify(tool.packageLock, null, "\t")}\n`);
+	// npm ci installs exactly what the lockfile pins, checking every package's integrity; nothing runs install scripts.
+	const npm = spawnSync(node, [npmCli(node), "ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
+		cwd: dir,
+		encoding: "utf8",
+		env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH ?? ""}` },
+	});
+	if (npm.status !== 0) throw new Error(`Could not install ${tool.package} ${tool.version}:\n${npm.stderr}`);
+	return dir;
+}
+
+/** The package.json an npm tool is installed from. */
+export function npmManifest(name: string, version: string): object {
+	return { name: "castro-tool", private: true, dependencies: { [name]: version } };
+}
+
+/** npm, as it ships with a Node from nodejs.org. */
+export function npmCli(node: string): string {
+	return join(dirname(node), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
+}

@@ -1,7 +1,7 @@
 # Neovim plugins belong to an installed version, and tools are locked and stored once per version
 
 Castro keeps its Neovim plugins in one folder per plugin lockfile, `~/.castro/install/nvim-plugins/<lockfile hash>`, which `castro update` fills before the version becomes current.
-Tools are stored one per folder, `~/.castro/tools/<name>@<version>`, and an editor server puts on its `PATH` those its version names.
+Tools are stored one per folder, `~/.castro/tools/<name>@<version>+<hash>`, where the hash is of the tool's entry in the lockfile, so a tool locked again at the same version with other files never reuses the earlier install; an editor server runs those its version names.
 We chose this because editor servers live for hours, so after an update old and new versions run side by side, and a folder shared between them would have one reinstalling what the other is running, such as Roslyn.
 
 The tools Castro configures are locked to the byte, and Castro installs them itself rather than through mason.
@@ -22,7 +22,8 @@ Castro keeps only their names, and installs the version that its own pinned regi
 ## Consequences
 
 - `npm run lock-tools` resolves the versions, downloads every file for every platform and writes the lockfile; the automated upgrade job runs it, and adopts the result only when the tests pass.
-- Tree-sitter parsers are compiled into the plugin folder they belong to, from sources checked against SHA-256 hashes in the tool lockfile, which nvim-treesitter itself does not check.
+- Tree-sitter parsers are compiled into the plugin folder they belong to, from sources checked against SHA-256 hashes in the tool lockfile, which nvim-treesitter itself does not check, with the tree-sitter CLI the tool lockfile pins.
+- Files a plugin would download for itself, such as blink.cmp's fuzzy matcher, are pinned in the tool lockfile and placed in the plugin folder by Castro, and the plugin's own download is turned off.
 - Roslyn runs on your `dotnet`, since it builds with the project's SDK, and Castro says when that is missing or too old.
 - mason's `:Mason` window shows only the tools you added.
 - A tool is downloaded once per version, and a rollback needs no download.

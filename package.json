@@ -23,7 +23,8 @@
 		"pin-node": "node build/pin-node.ts",
 		"install-build": "npm run build && node dist/castro/bin/castro.js update --from dist/castro",
 		"pin-neovim": "node build/pin-neovim.ts",
-		"lock-plugins": "node build/lock-plugins.ts"
+		"lock-plugins": "node build/lock-plugins.ts",
+		"lock-tools": "node build/lock-tools.ts"
 	},
 	"dependencies": {
 		"@earendil-works/pi-ai": "1.6.1",

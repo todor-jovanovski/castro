@@ -11,6 +11,7 @@
 //     staging/                 versions and runtimes being installed
 //     update.lock              held by castro update and castro rollback
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH
+//   ~/.castro/tools/<name>@<version>+<hash>/  a tool Castro configures, shared by the versions that pin it (ADR-0018)
 // The launcher's contract with every version is `current`, versions/<build>/node/bin/node and
 // versions/<build>/bin/castro.js, so any version's launcher starts any other version.
 import { homedir } from "node:os";
@@ -31,6 +32,7 @@ export interface InstallLayout {
 	lockFile: string;
 	/** The link on the PATH. */
 	entryPoint: string;
+	toolsDir: string;
 }
 
 export function installLayout(home: string = homedir()): InstallLayout {
@@ -50,6 +52,7 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		stagingDir: join(root, "staging"),
 		lockFile: join(root, "update.lock"),
 		entryPoint: join(home, ".local", "bin", "castro"),
+		toolsDir: join(home, ".castro", "tools"),
 	};
 }
 

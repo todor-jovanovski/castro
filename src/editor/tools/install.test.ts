@@ -1,0 +1,107 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ensureTool } from "./install.ts";
+import type { ArchiveFile, ArchiveTool } from "./lockfile.ts";
+import { toolFolderName } from "./lockfile.ts";
+
+let root: string;
+let toolsDir: string;
+
+beforeEach(() => {
+	root = realpathSync(mkdtempSync(join(tmpdir(), "castro-tools-")));
+	toolsDir = join(root, "tools");
+});
+
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const installer = () => ({ toolsDir, node: process.execPath });
+const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+/** A program that prints its name, in a folder of its own, packed as a release would pack it. */
+function release(format: ArchiveFile["format"]): Omit<ArchiveFile, "root"> & { root: string } {
+	const build = join(root, "build", "tool-1.0");
+	mkdirSync(build, { recursive: true });
+	writeFileSync(join(build, "tool"), "#!/bin/sh\necho tool\n");
+	const archive = join(root, `tool.${format}`);
+	if (format === "tar.gz") spawnSync("/usr/bin/tar", ["-czf", archive, "-C", join(root, "build"), "tool-1.0"]);
+	if (format === "zip") spawnSync("/usr/bin/zip", ["-qr", archive, "tool-1.0"], { cwd: join(root, "build") });
+	if (format === "gz") writeFileSync(archive, gzipSync(readFileSync(join(build, "tool"))));
+	return {
+		url: pathToFileURL(archive).href,
+		sha256: sha256(archive),
+		format,
+		root: format === "gz" ? "tool" : "tool-1.0",
+	};
+}
+
+function archiveTool(file: ArchiveFile): ArchiveTool {
+	return {
+		source: "archive",
+		version: "1.0",
+		commands: { tool: { path: "tool" } },
+		files: { "darwin-arm64": file, "darwin-x64": file },
+	};
+}
+
+describe("ensureTool", () => {
+	for (const format of ["tar.gz", "zip", "gz"] as const) {
+		it(`installs a tool from a ${format} release, its commands runnable`, async () => {
+			const tool = archiveTool(release(format));
+			const folder = await ensureTool(installer(), "tool", tool);
+			expect(folder).toBe(join(toolsDir, toolFolderName("tool", tool)));
+			expect(spawnSync(join(folder, "tool"), { encoding: "utf8" }).stdout).toBe("tool\n");
+			expect(readdirSync(toolsDir)).toEqual([toolFolderName("tool", tool)]);
+		});
+	}
+
+	it("refuses a download that does not match its pinned hash, and installs nothing", async () => {
+		const tool = archiveTool({ ...release("tar.gz"), sha256: "0".repeat(64) });
+		await expect(ensureTool(installer(), "tool", tool)).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the 0{64}/);
+		expect(readdirSync(toolsDir)).toEqual([]);
+	});
+
+	it("refuses a release without a command the lockfile names", async () => {
+		const tool = { ...archiveTool(release("tar.gz")), commands: { other: { path: "other" } } };
+		await expect(ensureTool(installer(), "tool", tool)).rejects.toThrow("tool 1.0 has no other");
+		expect(readdirSync(toolsDir)).toEqual([]);
+	});
+
+	it("installs a tool once when two ask for it at the same time, and keeps it", async () => {
+		const tool = archiveTool(release("tar.gz"));
+		const [first, second] = await Promise.all([
+			ensureTool(installer(), "tool", tool),
+			ensureTool(installer(), "tool", tool),
+		]);
+		expect(first).toBe(second);
+		const installedAt = statSync(first as string).birthtimeMs;
+		await ensureTool(installer(), "tool", tool);
+		expect(statSync(first as string).birthtimeMs).toBe(installedAt);
+		expect(readdirSync(toolsDir)).toEqual([toolFolderName("tool", tool)]);
+	});
+
+	it("puts a tool locked again with other files at the same version in a folder of its own", async () => {
+		const first = archiveTool(release("tar.gz"));
+		const second = archiveTool(release("gz"));
+		expect(toolFolderName("tool", first)).not.toBe(toolFolderName("tool", second));
+		await ensureTool(installer(), "tool", first);
+		await ensureTool(installer(), "tool", second);
+		expect(existsSync(join(toolsDir, toolFolderName("tool", first)))).toBe(true);
+		expect(existsSync(join(toolsDir, toolFolderName("tool", second)))).toBe(true);
+	});
+});

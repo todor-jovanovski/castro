@@ -45,6 +45,18 @@ describe("Castro's Neovim configuration", () => {
 		expect(await editor.request("nvim_exec_lua", ["return package.loaded['vim.pack'] ~= nil", []])).toBe(false);
 	});
 
+	test("has the configured languages' parsers, compiled when castro update installed the plugins", async ({
+		editor,
+	}) => {
+		for (const language of ["c_sharp", "typescript", "tsx", "python", "json", "xml"]) {
+			expect(await editor.request("nvim_exec_lua", ["return vim.treesitter.language.add(...)", [language]])).toBe(true);
+		}
+	});
+
+	test("finds blink.cmp's fuzzy matcher where Castro put it, rather than downloading one", async ({ editor }) => {
+		expect(await editor.request("nvim_exec_lua", ["return (pcall(require, 'blink.cmp.fuzzy.rust'))", []])).toBe(true);
+	});
+
 	test("keeps its files in Castro's folders whatever the environment says", async ({ editorServer, editor }) => {
 		const lua =
 			"local p = {} for _, w in ipairs({ 'config', 'data', 'state', 'cache' }) do p[w] = vim.fn.stdpath(w) end p.shada = vim.o.shadafile return p";

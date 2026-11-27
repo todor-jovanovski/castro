@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../src/editor/neovim-environment.ts";
-import { runNeovim } from "../src/setup/editor-plugins.ts";
+import { runNeovim } from "../src/editor/plugins.ts";
 import { repoDir, workDir } from "./paths.ts";
 import { castroNeovim } from "./runtime-cache.ts";
 

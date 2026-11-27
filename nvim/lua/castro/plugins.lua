@@ -31,11 +31,6 @@ function M.load(plugins)
   end
 end
 
-local function fail(message)
-  io.stderr:write(message, "\n")
-  vim.cmd.cquit(1)
-end
-
 local function missing_plugins()
   local installed = {}
   for _, plugin in ipairs(vim.pack.get(nil, { info = false })) do
@@ -44,16 +39,15 @@ local function missing_plugins()
   return vim.iter(M.specs):map(name_of):filter(function(name) return not installed[name] end):totable()
 end
 
---- Installs every plugin at the revision the lockfile pins, then quits, with an error status if any is missing.
+--- Installs every plugin at the revision the lockfile pins, failing if any is missing.
 function M.install()
   vim.pack.add(M.specs, { confirm = false, load = false })
   local missing = missing_plugins()
-  if #missing > 0 then return fail("Could not install " .. table.concat(missing, ", ")) end
-  vim.cmd.qall({ bang = true })
+  if #missing > 0 then error("Could not install " .. table.concat(missing, ", ")) end
 end
 
---- Brings the lockfile in line with the specs, optionally moving every plugin to its newest allowed version, then
---- quits. Used by npm run lock-plugins, on the repository's own configuration.
+--- Brings the lockfile in line with the specs, optionally moving every plugin to its newest allowed version. Used by
+--- npm run lock-plugins, on the repository's own configuration.
 ---@param update boolean?
 function M.lock(update)
   vim.pack.add(M.specs, { confirm = false, load = false })
@@ -69,8 +63,7 @@ function M.lock(update)
   if #unwanted > 0 then vim.pack.del(unwanted, { force = true }) end
   if update then vim.pack.update(nil, { force = true }) end
   local missing = missing_plugins()
-  if #missing > 0 then return fail("Could not install " .. table.concat(missing, ", ")) end
-  vim.cmd.qall({ bang = true })
+  if #missing > 0 then error("Could not install " .. table.concat(missing, ", ")) end
 end
 
 return M
