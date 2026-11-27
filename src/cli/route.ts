@@ -22,8 +22,14 @@ const NOT_INTERACTIVE_FLAGS = new Set([
 	"--list-models",
 ]);
 
-/** Whether a command line pi handles starts an interactive session, before which Castro may offer an import. */
-export function startsInteractiveSession(args: readonly string[]): boolean {
+// Including the resume command herdr runs after a restart, which must not wait on a question.
+const EARLIER_SESSION_FLAGS = new Set(["--session", "--session-id", "--resume", "-r", "--continue", "-c", "--fork"]);
+
+/**
+ * Whether a command line pi handles starts a new interactive session, before which Castro may offer an import; going
+ * back to an earlier session is no project's first.
+ */
+export function startsNewInteractiveSession(args: readonly string[]): boolean {
 	if (args[0] !== undefined && PI_COMMANDS.has(args[0])) return false;
-	return !args.some((arg) => NOT_INTERACTIVE_FLAGS.has(arg));
+	return !args.some((arg) => NOT_INTERACTIVE_FLAGS.has(arg) || EARLIER_SESSION_FLAGS.has(arg));
 }

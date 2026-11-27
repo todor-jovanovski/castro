@@ -128,7 +128,9 @@ async function withInstallLock(layout: InstallLayout, fn: () => Promise<void>): 
 	mkdirSync(layout.root, { recursive: true });
 	let release: () => Promise<void>;
 	try {
-		release = await lock(layout.root, { lockfilePath: layout.lockFile });
+		// proper-lockfile keeps a lock fresh from the event loop, which the copy, extraction and checks block for
+		// seconds; another update must not take a lock that is only that old.
+		release = await lock(layout.root, { lockfilePath: layout.lockFile, stale: 120_000 });
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
 			throw new Error("Another castro update or castro rollback is running; try again once it has finished.");

@@ -1,6 +1,6 @@
 // The castro command. It loads pi only for command lines that need it, so Castro's own commands start fast.
 import { prepareForPi } from "../agent/environment.ts";
-import { routeCommand, startsInteractiveSession } from "./route.ts";
+import { routeCommand, startsNewInteractiveSession } from "./route.ts";
 import { versionReport } from "./version.ts";
 
 const args = process.argv.slice(2);
@@ -27,7 +27,7 @@ switch (routeCommand(args)) {
 		break;
 	}
 	case "pi":
-		if (startsInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) await offerImport();
+		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) await offerImport();
 		await startPi(args);
 		break;
 }

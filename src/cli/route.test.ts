@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeCommand } from "./route.ts";
+import { routeCommand, startsNewInteractiveSession } from "./route.ts";
 
 describe("routeCommand", () => {
 	it("answers --version and -v itself", () => {
@@ -11,5 +11,30 @@ describe("routeCommand", () => {
 		expect(routeCommand([])).toBe("pi");
 		expect(routeCommand(["install", "npm:pi-web-access"])).toBe("pi");
 		expect(routeCommand(["--model", "faux/echo", "-p", "--version"])).toBe("pi");
+	});
+
+	it("routes Castro's own commands to Castro", () => {
+		expect(routeCommand(["update", "--from", "dist/castro"])).toBe("update");
+		expect(routeCommand(["rollback"])).toBe("rollback");
+		expect(routeCommand(["import", "--list"])).toBe("import");
+	});
+});
+
+describe("startsNewInteractiveSession", () => {
+	it("is true for castro alone, a model or a first message", () => {
+		expect(startsNewInteractiveSession([])).toBe(true);
+		expect(startsNewInteractiveSession(["--model", "anthropic/claude", "Fix the build"])).toBe(true);
+	});
+
+	it("is false for pi's commands, runs without the interactive mode, and earlier sessions", () => {
+		const others = [
+			["install", "npm:x"],
+			["-p", "hi"],
+			["--mode", "json"],
+			["--help"],
+			["--session", "/s.jsonl"],
+			["-c"],
+		];
+		for (const args of others) expect(startsNewInteractiveSession(args), args.join(" ")).toBe(false);
 	});
 });
