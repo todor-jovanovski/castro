@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
+import { workspaceOf } from "../../src/editor/workspace.ts";
 
 export interface TestEditorServerOptions {
 	/** Castro's Neovim. */
@@ -35,9 +36,11 @@ export class TestEditorServer {
 	readonly exited: Promise<number | null>;
 	readonly #process: ChildProcess;
 	readonly #root: string;
+	readonly #temporary: string;
 
-	private constructor(root: string, socketPath: string, child: ChildProcess) {
+	private constructor(root: string, socketPath: string, child: ChildProcess, temporary: string) {
 		this.#root = root;
+		this.#temporary = temporary;
 		this.home = join(root, "home");
 		this.socketPath = socketPath;
 		this.#process = child;
@@ -51,14 +54,25 @@ export class TestEditorServer {
 		mkdirSync(home);
 		options.prepareHome?.(home);
 		const socketPath = join(root, "nvim.sock");
+		// Roslyn's daemon is shared by every editor server that finds its socket in the same temporary folder, so each
+		// test's editor server gets a folder of its own, short enough for macOS's socket paths, and a daemon that exits
+		// with its last editor server.
+		const temporary = realpathSync(mkdtempSync("/tmp/castro-t-"));
 		const env = neovimEnvironment(
-			{ PATH: process.env.PATH, HOME: home, ...options.env },
+			{
+				PATH: process.env.PATH,
+				HOME: home,
+				TMPDIR: `${temporary}/`,
+				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
+				...options.env,
+			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
 			"editor-server",
 			{
 				castro: options.castro,
 				toolsDir: options.toolsDir,
 				languageServers: join(home, ".castro", "language-servers.json"),
+				workspace: workspaceOf(join(home, options.cwd ?? ""), home),
 			},
 		);
 		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {
@@ -70,7 +84,7 @@ export class TestEditorServer {
 		child.stderr?.setEncoding("utf8").on("data", (data: string) => {
 			stderr += data;
 		});
-		const server = new TestEditorServer(root, socketPath, child);
+		const server = new TestEditorServer(root, socketPath, child, temporary);
 		const deadline = Date.now() + 10_000;
 		while (!existsSync(socketPath)) {
 			if (Date.now() > deadline || child.exitCode !== null) {
@@ -100,5 +114,6 @@ export class TestEditorServer {
 			clearTimeout(timer);
 		}
 		rmSync(this.#root, { recursive: true, force: true });
+		rmSync(this.#temporary, { recursive: true, force: true });
 	}
 }

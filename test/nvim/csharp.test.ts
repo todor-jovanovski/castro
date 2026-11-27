@@ -1,0 +1,209 @@
+// C# solutions against the fixture in test/fixtures/csharp, with a real Roslyn: Everything.sln holds App, Lib and Tool,
+// App.slnx holds App and Lib, Lib.slnf holds Lib, and scratch/Loose.cs is in no project.
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { describe, expect } from "vitest";
+import type { EditorConnection } from "../../src/editor/rpc.ts";
+import { withoutRepositoryVariables, workspaceOf } from "../../src/editor/workspace.ts";
+import { TestEditorServer } from "../support/editor-server.ts";
+import { test as base, castroNeovim } from "./fixtures.ts";
+
+const FIXTURE = resolve(import.meta.dirname, "..", "fixtures", "csharp");
+// Roslyn's first run installs it, and loading a solution takes a while.
+const ROSLYN = { timeout: 240_000 };
+
+/** The fixture as a git checkout named shop in the home folder, restored, with what to change in it first. */
+function prepareShop(home: string, change: (shop: string) => void = () => {}): string {
+	const shop = join(home, "shop");
+	cpSync(FIXTURE, shop, { recursive: true });
+	change(shop);
+	const env = { ...withoutRepositoryVariables(process.env), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+	execFileSync("git", ["-C", shop, "init", "-q"], { env });
+	execFileSync("git", ["-C", shop, "add", "."], { env });
+	for (const project of [join("src", "App", "App.csproj"), join("tools", "Tool", "Tool.csproj")]) {
+		execFileSync("dotnet", ["restore", "--nologo", project], {
+			cwd: shop,
+			env: { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" },
+			stdio: "ignore",
+		});
+	}
+	return shop;
+}
+
+/** Remembers a solution for the shop's project, as an earlier choice would have. */
+function rememberSolution(home: string, shop: string, solution: string): void {
+	const { projectDir } = workspaceOf(shop, home);
+	mkdirSync(projectDir, { recursive: true });
+	writeFileSync(join(projectDir, "csharp.json"), JSON.stringify({ solution }));
+}
+
+const test = base.extend<{
+	shopServer: (options?: { change?: (shop: string) => void; remember?: string }) => Promise<TestEditorServer>;
+}>({
+	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
+	shopServer: async ({}, use) => {
+		const servers: TestEditorServer[] = [];
+		await use(async ({ change, remember } = {}) => {
+			const server = await TestEditorServer.start({
+				...castroNeovim,
+				cwd: "shop",
+				prepareHome: (home) => {
+					const shop = prepareShop(home, change);
+					if (remember) rememberSolution(home, shop, remember);
+				},
+			});
+			servers.push(server);
+			return server;
+		});
+		for (const server of servers) await server.stop();
+	},
+});
+
+function waitFor(editor: EditorConnection, condition: string, args: unknown[] = [], ms = 200_000) {
+	return editor.request<boolean>("nvim_exec_lua", [
+		`local args = { ... } return vim.wait(${ms}, function() ${condition} end, 200)`,
+		args,
+	]);
+}
+
+async function open(editor: EditorConnection, path: string): Promise<number> {
+	await editor.request("nvim_command", [`edit ${path}`]);
+	return editor.request<number>("nvim_get_current_buf");
+}
+
+/** The solution the Roslyn attached to a buffer loaded, relative to the shop. */
+const ROSLYN_TARGET = `local client = vim.lsp.get_clients({ bufnr = args[1], name = 'roslyn' })[1]
+	local target = client and require('roslyn.store').get(client.id)
+	return target and vim.fs.basename(target) == args[2]`;
+
+/** Attaches an editor, then answers every question with the item chooseItem picks, recording what was asked. */
+async function attachEditorAnswering(server: TestEditorServer, editor: EditorConnection, chooseItem: string) {
+	const attachedEditor = await server.connect();
+	await attachedEditor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
+	await editor.request("nvim_exec_lua", [
+		`local choose_item = ...
+		_G.asked = {}
+		vim.ui.select = function(items, opts, choose)
+			local shown = vim.tbl_map(opts.format_item or tostring, items)
+			table.insert(_G.asked, { prompt = opts.prompt, items = shown })
+			for index, item in ipairs(items) do
+				if shown[index]:find(choose_item, 1, true) then return choose(item, index) end
+			end
+			choose(nil)
+		end`,
+		[chooseItem],
+	]);
+	return attachedEditor;
+}
+
+const asked = (editor: EditorConnection) =>
+	editor.request<{ prompt: string; items: string[] }[]>("nvim_exec_lua", ["return _G.asked or {}", []]);
+
+describe("C# solutions", () => {
+	test(
+		"are asked for the first time C# is needed, then loaded and remembered for the project",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer();
+			const editor = await server.connect();
+			await attachEditorAnswering(server, editor, "App.slnx");
+			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "App.slnx"])).toBe(true);
+			expect(await asked(editor)).toEqual([
+				{
+					prompt: "Which C# solution should shop load?",
+					items: ["App.slnx (2 projects)", "Everything.sln (3 projects)", "Lib.slnf (1 project)"],
+				},
+			]);
+			const { projectDir } = workspaceOf(join(server.home, "shop"), server.home);
+			expect(JSON.parse(readFileSync(join(projectDir, "csharp.json"), "utf8"))).toEqual({ solution: "App.slnx" });
+			expect(await editor.request("nvim_eval", ["luaeval(\"require('castro.csharp').status()\")"])).toBe(
+				"C#: App.slnx ",
+			);
+			// Greet, called from App, is defined in Lib, which App.slnx loads too.
+			const column = "System.Console.WriteLine(Lib.Greeter.G".length;
+			const definedInLib = `local params = { textDocument = { uri = vim.uri_from_bufnr(args[1]) }, position = { line = 0, character = args[2] } }
+				for _, response in pairs(vim.lsp.buf_request_sync(args[1], 'textDocument/definition', params, 10000) or {}) do
+					for _, location in ipairs(response.result or {}) do
+						if vim.fs.basename(vim.uri_to_fname(location.uri)) == 'Greeter.cs' and location.range.start.line == 4 then return true end
+					end
+				end
+				return false`;
+			expect(await waitFor(editor, definedInLib, [buffer, column])).toBe(true);
+		},
+	);
+
+	test(
+		"reuse the project's remembered solution without asking, also for files the agent opens",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer({ remember: "Everything.sln" });
+			const editor = await server.connect();
+			const buffer = await open(editor, join(server.home, "shop", "tools", "Tool", "Thing.cs"));
+			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+		},
+	);
+
+	test(
+		"are not asked for when the workspace has one, and Roslyn's project mode serves one with none",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const one = await shopServer({
+				change: (shop) => {
+					for (const file of ["App.slnx", "Lib.slnf"]) rmSync(join(shop, file));
+				},
+			});
+			const oneEditor = await one.connect();
+			const buffer = await open(oneEditor, join(one.home, "shop", "src", "Lib", "Greeter.cs"));
+			expect(await waitFor(oneEditor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+
+			const none = await shopServer({
+				change: (shop) => {
+					for (const file of ["App.slnx", "Lib.slnf", "Everything.sln"]) rmSync(join(shop, file));
+				},
+			});
+			const noneEditor = await none.connect();
+			const greeter = await open(noneEditor, join(none.home, "shop", "src", "Lib", "Greeter.cs"));
+			expect(
+				await waitFor(noneEditor, "return #vim.lsp.get_clients({ bufnr = args[1], name = 'roslyn' }) > 0", [greeter]),
+			).toBe(true);
+			expect(await noneEditor.request("nvim_exec_lua", ["return require('castro.csharp').current()", []])).toBe(false);
+		},
+	);
+
+	test(
+		"switch with :CastroSolution, the loaded one listed first, which reloads Roslyn",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer({ remember: "App.slnx" });
+			const editor = await server.connect();
+			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "App.slnx"])).toBe(true);
+			await attachEditorAnswering(server, editor, "Everything.sln");
+			await editor.request("nvim_command", ["CastroSolution"]);
+			expect((await asked(editor))[0]?.items[0]).toBe("App.slnx (2 projects)");
+			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+			const { projectDir } = workspaceOf(join(server.home, "shop"), server.home);
+			expect(JSON.parse(readFileSync(join(projectDir, "csharp.json"), "utf8"))).toEqual({ solution: "Everything.sln" });
+		},
+	);
+
+	test(
+		"say when a file is outside the loaded solution, and offer one that holds it",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer({ remember: "App.slnx" });
+			const editor = await server.connect();
+			await attachEditorAnswering(server, editor, "none of them");
+			await open(editor, join(server.home, "shop", "tools", "Tool", "Thing.cs"));
+			expect(await waitFor(editor, "return #_G.asked > 0", [], 30_000)).toBe(true);
+			expect(await asked(editor)).toEqual([
+				{
+					prompt: "tools/Tool/Thing.cs is not in App.slnx; switch to a solution that holds it?",
+					items: ["Everything.sln (3 projects)"],
+				},
+			]);
+		},
+	);
+});

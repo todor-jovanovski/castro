@@ -4,6 +4,7 @@
 // nvim/lua/castro/environment.lua fixes Castro's folders, then puts those values back for the programs Neovim starts.
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Workspace } from "./workspace.ts";
 
 /** The file keeping the language servers you added and the file types you declined offers for. */
 export function defaultLanguageServersFile(home: string = homedir()): string {
@@ -31,6 +32,8 @@ export interface NeovimSettings {
 	toolsDir?: string;
 	/** For an editor server: the file keeping the language servers you added. */
 	languageServers?: string;
+	/** For an editor server: its workspace. */
+	workspace?: Workspace;
 	package?: string;
 	masonRoot?: string;
 	registry?: string;

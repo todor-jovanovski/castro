@@ -70,6 +70,27 @@ describe("ensureTool", () => {
 		});
 	}
 
+	it("makes every macOS program in a zip release executable, since zip keeps no permissions", async () => {
+		const build = join(root, "build", "tool-1.0");
+		mkdirSync(build, { recursive: true });
+		writeFileSync(join(build, "tool"), "#!/bin/sh\necho tool\n");
+		// A program the tool starts itself, as Roslyn starts its daemon: a copy of a real one, packed without its
+		// executable permission, as NuGet packs it.
+		writeFileSync(join(build, "helper"), readFileSync("/bin/echo"), { mode: 0o644 });
+		writeFileSync(join(build, "notes.txt"), "not a program\n");
+		const archive = join(root, "tool.zip");
+		spawnSync("/usr/bin/zip", ["-qr", "-X", archive, "tool-1.0"], { cwd: join(root, "build") });
+		const tool = archiveTool({
+			url: pathToFileURL(archive).href,
+			sha256: sha256(archive),
+			format: "zip",
+			root: "tool-1.0",
+		});
+		const folder = await ensureTool(installer(), "tool", tool);
+		expect(statSync(join(folder, "helper")).mode & 0o111).toBe(0o111);
+		expect(statSync(join(folder, "notes.txt")).mode & 0o111).toBe(0);
+	});
+
 	it("refuses a download that does not match its pinned hash, and installs nothing", async () => {
 		const tool = archiveTool({ ...release("tar.gz"), sha256: "0".repeat(64) });
 		await expect(ensureTool(installer(), "tool", tool)).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the 0{64}/);

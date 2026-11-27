@@ -1,0 +1,8 @@
+{
+  "solution": {
+    "path": "Everything.sln",
+    "projects": [
+      "src\\Lib\\Lib.csproj"
+    ]
+  }
+}

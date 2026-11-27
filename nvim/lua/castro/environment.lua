@@ -11,6 +11,7 @@ local M = {}
 ---@field castro { node: string, script: string }? for an editor server, how to run castro
 ---@field toolsDir string? for an editor server, where tools are installed
 ---@field languageServers string? for an editor server, the file keeping the language servers you added
+---@field workspace { root: string, projectDir: string, projectIdentity: string }? for an editor server, its workspace
 ---@field package string? in "install-mason", the package to install
 ---@field masonRoot string? in "install-mason", the mason root to install it into
 ---@field registry string? in "install-mason", the mason registry release to install from

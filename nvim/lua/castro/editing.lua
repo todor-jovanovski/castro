@@ -5,6 +5,9 @@ local tools = require("castro.tools")
 local M = {}
 
 function M.setup()
+  -- Neovim's own status line, with the C# solution loaded.
+  vim.o.statusline = "%<%f %h%w%m%r%=%{v:lua.require'castro.csharp'.status()}%-14.(%l,%c%V%) %P"
+
   require("rose-pine").setup({})
   vim.cmd.colorscheme("rose-pine")
 

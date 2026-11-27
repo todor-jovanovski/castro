@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withoutRepositoryVariables } from "../../editor/workspace.ts";
 import { applyImports, type PackageInstaller } from "./apply.ts";
 import { discoverImports, forScope } from "./discover.ts";
 import { promptFromClaudeCommand } from "./discover-claude.ts";
@@ -97,8 +98,13 @@ describe("what castro import finds in a pi setup", () => {
 		});
 		const checkout = join(paths.piAgentDir, "git", "github.com", "someone", "tools");
 		mkdirSync(checkout, { recursive: true });
-		// Away from your git configuration, whose hooks or signing could refuse the commit.
-		const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+		// Away from your git configuration, whose hooks or signing could refuse the commit, and from the repository a
+		// pre-commit hook running these tests points git at.
+		const env = {
+			...withoutRepositoryVariables(process.env),
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_CONFIG_NOSYSTEM: "1",
+		};
 		const git = (...args: string[]) => {
 			const result = spawnSync("git", args, { cwd: checkout, env, encoding: "utf8" });
 			if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);

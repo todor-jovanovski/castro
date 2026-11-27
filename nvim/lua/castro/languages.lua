@@ -12,6 +12,7 @@ local M = {}
 ---@field args string[]
 ---@field config vim.lsp.Config? what Castro adds to the configuration nvim-lspconfig or the server's plugin provides
 ---@field needs (fun(): string?)? why the server cannot start on this Mac, if it cannot
+---@field before (fun(callback: fun()))? what must be settled before it starts, such as the C# solution
 
 local function dotnet_missing()
   if vim.fn.executable("dotnet") == 0 then return "Roslyn needs the .NET SDK, and no dotnet is on the PATH" end
@@ -31,6 +32,7 @@ M.servers = {
       vim.fs.joinpath(vim.fn.stdpath("log"), "roslyn"),
     },
     needs = dotnet_missing,
+    before = function(callback) require("castro.csharp").ensure_target(callback) end,
   },
   vtsls = {
     tool = "vtsls",
@@ -89,6 +91,13 @@ function M.start(name)
     return vim.notify(problem, vim.log.levels.WARN)
   end
   state[name] = "starting"
+  local before = server.before or function(callback) callback() end
+  before(function() M.install_and_enable(name, server) end)
+end
+
+---@param name string
+---@param server castro.Server
+function M.install_and_enable(name, server)
   tools.ensure(server.tool, function(folder)
     if not folder then
       state[name] = "failed"

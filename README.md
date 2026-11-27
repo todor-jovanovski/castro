@@ -20,7 +20,7 @@ Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experim
 
 ## Developing
 
-Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at the version the [CI workflow](.github/workflows/ci.yml) installs.
+Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at the version the [CI workflow](.github/workflows/ci.yml) installs, the .NET SDK that `test/fixtures/csharp/global.json` names, and Xcode's Command Line Tools, which compile Tree-sitter parsers.
 The first test run downloads the macOS builds of Castro's pinned Node and Neovim into `.build`, where the tests find them, so the tests never run the `nvim` on your `PATH`.
 
 - `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.

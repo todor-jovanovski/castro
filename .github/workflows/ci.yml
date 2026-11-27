@@ -32,6 +32,11 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
+      # The SDK the C# fixture's global.json pins, which Roslyn builds the fixture's projects with.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: test/fixtures/csharp/global.json
+
       - name: Install herdr
         run: |
           mkdir -p "$RUNNER_TEMP/herdr"

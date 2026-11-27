@@ -2,7 +2,19 @@
 // says, checked against its hash, and installed into ~/.castro/tools/<name>@<version>+<hash> in staging first, under
 // a lock, so two editor servers never install the same tool twice and a folder there is always a complete install.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	closeSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readdirSync,
+	readSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
@@ -72,8 +84,30 @@ async function installArchive(tool: ArchiveTool, staging: string, platform: Plat
 	if (command.status !== 0) throw new Error(`Could not extract ${file.url}: ${command.stderr}`);
 	const root = join(extracted, file.root);
 	if (!existsSync(root)) throw new Error(`${file.url} has no ${file.root}`);
+	// Zip files, such as NuGet's packages, keep no Unix permissions, and a tool can start programs of its own besides
+	// its commands, as Roslyn's daemon does.
+	if (file.format === "zip") markProgramsExecutable(root);
 	return root;
 }
+
+/** Makes every macOS program in a folder executable. */
+function markProgramsExecutable(dir: string): void {
+	for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		const path = join(entry.parentPath, entry.name);
+		const header = Buffer.alloc(4);
+		const fd = openSync(path, "r");
+		try {
+			readSync(fd, header, 0, 4, 0);
+		} finally {
+			closeSync(fd);
+		}
+		if (MACH_O_MAGIC.has(header.readUInt32BE(0))) chmodSync(path, 0o755);
+	}
+}
+
+/** The first four bytes of a Mach-O file, 64- and 32-bit in either byte order, and of a universal one. */
+const MACH_O_MAGIC = new Set([0xfeedfacf, 0xcffaedfe, 0xfeedface, 0xcefaedfe, 0xcafebabe]);
 
 function installNpm(tool: NpmTool, staging: string, node: string): string {
 	const dir = join(staging, "package");
