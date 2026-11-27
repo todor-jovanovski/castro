@@ -145,6 +145,33 @@ describe("editor servers", () => {
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
 	});
 
+	test("say which buffer holds unsaved changes, and count none in a buffer with no file and no text", async ({
+		sandbox,
+	}) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const record = await ensureEditorServer(workspace, sandbox.runtime({ idleStopMs: 1000 }));
+		const editor = await connect(record);
+		const busy = () => editor.request<string | null>("nvim_exec_lua", ["return require('castro.idle').busy()", []]);
+		const first = await editor.request<number>("nvim_get_current_buf");
+		await editor.request("nvim_buf_set_lines", [first, 0, -1, false, ["typed"]]);
+		expect(await busy()).toBe("unsaved changes in a buffer with no file");
+
+		mkdirSync(join(workspace.root, "notes"));
+		writeFileSync(join(workspace.root, "notes", "draft.txt"), "draft\n");
+		await editor.request("nvim_command", ["hide edit notes/draft.txt"]);
+		const draft = await editor.request<number>("nvim_get_current_buf");
+		await editor.request("nvim_buf_set_lines", [draft, 0, 1, false, ["unsaved"]]);
+		await editor.request("nvim_buf_set_lines", [first, 0, -1, false, [""]]);
+		expect(await editor.request("nvim_get_option_value", ["modified", { buf: first }])).toBe(true);
+		expect(await busy()).toBe("unsaved changes in notes/draft.txt");
+
+		// What was typed in the first buffer and deleted again keeps nothing up.
+		await editor.request("nvim_exec_lua", ["vim.api.nvim_buf_call(..., function() vim.cmd.write() end)", [draft]]);
+		expect(await busy()).toBeNull();
+		await editor.close();
+		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
+	});
+
 	test("are never doubled when one does not answer: the command says so", async ({ sandbox }) => {
 		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
 		const runtime = sandbox.runtime({ claimTimeoutMs: 1000 });

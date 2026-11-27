@@ -37,12 +37,25 @@ function M.claim()
   return "ok"
 end
 
+--- Whether a buffer holds changes that stopping would lose. A buffer with no file and no text has none, however it
+--- got marked modified, as the first buffer does when you type in it and delete what you typed.
+---@param buffer integer
+local function unsaved(buffer)
+  if not (vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].modified and vim.bo[buffer].buftype == "") then
+    return false
+  end
+  if vim.api.nvim_buf_get_name(buffer) ~= "" then return true end
+  local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+  return #lines > 1 or lines[1] ~= ""
+end
+
 --- Why the editor server cannot stop now, if it cannot.
 ---@return string?
 function M.busy()
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].modified and vim.bo[buffer].buftype == "" then
-      return "unsaved changes in " .. vim.api.nvim_buf_get_name(buffer)
+    if unsaved(buffer) then
+      local name = vim.api.nvim_buf_get_name(buffer)
+      return "unsaved changes in " .. (name == "" and "a buffer with no file" or vim.fn.fnamemodify(name, ":~:."))
     end
     if vim.bo[buffer].buftype == "terminal" then
       local job = vim.b[buffer].terminal_job_id

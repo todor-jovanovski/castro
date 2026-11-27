@@ -17,6 +17,8 @@ function M.setup()
     input = {},
     notifier = {},
     picker = { ui_select = true },
+    -- Notifications wrap rather than cut off what they say, such as a path or an error.
+    styles = { notification = { wo = { wrap = true } } },
   })
 
   require("blink.cmp").setup({

@@ -38,6 +38,26 @@ describe("Castro's Neovim configuration", () => {
 		await attachedEditor.close();
 	});
 
+	test("wraps a notification rather than cutting off what it says", async ({ editorServer, editor }) => {
+		const attachedEditor = await editorServer.connect();
+		await attachedEditor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
+		await editor.request("nvim_exec_lua", ["vim.notify(string.rep('a long notification ', 8))", []]);
+		const lua = `for _, window in ipairs(vim.api.nvim_list_wins()) do
+			if vim.bo[vim.api.nvim_win_get_buf(window)].filetype == "snacks_notif" then
+				return { wrap = vim.wo[window].wrap, height = vim.api.nvim_win_get_height(window) }
+			end
+		end`;
+		const deadline = Date.now() + 5000;
+		let shown: { wrap: boolean; height: number } | null = null;
+		while (!shown && Date.now() < deadline) {
+			shown = await editor.request("nvim_exec_lua", [lua, []]);
+			if (!shown) await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		expect(shown?.wrap).toBe(true);
+		expect(shown?.height).toBeGreaterThan(1);
+		await attachedEditor.close();
+	});
+
 	test("starts without an error", async ({ editor }) => {
 		const { output } = await editor.request<{ output: string }>("nvim_exec2", ["messages", { output: true }]);
 		expect(output).not.toMatch(/E\d+:|Error/);
