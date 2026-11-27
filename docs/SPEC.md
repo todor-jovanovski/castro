@@ -455,6 +455,27 @@ The third milestone, Castro as the daily agent, found more, on pi 1.6.1, herdr 0
   pi leaves a replaceable extension out when another registers the same tool, so a package of yours that replaces the bash tool keeps it, without a conflict.
 - macOS ignores case in file names by default, so asking for `AGENTS.MD` finds `AGENTS.md`; the import lists pi's folder rather than asking for each instructions file by name.
 
+The fourth milestone, editor servers and the Neovim configuration, found more, on Neovim 0.12.4, Roslyn's language server 5.13 and .NET SDK 10.0.100 ([nvim](../nvim/), [src/editor](../src/editor/)).
+
+- vim.pack keeps its lockfile in Neovim's config folder and its plugins in its data folder, and Neovim reads those folders from the environment each time `stdpath()` is called.
+  Castro starts Neovim with XDG folders of its own, fixes them in Lua, then gives the programs Neovim starts the caller's environment back.
+- vim.pack rewrites its lockfile in its own format, so the repository's formatter must leave it alone, or an install sees its lockfile change.
+- mason checks no hash on what it downloads, and downloads its registry's `checksums.txt` without comparing anything against it.
+  Its registry gained Roslyn's language server in May 2026, at a version older than roslyn.nvim's minimum.
+- nvim-treesitter's `main` branch, the only one for Neovim 0.12, compiles every parser with the tree-sitter CLI and a C compiler, downloads parser sources without checking them, and links each parser's queries by absolute path, which breaks when a staged folder is moved into place.
+- blink.cmp uses a fuzzy-matching library placed where it looks, without its version file, and then never downloads one.
+- NuGet packages keep no Unix permissions, and Roslyn's language server starts a second program of its own for its daemon, which must be made executable too.
+- Roslyn's daemon is found through a socket in the temporary folder, named from the server's install path, so each installed Roslyn version has a daemon of its own.
+  Tests give each editor server its own temporary folder and a daemon that exits with its last client, so a daemon from an earlier test is never reused.
+- vtsls answers a definition request with the import that brings the name in until it has loaded the project, so the agent's editor tools (milestone 7) can get a partial answer early.
+- 24 of nvim-lspconfig's configurations start their server from a function rather than a command, so Castro runs the servers you add from their mason root by redirecting `vim.lsp.rpc.start` while that function runs.
+- snacks.nvim makes its picker the one `vim.ui.select` shows only when the first editor attaches.
+- roslyn.nvim forgets the selected solution whenever a Roslyn exits, as one does on switching, so Castro's choice overrides it.
+- `:q` in the last window of an editor attached with `--remote-ui` stops the editor server, so Castro's quit commands detach the editor instead.
+- Loading a file with `bufload`, as the agent will, while another Neovim has it open still stops at the swap file's prompt in 0.12.4, which holds every request; `:edit` does not, since Neovim's own handler opens such a file read-only.
+- A git hook's `GIT_INDEX_FILE` and `GIT_DIR` reach every git command started under it, so Castro's workspace detection and the tests that commit drop the variables that point git at a repository.
+- Installing the plugins and compiling the 28 parsers of the configured languages takes about a minute and a half the first time; the Neovim tests take about 20 s once the tools are in `.build`.
+
 ### Phase 1: a skeleton for daily use
 
 The order of work, repository layout and test setup are in the [Phase 1 plan](phase-1-plan.md).
