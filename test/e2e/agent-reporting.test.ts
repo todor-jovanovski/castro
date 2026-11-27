@@ -9,6 +9,7 @@ import { TestHerdr } from "../support/herdr.ts";
 
 const castroPackage = inject("castroPackage");
 const nodeMirror = inject("nodeMirror");
+const neovimMirror = inject("neovimMirror");
 
 interface PaneInfo {
 	agent?: string;
@@ -39,7 +40,7 @@ const test = base.extend<{ herdr: TestHerdr }>({
 /** Installs castro into herdr's home, as you would, with the scripted test model. */
 function installCastro(herdr: TestHerdr): void {
 	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
-		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror },
+		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror, CASTRO_NEOVIM_MIRROR: neovimMirror },
 		stdio: "pipe",
 	});
 	const agentDir = join(herdr.home, ".castro", "agent");

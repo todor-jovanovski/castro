@@ -1,5 +1,5 @@
 // Installs built Castro packages as versions side by side, switches between them, and keeps the launcher and its
-// link on the PATH in place (ADR-0004, ADR-0016). The layout is described in install-layout.ts.
+// link on the PATH in place (ADR-0004, ADR-0016, ADR-0017). The layout is described in install-layout.ts.
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -22,12 +22,13 @@ import { lock } from "proper-lockfile";
 import { log as logToFile } from "../log.ts";
 import { BUILD_ID_PATTERN, type CastroPackage } from "./castro-package.ts";
 import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
-import { type EnsureNodeOptions, ensureNode } from "./node-runtime.ts";
 import { runningVersions } from "./running.ts";
+import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
 
 export interface InstallerOptions {
 	log: (line: string) => void;
-	node?: Omit<EnsureNodeOptions, "log">;
+	node?: Omit<EnsureRuntimeOptions, "log">;
+	neovim?: Omit<EnsureRuntimeOptions, "log">;
 	/** The PATH to check the launcher's link against; the caller's own by default. */
 	path?: string;
 }
@@ -74,7 +75,14 @@ export async function installVersion(
 
 /** Copies the package beside the installed versions, checks that it starts, then moves it into place. */
 async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: string, options: InstallOptions) {
-	const nodeName = await ensureNode(layout, pkg.node, { ...options.node, log: options.log });
+	const nodeName = await ensureRuntime(NODE, pkg.node, layout.nodeDir, layout.stagingDir, {
+		...options.node,
+		log: options.log,
+	});
+	const neovimName = await ensureRuntime(NEOVIM, pkg.neovim, layout.neovimDir, layout.stagingDir, {
+		...options.neovim,
+		log: options.log,
+	});
 	mkdirSync(layout.stagingDir, { recursive: true });
 	const staging = mkdtempSync(join(layout.stagingDir, "version-"));
 	const replaced = `${staging}.replaced`;
@@ -82,7 +90,8 @@ async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: s
 		// A clone where the file system can make one (APFS), and a copy elsewhere.
 		cpSync(pkg.dir, staging, { recursive: true, mode: constants.COPYFILE_FICLONE });
 		// Relative, so the link holds wherever ~/.castro is; staging/<x> and versions/<build> are as deep.
-		symlinkSync(join("..", "..", "node", nodeName), join(staging, "node"));
+		symlinkSync(join("..", "..", NODE.dir, nodeName), join(staging, NODE.dir));
+		symlinkSync(join("..", "..", NEOVIM.dir, neovimName), join(staging, NEOVIM.dir));
 		const problem = startProblem(join(staging, "node", "bin", "node"), join(staging, "bin", "castro.js"), pkg.build);
 		if (problem) throw new Error(`Castro ${pkg.build} does not start: ${problem}`);
 		mkdirSync(layout.versionsDir, { recursive: true });
@@ -218,8 +227,8 @@ function linkTarget(path: string): string | undefined {
 }
 
 /**
- * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node no
- * remaining version runs on. A version that cannot be removed now is tried again on the next switch.
+ * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node and
+ * Neovim no remaining version runs. A version that cannot be removed now is tried again on the next switch.
  */
 function prune(layout: InstallLayout): void {
 	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
@@ -228,15 +237,19 @@ function prune(layout: InstallLayout): void {
 		rmSync(versionDir(layout, build), { recursive: true, force: true, maxRetries: 2 });
 		logToFile("update", `removed version ${build}, which nothing uses`);
 	}
-	const usedNodes = new Set<string>();
+	pruneRuntime(layout, NODE, layout.nodeDir);
+	pruneRuntime(layout, NEOVIM, layout.neovimDir);
+}
+
+function pruneRuntime(layout: InstallLayout, runtime: Runtime, dir: string): void {
+	const used = new Set<string>();
 	for (const build of listDir(layout.versionsDir)) {
-		const link = join(versionDir(layout, build), "node");
 		try {
-			usedNodes.add(basename(readlinkSync(link)));
+			used.add(basename(readlinkSync(join(versionDir(layout, build), runtime.dir))));
 		} catch {}
 	}
-	for (const name of listDir(layout.nodeDir)) {
-		if (!usedNodes.has(name)) rmSync(join(layout.nodeDir, name), { recursive: true, force: true, maxRetries: 2 });
+	for (const name of listDir(dir)) {
+		if (!used.has(name)) rmSync(join(dir, name), { recursive: true, force: true, maxRetries: 2 });
 	}
 }
 

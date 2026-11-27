@@ -2,7 +2,7 @@
 
 `npm run build` builds Castro's package into `dist/castro`, as [ADR-0014](../docs/adr/0014-one-bundle-built-with-pis-own-build-script.md) describes:
 
-- `package.json`: Castro's version, and under `castro` the id of this build and the Node it runs on, which installing reads ([ADR-0016](../docs/adr/0016-castro-runs-on-its-own-pinned-node.md)).
+- `package.json`: Castro's version, and under `castro` the id of this build, the Node it runs on and the Neovim it runs, which installing reads ([ADR-0016](../docs/adr/0016-castro-runs-on-its-own-pinned-node.md), [ADR-0017](../docs/adr/0017-castro-runs-its-own-pinned-neovim.md)).
 - `bin/castro.js`: the `castro` launcher.
 - `bin/npm`: npm on the Node an installed version runs on, which pi's package installs use.
 - `pi/`: pi's npm package with its unbundled modules left out, a `piConfig` that names it `castro`, and `dist/bundle`, which holds pi and Castro built by pi's own build script.
@@ -15,6 +15,11 @@ A build's id is Castro's version and the commit it was built from, such as `0.1.
 Castro runs on the Node in `.node-version`, which CI and the tests use too.
 `node/<version>.json` pins the SHA-256 of that Node's macOS downloads from nodejs.org, and the build copies it into the package.
 `npm run pin-node` writes it after checking the signature of Node's `SHASUMS256.txt` against Node's release keys with `gpg`; run it whenever `.node-version` changes.
+
+## Castro's Neovim
+
+`neovim/<version>.json` pins the Neovim that editor servers and editors run, with the SHA-256 of its macOS downloads, and the build copies it into the package.
+`npm run pin-neovim -- <version>` replaces it: Neovim signs nothing, so it takes the digests GitHub recorded when the release's files were uploaded and checks each download against them.
 
 ## pi's files
 

@@ -17,8 +17,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NEOVIM_VERSION: 0.12.4
-  NEOVIM_SHA256: 51ab83afa66d663627c2ab1be43209b0f4e81360d4598b53efaa4d8195f24c89
   HERDR_VERSION: 0.9.4
   HERDR_SHA256: ea20bfff9cb8c83a996081c926e6ff9370de8e543baa859bca48d19175d895ff
 
@@ -33,13 +31,6 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-
-      - name: Install Neovim
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/nvim.tar.gz" "https://github.com/neovim/neovim/releases/download/v$NEOVIM_VERSION/nvim-macos-arm64.tar.gz"
-          echo "$NEOVIM_SHA256  $RUNNER_TEMP/nvim.tar.gz" | shasum -a 256 -c
-          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/nvim-macos-arm64/bin" >> "$GITHUB_PATH"
 
       - name: Install herdr
         run: |

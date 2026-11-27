@@ -1,5 +1,5 @@
-// The installer against small fake packages and a fake Node download, so every case runs in moments; the pi
-// integration tests install the real package on the real Node.
+// The installer against small fake packages and fake Node and Neovim downloads, so every case runs in moments; the pi
+// integration tests install the real package with the real runtimes.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -19,20 +19,30 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type CastroPackage, NODE_PLATFORMS, type NodePin, readCastroPackage } from "./castro-package.ts";
+import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, installLayout, versionDir } from "./install-layout.ts";
 import { installVersion, readCurrent, readPrevious, rollback } from "./installer.ts";
-import { currentNodePlatform } from "./node-runtime.ts";
 import { PROCESS_TITLE } from "./running.ts";
+import {
+	currentPlatform,
+	extractedFolder,
+	NEOVIM,
+	NODE,
+	PLATFORMS,
+	type Runtime,
+	type RuntimePin,
+} from "./runtimes.ts";
 
 const NODE_VERSION = "24.16.0";
+const NEOVIM_VERSION = "0.12.4";
 
 let releases: string;
 let root: string;
 let home: string;
 let layout: InstallLayout;
 let mirror: string;
-let pin: NodePin;
+let pin: RuntimePin;
+let neovim: { mirror: string; pin: RuntimePin };
 let lines: string[];
 
 const log = (line: string) => lines.push(line);
@@ -40,13 +50,15 @@ const entryDir = () => join(home, ".local", "bin");
 const options = (extra: object = {}) => ({
 	log,
 	node: { mirror },
+	neovim: { mirror: neovim.mirror },
 	path: `${entryDir()}${delimiter}/usr/bin`,
 	...extra,
 });
 
 beforeAll(() => {
 	releases = realpathSync(mkdtempSync(join(tmpdir(), "castro-node-releases-")));
-	({ mirror, pin } = fakeNodeRelease(join(releases, "current")));
+	({ mirror, pin } = fakeRelease(NODE, join(releases, "node"), NODE_VERSION));
+	neovim = fakeRelease(NEOVIM, join(releases, "neovim"), NEOVIM_VERSION);
 });
 
 afterAll(() => rmSync(releases, { recursive: true, force: true }));
@@ -61,22 +73,25 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-/** A Node release laid out like nodejs.org/dist, whose node answers --version as Node would and runs the rest on ours. */
-function fakeNodeRelease(dir: string, version = NODE_VERSION): { mirror: string; pin: NodePin } {
-	const downloads = {} as NodePin["downloads"];
-	for (const platform of NODE_PLATFORMS) {
-		const name = `node-v${version}-${platform}`;
-		const build = join(dir, "build", name);
+/**
+ * A runtime's release laid out as its mirror would be, whose program answers --version as the real one does and runs
+ * anything else on our Node.
+ */
+function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: string; pin: RuntimePin } {
+	const downloads = {} as RuntimePin["downloads"];
+	for (const platform of PLATFORMS) {
+		const file = runtime.file(version, platform);
+		const name = extractedFolder(file);
+		const build = join(dir, "build", platform, name);
 		mkdirSync(join(build, "bin"), { recursive: true });
 		writeFileSync(
-			join(build, "bin", "node"),
-			`#!/bin/sh\nif [ "$1" = --version ]; then echo v${version}; exit 0; fi\nexec "${process.execPath}" "$@"\n`,
+			join(build, runtime.program),
+			`#!/bin/sh\nif [ "$1" = --version ]; then echo "${runtime.versionLine(version)}"; exit 0; fi\nexec "${process.execPath}" "$@"\n`,
 		);
-		chmodSync(join(build, "bin", "node"), 0o755);
+		chmodSync(join(build, runtime.program), 0o755);
 		mkdirSync(join(dir, `v${version}`), { recursive: true });
-		const file = `${name}.tar.xz`;
 		const archive = join(dir, `v${version}`, file);
-		const tar = spawnSync("/usr/bin/tar", ["-cJf", archive, "-C", join(dir, "build"), name]);
+		const tar = spawnSync("/usr/bin/tar", ["-caf", archive, "-C", join(dir, "build", platform), name]);
 		if (tar.status !== 0) throw new Error(`Could not make ${file}: ${tar.stderr}`);
 		downloads[platform] = { file, sha256: createHash("sha256").update(readFileSync(archive)).digest("hex") };
 	}
@@ -84,12 +99,12 @@ function fakeNodeRelease(dir: string, version = NODE_VERSION): { mirror: string;
 }
 
 /** A package with Castro's manifest whose castro.js reports its build, as the real one does. */
-function fakePackage(build: string, node: NodePin = pin): CastroPackage {
+function fakePackage(build: string, node: RuntimePin = pin): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
 	writeFileSync(
 		join(dir, "package.json"),
-		JSON.stringify({ name: "castro", version: "0.1.0", type: "module", castro: { build, node } }),
+		JSON.stringify({ name: "castro", version: "0.1.0", type: "module", castro: { build, node, neovim: neovim.pin } }),
 	);
 	writeFileSync(
 		join(dir, "bin", "castro.js"),
@@ -114,13 +129,17 @@ function runCastro(...args: string[]) {
 const SPAWNS = { timeout: 30_000 };
 
 describe("installVersion", SPAWNS, () => {
-	it("installs a build with its own Node, puts castro on the PATH and runs it through the launcher", async () => {
+	it("installs a build with its own Node and Neovim, puts castro on the PATH and runs it through the launcher", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 
 		expect(readCurrent(layout)).toBe("0.1.0+aaaaaaa");
 		expect(readPrevious(layout)).toBeUndefined();
-		const nodeName = `${NODE_VERSION}-${currentNodePlatform()}`;
+		const nodeName = `${NODE_VERSION}-${currentPlatform()}`;
 		expect(readlinkSync(join(versionDir(layout, "0.1.0+aaaaaaa"), "node"))).toBe(join("..", "..", "node", nodeName));
+		const neovimName = `${NEOVIM_VERSION}-${currentPlatform()}`;
+		expect(readlinkSync(join(versionDir(layout, "0.1.0+aaaaaaa"), "neovim"))).toBe(
+			join("..", "..", "neovim", neovimName),
+		);
 		expect(readlinkSync(layout.entryPoint)).toBe(layout.launcher);
 		expect(readdirSync(layout.root)).not.toContain("staging");
 
@@ -173,13 +192,13 @@ describe("installVersion", SPAWNS, () => {
 	});
 
 	it("removes versions that are neither current nor the one to roll back to, and the Nodes nothing runs on", async () => {
-		const older = fakeNodeRelease(join(root, "older-release"), "24.15.0");
+		const older = fakeRelease(NODE, join(root, "older-release"), "24.15.0");
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", older.pin), options({ node: { mirror: older.mirror } }));
 		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
 		await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
 
 		expect(readdirSync(layout.versionsDir).sort()).toEqual(["0.1.0+bbbbbbb", "0.1.0+ccccccc"]);
-		expect(readdirSync(layout.nodeDir)).toEqual([`${NODE_VERSION}-${currentNodePlatform()}`]);
+		expect(readdirSync(layout.nodeDir)).toEqual([`${NODE_VERSION}-${currentPlatform()}`]);
 	});
 
 	it("keeps a version while an agent runs from it", async () => {
@@ -206,14 +225,37 @@ describe("installVersion", SPAWNS, () => {
 	});
 
 	it("refuses a Node download that does not match the pinned SHA-256, and installs nothing", async () => {
-		const tampered: NodePin = structuredClone(pin);
-		for (const platform of NODE_PLATFORMS) tampered.downloads[platform].sha256 = "0".repeat(64);
+		const tampered: RuntimePin = structuredClone(pin);
+		for (const platform of PLATFORMS) tampered.downloads[platform].sha256 = "0".repeat(64);
 		await expect(installVersion(layout, fakePackage("0.1.0+aaaaaaa", tampered), options())).rejects.toThrow(
 			/has SHA-256 [0-9a-f]{64}, not the 0{64} this Castro build pinned/,
 		);
 		expect(readCurrent(layout)).toBeUndefined();
 		expect(existsSync(layout.nodeDir) ? readdirSync(layout.nodeDir) : []).toEqual([]);
 		expect(existsSync(layout.versionsDir) ? readdirSync(layout.versionsDir) : []).toEqual([]);
+	});
+
+	it("refuses a Neovim download that does not match the pinned SHA-256, and installs nothing", async () => {
+		const tampered: RuntimePin = structuredClone(neovim.pin);
+		for (const platform of PLATFORMS) tampered.downloads[platform].sha256 = "0".repeat(64);
+		const pkg = fakePackage("0.1.0+aaaaaaa");
+		await expect(installVersion(layout, { ...pkg, neovim: tampered }, options())).rejects.toThrow(
+			/nvim-macos-\S+ has SHA-256 [0-9a-f]{64}, not the 0{64} this Castro build pinned/,
+		);
+		expect(readCurrent(layout)).toBeUndefined();
+		expect(existsSync(layout.neovimDir) ? readdirSync(layout.neovimDir) : []).toEqual([]);
+	});
+
+	it("removes the Neovims no remaining version runs", async () => {
+		const older = fakeRelease(NEOVIM, join(root, "older-neovim"), "0.12.3");
+		const pkg = fakePackage("0.1.0+aaaaaaa");
+		await installVersion(layout, { ...pkg, neovim: older.pin }, options({ neovim: { mirror: older.mirror } }));
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
+		expect(readdirSync(layout.neovimDir).sort()).toEqual(
+			[`0.12.3-${currentPlatform()}`, `${NEOVIM_VERSION}-${currentPlatform()}`].sort(),
+		);
+		await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
+		expect(readdirSync(layout.neovimDir)).toEqual([`${NEOVIM_VERSION}-${currentPlatform()}`]);
 	});
 
 	it("does not make a build current if it does not start", async () => {

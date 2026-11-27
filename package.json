@@ -21,7 +21,8 @@
 		"test:e2e": "npm run build && vitest run --project e2e",
 		"test:reproduce": "node build/reproduce.ts",
 		"pin-node": "node build/pin-node.ts",
-		"install-build": "npm run build && node dist/castro/bin/castro.js update --from dist/castro"
+		"install-build": "npm run build && node dist/castro/bin/castro.js update --from dist/castro",
+		"pin-neovim": "node build/pin-neovim.ts"
 	},
 	"dependencies": {
 		"@earendil-works/pi-ai": "1.6.1",

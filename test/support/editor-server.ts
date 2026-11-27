@@ -21,8 +21,8 @@ export class TestEditorServer {
 		this.exited = new Promise((resolve) => child.once("exit", resolve));
 	}
 
-	/** Starts Neovim with the configuration at initPath, or with none when it is "NONE". */
-	static async start(initPath: string): Promise<TestEditorServer> {
+	/** Starts this Neovim with the configuration at initPath, or with none when it is "NONE". */
+	static async start(program: string, initPath: string): Promise<TestEditorServer> {
 		// Short, because macOS limits socket paths to 104 bytes.
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-nvim-")));
 		const socketPath = join(root, "nvim.sock");
@@ -30,7 +30,7 @@ export class TestEditorServer {
 			["CONFIG", "DATA", "STATE", "CACHE"].map((name) => [`XDG_${name}_HOME`, join(root, name.toLowerCase())]),
 		);
 		for (const dir of Object.values(xdg)) mkdirSync(dir);
-		const child = spawn("nvim", ["--headless", "--listen", socketPath, "-u", initPath], {
+		const child = spawn(program, ["--headless", "--listen", socketPath, "-u", initPath], {
 			env: { PATH: process.env.PATH, HOME: root, ...xdg },
 			stdio: ["ignore", "ignore", "pipe"],
 		});

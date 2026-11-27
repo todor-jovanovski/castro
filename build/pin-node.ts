@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NODE_PLATFORMS, type NodePin, type NodePlatform } from "../src/setup/castro-package.ts";
-import { nodePinsDir, pinnedNodeVersion } from "./node.ts";
+import { NODE, PLATFORMS, type Platform, type RuntimePin } from "../src/setup/runtimes.ts";
+import { pinnedNodeVersion, pinsDir } from "./runtimes.ts";
 
 const RELEASE_KEYRING = "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx";
 
@@ -29,17 +29,17 @@ const hashes = new Map(
 		.map(([sha256, file]) => [file, sha256]),
 );
 const downloads = Object.fromEntries(
-	NODE_PLATFORMS.map((platform) => {
-		const file = `node-v${version}-${platform}.tar.xz`;
+	PLATFORMS.map((platform) => {
+		const file = NODE.file(version, platform);
 		const sha256 = hashes.get(file);
 		if (!sha256) throw new Error(`SHASUMS256.txt for Node ${version} lists no ${file}`);
 		return [platform, { file, sha256 }];
 	}),
-) as Record<NodePlatform, { file: string; sha256: string }>;
-const pin: NodePin = { version, downloads };
+) as Record<Platform, { file: string; sha256: string }>;
+const pin: RuntimePin = { version, downloads };
 
-for (const file of readdirSync(nodePinsDir)) rmSync(join(nodePinsDir, file));
-writeFileSync(join(nodePinsDir, `${version}.json`), `${JSON.stringify(pin, null, "\t")}\n`);
+for (const file of readdirSync(pinsDir(NODE))) rmSync(join(pinsDir(NODE), file));
+writeFileSync(join(pinsDir(NODE), `${version}.json`), `${JSON.stringify(pin, null, "\t")}\n`);
 console.log(`Pinned Node ${version}'s macOS downloads in build/node/${version}.json`);
 
 async function download(url: string): Promise<Buffer> {

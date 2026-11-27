@@ -3,7 +3,7 @@
 import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
-import { pinnedNodeVersion } from "../../build/node.ts";
+import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
@@ -11,6 +11,7 @@ import { scriptedModel } from "./scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
 const nodeMirror = inject("nodeMirror");
+const neovimMirror = inject("neovimMirror");
 const { build } = (
 	JSON.parse(readFileSync(join(castroPackage, "package.json"), "utf8")) as { castro: { build: string } }
 ).castro;
@@ -24,7 +25,11 @@ function shellEnv(sandbox: CastroSandbox): Record<string, string> {
 	mkdirSync(otherNode, { recursive: true });
 	writeFileSync(join(otherNode, "node"), '#!/bin/sh\necho "the PATH\'s node"\n');
 	chmodSync(join(otherNode, "node"), 0o755);
-	return { PATH: `${join(sandbox.home, ".local", "bin")}:${otherNode}:/usr/bin:/bin`, CASTRO_NODE_MIRROR: nodeMirror };
+	return {
+		PATH: `${join(sandbox.home, ".local", "bin")}:${otherNode}:/usr/bin:/bin`,
+		CASTRO_NODE_MIRROR: nodeMirror,
+		CASTRO_NEOVIM_MIRROR: neovimMirror,
+	};
 }
 
 /** Installs the built package as you first would, by running it from its folder. */
@@ -35,15 +40,24 @@ async function install(sandbox: CastroSandbox, env: Record<string, string>, from
 }
 
 describe.concurrent("castro update --from", () => {
-	test("installs a build that runs on its own Node, whatever node the PATH has", async ({ sandbox }) => {
+	test("installs a build that runs on its own Node, whatever node the PATH has, with its own Neovim", async ({
+		sandbox,
+	}) => {
 		const env = shellEnv(sandbox);
 		const installed = await install(sandbox, env);
 		expect(installed.stdout).toContain(`Castro ${build} is now the current version.`);
 
 		const version = await sandbox.exec("castro", ["--version"], { env });
 		expect(version.stdout).toMatch(
-			new RegExp(`^castro ${build.replaceAll("+", "\\+")}\npi \\S+\nnode ${pinnedNodeVersion()}\n$`),
+			new RegExp(
+				`^castro ${build.replaceAll("+", "\\+")}\npi \\S+\nnode ${pinnedNodeVersion()}\nneovim ${pinnedNeovim().version}\n$`,
+			),
 		);
+		const neovim = await sandbox.exec(
+			join(sandbox.home, ".castro", "install", "versions", build, "neovim", "bin", "nvim"),
+			["--version"],
+		);
+		expect(neovim.stdout.split("\n")[0]).toBe(`NVIM v${pinnedNeovim().version}`);
 	});
 
 	test("switches between builds with castro rollback", async ({ sandbox }) => {

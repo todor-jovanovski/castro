@@ -20,8 +20,8 @@ Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experim
 
 ## Developing
 
-Castro needs the Node version in `.node-version`, and its tests need Neovim and herdr on the `PATH`, at the versions the [CI workflow](.github/workflows/ci.yml) installs.
-The first test run downloads that Node's macOS build into `.build`, where the tests that install Castro find it.
+Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at the version the [CI workflow](.github/workflows/ci.yml) installs.
+The first test run downloads the macOS builds of Castro's pinned Node and Neovim into `.build`, where the tests find them, so the tests never run the `nvim` on your `PATH`.
 
 - `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.
 - `npm run build` builds Castro's package into `dist/castro`.

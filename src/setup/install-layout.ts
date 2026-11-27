@@ -1,11 +1,13 @@
-// Where installed versions of Castro live (ADR-0004, ADR-0016):
+// Where installed versions of Castro live (ADR-0004, ADR-0016, ADR-0017):
 //   ~/.castro/install/
-//     versions/<build>/        a built Castro package, with `node` linking to the Node it runs on
+//     versions/<build>/        a built Castro package, with `node` linking to the Node it runs on and `neovim` to the
+//                              Neovim it runs
 //     node/<version>-<platform>/  a Node from nodejs.org, shared by the versions that run on it
+//     neovim/<version>-<platform>/  a Neovim from its GitHub releases, shared by the versions that run it
 //     bin/castro               the launcher
 //     current, previous        the build id of the current version, and of the one castro rollback returns to
 //     running/<pid>            the version each running castro loads pi's files from, so pruning keeps it
-//     staging/                 versions and Node being installed
+//     staging/                 versions and runtimes being installed
 //     update.lock              held by castro update and castro rollback
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH
 // The launcher's contract with every version is `current`, versions/<build>/node/bin/node and
@@ -17,6 +19,7 @@ export interface InstallLayout {
 	root: string;
 	versionsDir: string;
 	nodeDir: string;
+	neovimDir: string;
 	binDir: string;
 	launcher: string;
 	currentFile: string;
@@ -35,6 +38,7 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		root,
 		versionsDir: join(root, "versions"),
 		nodeDir: join(root, "node"),
+		neovimDir: join(root, "neovim"),
 		binDir,
 		launcher: join(binDir, "castro"),
 		currentFile: join(root, "current"),
@@ -53,4 +57,9 @@ export function versionDir(layout: InstallLayout, build: string): string {
 /** The Node a version runs on, through its `node` link. */
 export function versionNode(layout: InstallLayout, build: string): string {
 	return join(versionDir(layout, build), "node", "bin", "node");
+}
+
+/** The Neovim a version runs, through its `neovim` link. */
+export function versionNeovim(layout: InstallLayout, build: string): string {
+	return join(versionDir(layout, build), "neovim", "bin", "nvim");
 }

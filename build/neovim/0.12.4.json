@@ -1,0 +1,13 @@
+{
+	"version": "0.12.4",
+	"downloads": {
+		"darwin-arm64": {
+			"file": "nvim-macos-arm64.tar.gz",
+			"sha256": "51ab83afa66d663627c2ab1be43209b0f4e81360d4598b53efaa4d8195f24c89"
+		},
+		"darwin-x64": {
+			"file": "nvim-macos-x86_64.tar.gz",
+			"sha256": "03fe16f8dd9f1e9eaf52d5e294913a39917b9e2faea30d7fb0fb385fbd36fe59"
+		}
+	}
+}
