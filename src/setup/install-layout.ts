@@ -21,6 +21,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface InstallLayout {
+	/** The home folder it is in. */
+	home: string;
 	root: string;
 	versionsDir: string;
 	nodeDir: string;
@@ -43,6 +45,7 @@ export function installLayout(home: string = homedir()): InstallLayout {
 	const root = join(home, ".castro", "install");
 	const binDir = join(root, "bin");
 	return {
+		home,
 		root,
 		versionsDir: join(root, "versions"),
 		nodeDir: join(root, "node"),

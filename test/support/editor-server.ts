@@ -113,7 +113,8 @@ export class TestEditorServer {
 			await this.exited;
 			clearTimeout(timer);
 		}
-		rmSync(this.#root, { recursive: true, force: true });
-		rmSync(this.#temporary, { recursive: true, force: true });
+		// Language servers the editor server started can still be writing as they exit.
+		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 }

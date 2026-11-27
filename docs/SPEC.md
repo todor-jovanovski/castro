@@ -275,7 +275,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A command's workspace is the git worktree holding the folder it runs in, or the superproject's when that is a submodule, and outside git the folder itself.
   Its path is resolved to the one macOS keeps on disk, so links and differences in case lead to the same workspace and never start a second editor server.
 - A workspace's editor server listens at `~/.castro/editor-servers/<hash>.sock`, where the hash is the first 16 hex digits of the SHA-256 of the workspace's path, beside a record of the workspace's path, the server's process and its Castro and Neovim versions.
-  A command trusts a socket only when its record names the same workspace.
+  A command trusts a socket only when its record names the same workspace, and claims the editor server before using it, so it never stops itself under a command that just found it.
+  What an editor server prints, such as an error in its configuration, goes to a log beside its socket.
+- An editor server runs the version of Castro that started it until it stops, and updates keep that version, with its Neovim, plugins and tools, while it runs.
   Where a long home folder would take the socket past macOS's 104-byte limit, the sockets go in `/tmp/castro-<uid>` instead, a folder only you can open.
 - The herdr plugin stops an editor server when its workspace closes.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.

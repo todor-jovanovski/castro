@@ -12,6 +12,9 @@ local M = {}
 ---@field toolsDir string? for an editor server, where tools are installed
 ---@field languageServers string? for an editor server, the file keeping the language servers you added
 ---@field workspace { root: string, projectDir: string, projectIdentity: string }? for an editor server, its workspace
+---@field record string? for an editor server, the record castro keeps of it
+---@field logFile string? for an editor server, Castro's log
+---@field idleStopMs integer? for an editor server, how long it stays up unused
 ---@field package string? in "install-mason", the package to install
 ---@field masonRoot string? in "install-mason", the mason root to install it into
 ---@field registry string? in "install-mason", the mason registry release to install from

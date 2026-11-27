@@ -9,6 +9,8 @@ local lockfile
 local folders = {}
 ---@type table<string, fun(folder: string?, err: string?)[]> what waits for a tool being installed
 local waiting = {}
+---@type table<string, integer> the steps castro is running for this editor server, by step
+local running = {}
 
 ---@param settings castro.Neovim
 function M.setup(settings)
@@ -53,6 +55,13 @@ function M.ensure(name, callback)
   end)
 end
 
+--- What castro is installing or compiling for this editor server, if anything.
+---@return string?
+function M.working()
+  local step = next(running)
+  return step and ("castro running " .. step) or nil
+end
+
 --- Runs `castro __editor <step>` for this editor server, and calls back on the main loop with its JSON result.
 ---@param args string[]
 ---@param callback fun(result: any, err: string?)
@@ -72,8 +81,11 @@ function M.run_castro(args, callback)
     vim.v.progpath,
   }
   vim.list_extend(command, args, 2)
+  running[args[1]] = (running[args[1]] or 0) + 1
   vim.system(command, { text = true }, function(out)
     vim.schedule(function()
+      running[args[1]] = running[args[1]] - 1
+      if running[args[1]] == 0 then running[args[1]] = nil end
       if out.code ~= 0 then return callback(nil, vim.trim(out.stderr ~= "" and out.stderr or out.stdout)) end
       local ok, result = pcall(vim.json.decode, out.stdout)
       if not ok then return callback(nil, "castro answered " .. out.stdout) end

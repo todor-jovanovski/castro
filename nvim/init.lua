@@ -46,6 +46,7 @@ end
 require("castro.options")
 plugins.load(castro.plugins)
 require("castro.tools").setup(castro)
+require("castro.idle").setup(castro)
 require("castro.treesitter").setup(castro.plugins)
 require("castro.treesitter").highlight()
 require("castro.editing").setup()

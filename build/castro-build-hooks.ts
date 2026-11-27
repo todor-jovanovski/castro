@@ -42,7 +42,8 @@ const sharePiModules: Plugin = {
 				resolveDir: piInstallDir,
 				pluginData: RESOLVING_FROM_PI,
 			});
-			if (fromPi.errors.length > 0) return undefined;
+			// Resolving walks up from pi's install to the repository's own node_modules, which is Castro's copy.
+			if (fromPi.errors.length > 0 || !isInside(fromPi.path, piInstallDir)) return undefined;
 			const name = packageName(args.path);
 			const piVersion = readPackageVersion(join(piInstallDir, "node_modules", name));
 			const castroVersion = readPackageVersion(join(repoDir, "node_modules", name));

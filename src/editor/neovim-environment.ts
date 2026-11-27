@@ -34,6 +34,12 @@ export interface NeovimSettings {
 	languageServers?: string;
 	/** For an editor server: its workspace. */
 	workspace?: Workspace;
+	/** For an editor server: the record castro keeps of it, which it removes as it stops. */
+	record?: string;
+	/** For an editor server: Castro's log. */
+	logFile?: string;
+	/** For an editor server: how long it stays up unused. */
+	idleStopMs?: number;
 	package?: string;
 	masonRoot?: string;
 	registry?: string;

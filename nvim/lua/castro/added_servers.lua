@@ -140,11 +140,15 @@ function M.add(name)
   M.start(name)
 end
 
+-- Prose and git's own files, whose servers are spelling and grammar checkers rather than a language's.
+local UNOFFERED = { text = true, gitcommit = true, gitrebase = true, help = true }
+
 --- Offers the servers nvim-lspconfig configures for a file type no server handles, unless you declined it before.
 ---@param buffer integer
 function M.offer(buffer)
   local filetype = vim.bo[buffer].filetype
-  if filetype == "" or vim.bo[buffer].buftype ~= "" or vim.list_contains(choices.declined, filetype) then return end
+  if filetype == "" or UNOFFERED[filetype] or vim.bo[buffer].buftype ~= "" then return end
+  if vim.list_contains(choices.declined, filetype) then return end
   -- Only someone looking at the file is asked; files the agent opens are not theirs to decide on.
   if #vim.api.nvim_list_uis() == 0 or #vim.fn.win_findbuf(buffer) == 0 then return end
   if #vim.lsp.get_clients({ bufnr = buffer }) > 0 or M.handled(filetype) then return end

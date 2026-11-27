@@ -1,0 +1,262 @@
+// Editor servers (ADR-0002, ADR-0011): the first command that needs a workspace's editor server starts it, detached,
+// listening at a socket derived from the workspace, under a lock so two commands never start two; a command that
+// finds it dead starts a new one. Each keeps a record beside its socket, which commands check before trusting the
+// socket, and which pruning reads to keep the version an editor server runs.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { dirname, join } from "node:path";
+import { lock } from "proper-lockfile";
+import { log, logFile } from "../log.ts";
+import { neovimEnvironment, neovimInit } from "./neovim-environment.ts";
+import { EditorConnection } from "./rpc.ts";
+import { type Workspace, withoutRepositoryVariables } from "./workspace.ts";
+
+/** What castro keeps beside an editor server's socket. */
+export interface EditorServerRecord {
+	/** The workspace's root, which a command checks before trusting the socket. */
+	workspace: string;
+	socket: string;
+	pid: number;
+	/** When it started, in milliseconds since the epoch. */
+	started: number;
+	/** The Castro version it runs, which pruning keeps while it runs. */
+	castro: string;
+	neovim: string;
+}
+
+/** Everything an editor server runs with, from the installed version of Castro that starts it. */
+export interface EditorServerRuntime {
+	/** The installed version's id. */
+	build: string;
+	/** The installed version's folder, which holds the Neovim configuration as nvim/. */
+	versionDir: string;
+	neovim: string;
+	neovimVersion: string;
+	/** The plugin folder for the version's lockfiles. */
+	plugins: string;
+	/** Castro's own Node and castro.js, which the editor server runs for what it asks castro to do. */
+	node: string;
+	script: string;
+	toolsDir: string;
+	languageServers: string;
+	home: string;
+	/** How long an editor server stays up unused; 3 hours unless a test says otherwise. */
+	idleStopMs?: number;
+	/** The environment castro was started with, which the programs the editor server starts get. */
+	env: NodeJS.ProcessEnv;
+}
+
+export const DEFAULT_IDLE_STOP_MS = 3 * 60 * 60 * 1000;
+
+/** macOS's limit on a socket's path, less its terminating zero. */
+const MAX_SOCKET_PATH = 103;
+
+/** Where a workspace's editor server listens and keeps its record and its log. */
+export function editorServerPaths(
+	root: string,
+	home: string = homedir(),
+): { socket: string; record: string; log: string; lock: string } {
+	const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
+	let dir = join(home, ".castro", "editor-servers");
+	if (join(dir, `${id}.sock`).length > MAX_SOCKET_PATH) dir = `/tmp/castro-${userInfo().uid}`;
+	return {
+		socket: join(dir, `${id}.sock`),
+		record: join(dir, `${id}.json`),
+		log: join(dir, `${id}.log`),
+		lock: join(dir, `${id}.lock`),
+	};
+}
+
+/** The editor server's folder, created for this user alone; the one under /tmp is checked to be this user's own. */
+function ensureServerDir(dir: string): void {
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	if (!dir.startsWith("/tmp/")) return;
+	const owner = spawnSync("/usr/bin/stat", ["-f", "%u %Lp", dir], { encoding: "utf8" }).stdout.trim();
+	if (owner !== `${userInfo().uid} 700`)
+		throw new Error(`${dir} is not a folder only you can open, so Castro does not use it`);
+}
+
+export function readRecord(path: string): EditorServerRecord | undefined {
+	try {
+		return JSON.parse(readFileSync(path, "utf8")) as EditorServerRecord;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether a process is a live Neovim, rather than gone or another program that reused its pid. */
+export function isLiveNeovim(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
+	}
+	const command = spawnSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" });
+	return /(^|\/)nvim$/.test(command.stdout?.trim() ?? "");
+}
+
+/**
+ * Whether the editor server a record describes still runs: its pid is a live Neovim that started before the record
+ * was written, rather than one of yours that reused the pid since.
+ */
+export function isRecordedServerLive(record: EditorServerRecord): boolean {
+	if (!isLiveNeovim(record.pid)) return false;
+	const started = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(record.pid)], {
+		encoding: "utf8",
+		env: { ...process.env, LC_ALL: "C" },
+	}).stdout?.trim();
+	const startedAt = started ? Date.parse(started) : Number.NaN;
+	// ps gives whole seconds.
+	return Number.isNaN(startedAt) || startedAt <= record.started + 1000;
+}
+
+/** A live editor server whose record names this workspace, claimed for use, or undefined if there is none. */
+async function claimExisting(root: string, home: string): Promise<EditorServerRecord | undefined | "stopping"> {
+	const paths = editorServerPaths(root, home);
+	const record = readRecord(paths.record);
+	if (!record || record.workspace !== root || !isRecordedServerLive(record) || !existsSync(paths.socket)) {
+		return undefined;
+	}
+	const connection = await EditorConnection.connect(paths.socket).catch(() => undefined);
+	if (!connection) return undefined;
+	try {
+		const answer = await connection.request<string>("nvim_exec_lua", ["return require('castro.idle').claim()", []]);
+		return answer === "ok" ? record : "stopping";
+	} finally {
+		await connection.close();
+	}
+}
+
+/**
+ * The workspace's editor server, claimed for use: the running one, or one started now. A dead one, or one stopping
+ * itself, is replaced.
+ */
+export async function ensureEditorServer(
+	workspace: Workspace,
+	runtime: EditorServerRuntime,
+): Promise<EditorServerRecord> {
+	const { home } = runtime;
+	const existing = await claimExisting(workspace.root, home);
+	if (existing && existing !== "stopping") return existing;
+
+	const paths = editorServerPaths(workspace.root, home);
+	ensureServerDir(dirname(paths.socket));
+	const release = await lock(dirname(paths.socket), {
+		lockfilePath: paths.lock,
+		stale: 30_000,
+		// Another command may be starting it; wait for that rather than start another.
+		retries: { retries: 300, minTimeout: 100, maxTimeout: 200 },
+	});
+	try {
+		// Started by the command that held the lock before this one.
+		const claimed = await claimExisting(workspace.root, home);
+		if (claimed && claimed !== "stopping") return claimed;
+		await waitForExit(readRecord(paths.record));
+		const previous = readRecord(paths.record);
+		if (previous) {
+			log("editor", `replacing the editor server for ${workspace.root}, pid ${previous.pid}, which is gone`, home);
+		}
+		rmSync(paths.record, { force: true });
+		rmSync(paths.socket, { force: true });
+		const record = await start(workspace, runtime, paths);
+		const claim = await claimExisting(workspace.root, home);
+		if (!claim || claim === "stopping")
+			throw new Error(`The editor server for ${workspace.root} stopped as it started`);
+		return record;
+	} finally {
+		await release();
+	}
+}
+
+/** Waits for an editor server that is stopping itself to exit, so its socket is free. */
+async function waitForExit(record: EditorServerRecord | undefined): Promise<void> {
+	if (!record) return;
+	const deadline = Date.now() + 15_000;
+	while (isRecordedServerLive(record)) {
+		if (Date.now() > deadline) {
+			throw new Error(`The editor server for ${record.workspace}, pid ${record.pid}, is neither answering nor exiting`);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+}
+
+async function start(
+	workspace: Workspace,
+	runtime: EditorServerRuntime,
+	paths: ReturnType<typeof editorServerPaths>,
+): Promise<EditorServerRecord> {
+	const env = neovimEnvironment(
+		withoutRepositoryVariables(runtime.env),
+		{ configHome: runtime.versionDir, plugins: runtime.plugins, editorHome: join(runtime.home, ".castro", "nvim") },
+		"editor-server",
+		{
+			castro: { node: runtime.node, script: runtime.script },
+			toolsDir: runtime.toolsDir,
+			languageServers: runtime.languageServers,
+			workspace,
+			record: paths.record,
+			logFile: logFile(runtime.home),
+			idleStopMs: runtime.idleStopMs ?? DEFAULT_IDLE_STOP_MS,
+		},
+	);
+	// What the editor server prints, such as an error in the configuration, goes to its own log.
+	const output = openSync(paths.log, "w");
+	const child = spawn(runtime.neovim, ["--headless", "--listen", paths.socket, "-u", neovimInit(runtime.versionDir)], {
+		cwd: workspace.root,
+		env,
+		detached: true,
+		stdio: ["ignore", output, output],
+	});
+	child.unref();
+	const pid = child.pid;
+	if (pid === undefined) throw new Error(`Could not start an editor server for ${workspace.root}`);
+	const deadline = Date.now() + 20_000;
+	while (!(await answers(paths.socket))) {
+		if (!isLiveNeovim(pid) || Date.now() > deadline) {
+			const printed = readFileSync(paths.log, "utf8").trim();
+			throw new Error(`The editor server for ${workspace.root} did not start${printed ? `:\n${printed}` : ""}`);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	const record: EditorServerRecord = {
+		workspace: workspace.root,
+		socket: paths.socket,
+		pid,
+		started: Date.now(),
+		castro: runtime.build,
+		neovim: runtime.neovimVersion,
+	};
+	const temporary = `${paths.record}.${process.pid}.tmp`;
+	writeFileSync(temporary, `${JSON.stringify(record, null, "\t")}\n`);
+	renameSync(temporary, paths.record);
+	log("editor", `started an editor server for ${workspace.root}, pid ${pid}, on Castro ${runtime.build}`, runtime.home);
+	return record;
+}
+
+async function answers(socket: string): Promise<boolean> {
+	const connection = await EditorConnection.connect(socket).catch(() => undefined);
+	if (!connection) return false;
+	await connection.close();
+	return true;
+}
+
+/** The records of every live editor server, forgetting those of editor servers that are gone. */
+export function liveEditorServers(home: string = homedir()): EditorServerRecord[] {
+	const dirs = [join(home, ".castro", "editor-servers"), `/tmp/castro-${userInfo().uid}`];
+	const live: EditorServerRecord[] = [];
+	for (const dir of dirs) {
+		let entries: string[];
+		try {
+			entries = readdirSync(dir);
+		} catch {
+			continue;
+		}
+		for (const entry of entries.filter((name) => name.endsWith(".json"))) {
+			const record = readRecord(join(dir, entry));
+			if (record && isRecordedServerLive(record)) live.push(record);
+		}
+	}
+	return live;
+}

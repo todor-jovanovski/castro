@@ -20,6 +20,7 @@ import {
 import { basename, delimiter, dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { installEditorPlugins } from "../editor/plugins.ts";
+import { liveEditorServers } from "../editor/server.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
 import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
 import { log as logToFile } from "../log.ts";
@@ -244,11 +245,18 @@ function linkTarget(path: string): string | undefined {
 }
 
 /**
- * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node,
- * Neovim, plugin folder and tool no remaining version uses. A version that cannot be removed now is tried again on the next switch.
+ * Removes the versions that are neither current, the one to roll back to, nor run by a live agent or editor server,
+ * then every Node, Neovim, plugin folder and tool no remaining version uses. A version that cannot be removed now is
+ * tried again on the next switch.
  */
 function prune(layout: InstallLayout): void {
-	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
+	const keep = new Set([
+		readCurrent(layout),
+		readPrevious(layout),
+		...runningVersions(layout),
+		// An editor server loads Neovim's runtime files, plugins and tools from its version long after it starts.
+		...liveEditorServers(layout.home).map((record) => record.castro),
+	]);
 	for (const build of listDir(layout.versionsDir)) {
 		if (keep.has(build)) continue;
 		rmSync(versionDir(layout, build), { recursive: true, force: true, maxRetries: 2 });
