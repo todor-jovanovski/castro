@@ -4,7 +4,7 @@
 //     node/<version>-<platform>/  a Node from nodejs.org, shared by the versions that run on it
 //     bin/castro               the launcher
 //     current, previous        the build id of the current version, and of the one castro rollback returns to
-//     running/<pid>            the version each running agent loads its files from, so pruning keeps it
+//     running/<pid>            the version each running castro loads pi's files from, so pruning keeps it
 //     staging/                 versions and Node being installed
 //     update.lock              held by castro update and castro rollback
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH

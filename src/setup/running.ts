@@ -1,6 +1,6 @@
 // Agents load pi's files lazily, such as a login flow or a worker, long after they start, so a version must stay
-// installed while an agent runs from it. Each agent started from an installed version records its version under
-// running/<pid>, and pruning keeps every version a live agent recorded.
+// installed while an agent runs from it. Each castro that loads pi from an installed version records its version
+// under running/<pid>, and pruning keeps every version a live castro recorded.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -29,8 +29,12 @@ export function installedVersionOfThisProcess(layout: InstallLayout = installLay
 	return build && build !== ".." && rest.join("/") === "bin/castro.js" ? build : undefined;
 }
 
-/** Records this process as running its installed version, until it exits. */
+let recorded = false;
+
+/** Records this process as running its installed version, until it exits; once, however often it is called. */
 export function recordRunningVersion(layout: InstallLayout = installLayout()): void {
+	if (recorded) return;
+	recorded = true;
 	const build = installedVersionOfThisProcess(layout);
 	if (!build) return;
 	const record = join(layout.runningDir, String(process.pid));

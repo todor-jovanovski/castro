@@ -1,9 +1,12 @@
-import { PROCESS_TITLE } from "../setup/running.ts";
+import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
 
 /**
  * Prepares the process for pi, which reads some of this while its modules load, so it runs before pi is imported.
  */
 export function prepareForPi(): void {
+	// pi loads its files lazily from here on, so an update must not remove this version, even while an offer to import
+	// waits on you.
+	recordRunningVersion();
 	const env = process.env;
 	// What pi's own command line sets before it starts (pi's setupCli, which its package does not export).
 	process.title = PROCESS_TITLE;

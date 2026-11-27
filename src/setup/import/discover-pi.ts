@@ -3,13 +3,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { type JsonObject, readJsonObject } from "../json-file.ts";
-import { formatSize, isDirectory, listVisible, sameContent, sizeOf } from "./files.ts";
+import { formatSize, isDirectory, isInside, listVisible, sameContent, sizeOf } from "./files.ts";
 import type { ImportItem, ImportPaths, ImportPlan, ImportScope, PackageEntry } from "./model.ts";
 
-/** The context files pi reads from its folder for every project. */
-const CONTEXT_FILE_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+/** The context files pi reads from its folder for every project, in the order it looks for them. */
+export const CONTEXT_FILE_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 
 /** Names pi itself keeps in its folder; anything else there belongs to a package. */
 const PI_OWN_NAMES = new Set([
@@ -95,7 +96,7 @@ function discoverPiFolder(paths: ImportPaths, scope: ImportScope, from: string, 
 	);
 
 	if (scope === "you") {
-		for (const name of CONTEXT_FILE_NAMES) {
+		for (const name of contextFiles(from)) {
 			addCopy(add, name, `Instructions for every project (${name})`, join(from, name), join(to, name));
 		}
 		addCopy(
@@ -127,6 +128,23 @@ function discoverPiFolder(paths: ImportPaths, scope: ImportScope, from: string, 
 }
 
 type Add = (item: Omit<ImportItem, "source" | "scope" | "id"> & { key: string }) => void;
+
+/**
+ * The context files in a folder, by the names they are stored under: macOS ignores case in file names, so asking for
+ * each name would find AGENTS.md a second time as AGENTS.MD.
+ */
+function contextFiles(dir: string): string[] {
+	const names = new Set(listVisible(dir));
+	return CONTEXT_FILE_NAMES.filter((name) => names.has(name));
+}
+
+/** A path into the pi folder being imported, as the same path into Castro's; undefined for a path elsewhere. */
+function intoCastro(path: string, from: string, to: string): string | undefined {
+	const absolute = expandHome(path);
+	// A relative path is relative to the folder it is set in, so it points into Castro's folder already.
+	if (!isAbsolute(absolute) || !isInside(absolute, from)) return undefined;
+	return join(to, relative(from, absolute));
+}
 
 /** A file or folder copied as it is; one Castro has already is left out, and one that differs starts unticked. */
 function addCopy(add: Add, key: string, title: string, from: string, to: string, why?: string): void {
@@ -183,8 +201,8 @@ function movedPaths(value: unknown, from: string, to: string): unknown {
 	return value.map((entry) => {
 		if (typeof entry !== "string") return entry;
 		const prefix = entry.match(/^[-+!]/)?.[0] ?? "";
-		const path = entry.slice(prefix.length);
-		return path === from || path.startsWith(`${from}/`) ? `${prefix}${to}${path.slice(from.length)}` : entry;
+		const moved = intoCastro(entry.slice(prefix.length), from, to);
+		return moved ? `${prefix}${moved}` : entry;
 	});
 }
 
@@ -193,20 +211,25 @@ function discoverPackages(paths: ImportPaths, from: string, to: string, scope: I
 	if (!Array.isArray(entries)) return;
 	const castroEntries = (readJsonObject(join(to, "settings.json"))?.packages ?? []) as PackageEntry[];
 	const castroIdentities = new Set(castroEntries.map((entry) => packageIdentity(sourceOf(entry), to)));
+	const installs = piInstalls(paths, from, scope);
 	for (const entry of entries) {
 		const source = sourceOf(entry);
 		if (!source) continue;
 		const identity = packageIdentity(source, from);
 		if (castroIdentities.has(identity)) continue;
-		const installed = installedVersion(paths, from, source);
+		const installed = installedVersion(paths, installs, source);
 		const install = pinnedSource(source, installed);
 		const local = !source.startsWith("npm:") && !isGitSource(source);
-		const imported = local ? withSource(entry, resolve(from, expandHome(source))) : entry;
+		const localPath = resolve(from, expandHome(source));
+		const copied = intoCastro(localPath, from, to);
+		const imported = local ? withSource(entry, localSource(source, localPath, copied, to)) : entry;
 		add({
 			key: `package/${identity}`,
 			title: `Package ${source}${installed ? ` (${installed.slice(0, 12)})` : ""}`,
 			detail: local
-				? `Castro loads it from where it is: ${resolve(from, expandHome(source))}.`
+				? copied
+					? `Castro loads it from ${copied}, where it is copied from pi's folder.`
+					: `Castro loads it from where it is: ${localPath}.`
 				: installed
 					? `Installed again from ${install}, the version pi has; castro update --extensions updates it as pi would.`
 					: `Installed from ${source}; pi has not installed it.`,
@@ -227,6 +250,17 @@ export function sourceOf(entry: PackageEntry): string {
 
 function withSource(entry: PackageEntry, source: string): PackageEntry {
 	return typeof entry === "string" ? source : { ...entry, source };
+}
+
+/**
+ * A local package's source for Castro's settings: Castro's copy of one in pi's folder, or the same folder elsewhere,
+ * relative to Castro's folder when pi had it relative, so a project's .castro settings hold no path of your checkout.
+ */
+function localSource(source: string, localPath: string, copied: string | undefined, to: string): string {
+	const path = copied ?? localPath;
+	if (isAbsolute(source) || source.startsWith("~")) return path;
+	const fromCastro = relative(to, path);
+	return fromCastro.startsWith("..") ? fromCastro : `./${fromCastro}`;
 }
 
 function isGitSource(source: string): boolean {
@@ -262,28 +296,37 @@ function stripRef(url: string): string {
 	return at > slash ? url.slice(0, at) : url;
 }
 
-/** The version of a package pi installed: its npm version or its git commit. */
-function installedVersion(paths: ImportPaths, piFolder: string, source: string): string | undefined {
-	if (source.startsWith("npm:")) {
-		const { name } = npmSpec(source.slice(4));
-		const manifest = readJsonObject(join(piFolder, "npm", "node_modules", name, "package.json"));
-		return typeof manifest?.version === "string" ? manifest.version : undefined;
-	}
-	if (!isGitSource(source)) return undefined;
-	const checkout = gitCheckout(piFolder, source);
-	if (!checkout) return undefined;
-	const head = spawnSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8", cwd: paths.home });
-	return head.status === 0 ? head.stdout.trim() : undefined;
+/** Where pi installed a package from a pi folder, as pi's own package manager finds it. */
+type PiInstalls = (source: string) => string | undefined;
+
+function piInstalls(paths: ImportPaths, piFolder: string, scope: ImportScope): PiInstalls {
+	// A project's .pi folder is laid out as pi's own folder is, so pi finds its packages there as your own. The
+	// project's settings are never read: pi's package manager in Castro would look for them in .castro.
+	const npmCommand = readJsonObject(join(piFolder, "settings.json"))?.npmCommand;
+	const manager = new DefaultPackageManager({
+		cwd: paths.cwd,
+		agentDir: piFolder,
+		settingsManager: SettingsManager.inMemory(Array.isArray(npmCommand) ? { npmCommand } : {}),
+	});
+	return (source) => {
+		const path = manager.getInstalledPath(source, "user");
+		// Outside its folder only for your packages that an earlier pi installed globally.
+		return path && (scope === "you" || isInside(path, piFolder)) ? path : undefined;
+	};
 }
 
-/** Where pi cloned a git package: git/<host>/<path> in its folder. */
-function gitCheckout(piFolder: string, source: string): string | undefined {
-	const url = stripRef(source.replace(/^git:/, ""))
-		.replace(/^[a-z+]+:\/\//i, "")
-		.replace(/^git@([^:]+):/, "$1/")
-		.replace(/\.git$/, "");
-	const checkout = join(piFolder, "git", url);
-	return existsSync(join(checkout, ".git")) ? checkout : undefined;
+/** The version of a package pi installed: its npm version or its git commit. */
+function installedVersion(paths: ImportPaths, installs: PiInstalls, source: string): string | undefined {
+	const npm = source.startsWith("npm:");
+	if (!npm && !isGitSource(source)) return undefined;
+	const installed = installs(source);
+	if (!installed) return undefined;
+	if (npm) {
+		const version = readJsonObject(join(installed, "package.json"))?.version;
+		return typeof version === "string" ? version : undefined;
+	}
+	const head = spawnSync("git", ["-C", installed, "rev-parse", "HEAD"], { encoding: "utf8", cwd: paths.home });
+	return head.status === 0 ? head.stdout.trim() : undefined;
 }
 
 /** The source to install pi's version from: pinned when pi's own source follows the latest. */

@@ -49,9 +49,11 @@ What pi reads from a project's `.pi` folder, Castro reads from the project's `.c
 - Nothing is imported automatically.
   The first interactive `castro` run that finds a pi setup offers an import once, and a project with a `.pi` folder but no `.castro` folder gets a one-line offer at its first session; whatever you answer is remembered.
   Both come before the session starts, so the session loads what you imported.
-- Everything starts ticked except what would replace something Castro already has, sessions, logins and Claude Code's MCP servers that are private to you; what Castro already has is not listed.
+- Everything starts ticked except what would replace something Castro already has or something from pi, sessions, logins and Claude Code's MCP servers that are private to you; what Castro already has is not listed.
+  An instructions file for every project that another would keep from loading starts unticked too, since pi reads only the first of `AGENTS.md` and `CLAUDE.md` in a folder.
 - From pi: settings, packages, skills, prompt templates, themes, extensions, instructions for every project (`AGENTS.md`, `CLAUDE.md`), `SYSTEM.md` and `APPEND_SYSTEM.md`, custom models, MCP servers, API keys and sessions, for yourself and from a project's `.pi` folder.
   - Packages are installed again at the version pi has, then recorded in Castro's settings as pi had them, so updates follow the same rules.
+    A local package is loaded from where it is, or from Castro's copy when it lives in pi's folder.
   - The files packages keep in pi's folder come along: everything there that is not pi's own.
   - Settings come without pi's own records, and without `npmCommand` (Castro installs packages with its own npm) and `sessionDir` (Castro keeps its sessions apart).
 - From Claude Code: skills, MCP servers, slash commands as prompt templates, and your `~/.claude/CLAUDE.md`, for yourself and from a project's `.claude` folder and `.mcp.json`.

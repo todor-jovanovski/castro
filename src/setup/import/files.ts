@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 /** The names in a folder, without hidden ones such as .DS_Store, or none if it is not there. */
 export function listVisible(dir: string): string[] {
@@ -54,12 +54,16 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Whether an absolute path is dir or lies inside it, as written, links not followed. */
+export function isInside(path: string, dir: string): boolean {
+	const fromDir = relative(dir, path);
+	return fromDir !== ".." && !fromDir.startsWith(`..${sep}`) && !isAbsolute(fromDir);
+}
+
 /** Whether path, links followed, lies inside dir. */
 export function resolvesInside(path: string, dir: string): boolean {
 	try {
-		const resolved = realpathSync(path);
-		const root = realpathSync(dir);
-		return resolved === root || resolved.startsWith(`${root}/`);
+		return isInside(realpathSync(path), realpathSync(dir));
 	} catch {
 		return false;
 	}

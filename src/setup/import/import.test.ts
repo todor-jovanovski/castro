@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyImports, type PackageInstaller } from "./apply.ts";
 import { discoverImports, forScope } from "./discover.ts";
 import { promptFromClaudeCommand } from "./discover-claude.ts";
@@ -131,8 +131,31 @@ describe("what castro import finds in a pi setup", () => {
 		const git = action(item(plan, "pi-you-package/git:github.com/someone/tools"), "package");
 		expect(git.entry).toEqual({ source: "git:github.com/someone/tools", extensions: ["a.ts"] });
 		expect(git.installSource).toMatch(/^git:github\.com\/someone\/tools@[0-9a-f]{40}$/);
-		const local = plan.items.find((found) => found.id.startsWith("pi-you-package/local:"));
-		expect(local && action(local, "package").entry).toBe(join(paths.piAgentDir, "local-package"));
+		const local = item(plan, `pi-you-package/local:${join(paths.piAgentDir, "local-package")}`);
+		// In pi's folder, so Castro loads its own copy, which comes with the files pi keeps there.
+		expect(action(local, "package").entry).toBe("./local-package");
+	});
+
+	it("keeps local packages elsewhere where they are, and moves paths into pi's folder however they are written", () => {
+		vi.stubEnv("HOME", paths.home);
+		write({
+			"home/.pi/agent/settings.json": {
+				extensions: ["~/.pi/agent/extensions/mine.ts", "./extensions/relative.ts", "/elsewhere/x.ts"],
+				packages: ["../../tools/dev-package", join(paths.home, "tools", "absolute-package")],
+			},
+		});
+		try {
+			const plan = discoverImports(paths);
+			expect(action(item(plan, "pi-you-settings"), "settings").settings.extensions).toEqual([
+				join(paths.castroAgentDir, "extensions", "mine.ts"),
+				"./extensions/relative.ts",
+				"/elsewhere/x.ts",
+			]);
+			const entries = plan.items.flatMap((found) => (found.action.kind === "package" ? [found.action.entry] : []));
+			expect(entries).toEqual(["../../tools/dev-package", join(paths.home, "tools", "absolute-package")]);
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("offers resources, instructions, models, MCP servers, API keys and the files packages keep", () => {
@@ -154,6 +177,13 @@ describe("what castro import finds in a pi setup", () => {
 		for (const own of ["keybindings.json", "trust.json", "models-store.json", "npm", "git"]) {
 			expect(ids).not.toContain(`pi-you-files/${own}`);
 		}
+	});
+
+	it("offers each instructions file once, whatever case the file system ignores", () => {
+		const titles = discoverImports(paths).items.map((found) => found.title);
+		expect(titles.filter((title) => title.startsWith("Instructions"))).toEqual([
+			"Instructions for every project (AGENTS.md)",
+		]);
 	});
 
 	it("leaves logins, MCP sign-ins and sessions unticked, so you sign in to Castro yourself", () => {
@@ -252,6 +282,44 @@ describe("what castro import finds in a Claude Code setup", () => {
 		);
 		expect(promptFromClaudeCommand("---\nallowed-tools: Bash\n---\nJust do it\n")).toBe("Just do it\n");
 		expect(promptFromClaudeCommand("No frontmatter $ARGUMENTS")).toBe("No frontmatter $ARGUMENTS");
+	});
+});
+
+describe("what castro import finds in both setups", () => {
+	it("starts unticked what goes where something from pi goes, saying which it replaces", () => {
+		write({
+			"home/.pi/agent/skills/review/SKILL.md": "pi's review",
+			"home/.claude/skills/review/SKILL.md": "Claude Code's review",
+			"home/.pi/agent/prompts/ship.md": "Ship it",
+			"home/.claude/commands/Ship.md": "Ship it now",
+			"home/.pi/agent/mcp.json": { mcpServers: { docs: { url: "https://docs.example/mcp" } } },
+			"home/.claude.json": { mcpServers: { docs: { type: "http", url: "https://docs.example/v2/mcp" } } },
+		});
+		const plan = discoverImports(paths);
+		for (const id of ["pi-you-skills/review", "pi-you-prompts/ship.md", "pi-you-mcp/docs"]) {
+			expect(item(plan, id).ticked).toBe(true);
+		}
+		expect(item(plan, "claude-you-skills/review")).toMatchObject({ ticked: false });
+		expect(item(plan, "claude-you-skills/review").detail).toContain(
+			"It goes where Skill review from pi goes; with both ticked, this one replaces it.",
+		);
+		expect(item(plan, "claude-you-commands/Ship").ticked).toBe(false);
+		expect(item(plan, "claude-you-mcp-user/docs").ticked).toBe(false);
+	});
+
+	it("starts unticked an instructions file that another would keep from loading", () => {
+		write({ "home/.pi/agent/AGENTS.md": "Be brief.", "home/.claude/CLAUDE.md": "Prefer small diffs." });
+		const plan = discoverImports(paths);
+		expect(item(plan, "pi-you-AGENTS.md").ticked).toBe(true);
+		expect(item(plan, "claude-you-CLAUDE.md")).toMatchObject({ ticked: false });
+		expect(item(plan, "claude-you-CLAUDE.md").detail).toContain(
+			"pi reads only the first instructions file in a folder, and Instructions for every project (AGENTS.md) from pi comes first",
+		);
+
+		write({ "home/.castro/agent/agents.md": "Castro's own" });
+		expect(item(discoverImports(paths), "claude-you-CLAUDE.md").detail).toContain(
+			"Castro's agents.md comes first, so this one would not load.",
+		);
 	});
 });
 
