@@ -30,7 +30,7 @@ Castro runs pi's own interactive mode, so these work as they do in pi, inside Ca
 
 - skills, including the shared store in `~/.agents/skills`, prompt templates and themes
 - context files (`CLAUDE.md` and `AGENTS.md`)
-- MCP servers and pi packages, installed with `castro install`
+- pi packages, installed with `castro install`, and MCP servers, added with `castro mcp`
 - the project trust prompt, `/tree`, `/fork`, model selection and thinking levels
 
 What pi reads from a project's `.pi` folder, Castro reads from the project's `.castro` folder instead, so a setup made for pi never reaches Castro unless you import it ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
@@ -45,20 +45,30 @@ What pi reads from a project's `.pi` folder, Castro reads from the project's `.c
 
 ## Importing a setup
 
-- `castro import` lists what it finds in your pi and Claude Code setups, for yourself and for the current project, and copies only what you tick.
+- `castro import` lists what it finds in your pi and Claude Code setups, for yourself and for the current project, and copies only what you tick; `--list` only shows it, and `--yes` imports what is ticked by default.
 - Nothing is imported automatically.
-  The first `castro` run offers an import once when it finds a pi setup, and a project with a `.pi` folder but no `.castro` folder gets a one-line offer at its first session; a "no" is remembered.
-- From pi: settings, packages (reinstalled from their sources at the same versions, with the files they keep in pi's folder), skills, prompt templates, themes, extensions, custom models, MCP servers, API keys and, unticked by default, sessions.
-- From Claude Code: skills, MCP servers, and slash commands as prompt templates.
+  The first interactive `castro` run that finds a pi setup offers an import once, and a project with a `.pi` folder but no `.castro` folder gets a one-line offer at its first session; whatever you answer is remembered.
+  Both come before the session starts, so the session loads what you imported.
+- Everything starts ticked except what would replace something Castro already has, sessions, logins and Claude Code's MCP servers that are private to you; what Castro already has is not listed.
+- From pi: settings, packages, skills, prompt templates, themes, extensions, instructions for every project (`AGENTS.md`, `CLAUDE.md`), `SYSTEM.md` and `APPEND_SYSTEM.md`, custom models, MCP servers, API keys and sessions, for yourself and from a project's `.pi` folder.
+  - Packages are installed again at the version pi has, then recorded in Castro's settings as pi had them, so updates follow the same rules.
+  - The files packages keep in pi's folder come along: everything there that is not pi's own.
+  - Settings come without pi's own records, and without `npmCommand` (Castro installs packages with its own npm) and `sessionDir` (Castro keeps its sessions apart).
+- From Claude Code: skills, MCP servers, slash commands as prompt templates, and your `~/.claude/CLAUDE.md`, for yourself and from a project's `.claude` folder and `.mcp.json`.
+  - Skills linked from `~/.agents/skills` are left alone, since Castro loads that store itself, as are the skills Claude Code syncs from your claude.ai account.
+  - MCP servers that use SSE are left out, because pi does not support it.
+  - A project's servers that are private to you in Claude Code go into `.castro/mcp.json`, which is inside the project, so they start unticked.
 - Subscription logins are not copied, because pi saves a new refresh token on every refresh and two copies would log each other out.
-  Castro offers to sign in instead, or to move pi's login, which logs pi out.
-- Keybindings are never imported, because the keymap writes them.
+  Castro offers to move pi's login instead, which logs pi out, and otherwise says where to sign in; MCP servers' sign-ins are treated the same way.
+- Keybindings are never imported, because the keymap writes them, and neither are the projects you trusted in pi, since Castro asks for itself.
 
 ## Storage
 
 These are defaults chosen while writing the build plan; they are easy to change before Phase 2.
 
 - Castro's settings folder is `~/.castro`; pi's own files (sessions, logins, packages) live in `~/.castro/agent`.
+- Installed versions, their Node and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`.
+- Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
 - User-edited configuration is TOML: the keymap, the account lists and run files.

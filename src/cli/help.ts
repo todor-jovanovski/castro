@@ -7,6 +7,7 @@ const PI_COMMAND_HELP_LINE = /^( {2}castro <command> --help +Show help for .*)up
 const CASTRO_COMMANDS: readonly [string, string][] = [
 	["update [source|self]", "Update Castro, extensions, or model catalogs (--from <folder> installs a local build)"],
 	["rollback", "Return to the version of Castro that was current before the last update or rollback"],
+	["import [--list|--yes]", "Bring over what you choose from your pi and Claude Code setups"],
 ];
 
 /** pi's help with Castro's commands in it, or undefined if text is not pi's help. */
@@ -18,7 +19,7 @@ export function castroHelp(text: string): string | undefined {
 	const castroLines = CASTRO_COMMANDS.map(([command, description]) =>
 		`${indent}${command}`.padEnd(width - 1).concat(" ", description),
 	);
-	return text.replace(line, castroLines.join("\n")).replace(PI_COMMAND_HELP_LINE, "$1update/rollback/");
+	return text.replace(line, castroLines.join("\n")).replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/");
 }
 
 /** Rewrites pi's help as pi prints it, for the rest of this process, which pi ends once its help is printed. */

@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
+import { log as logToFile } from "../log.ts";
 import { BUILD_ID_PATTERN, type CastroPackage } from "./castro-package.ts";
 import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
 import { type EnsureNodeOptions, ensureNode } from "./node-runtime.ts";
@@ -59,6 +60,10 @@ export async function installVersion(
 		makeCurrent(layout, pkg.build, previous === pkg.build ? readPrevious(layout) : previous);
 		finishSwitch(layout, options);
 		const rollback = readPrevious(layout);
+		logToFile(
+			"update",
+			`installed ${pkg.build} from ${pkg.dir}; it is current, and rollback returns to ${rollback ?? "nothing"}`,
+		);
 		log(
 			rollback
 				? `Castro ${pkg.build} is now the current version; castro rollback returns to ${rollback}.`
@@ -102,6 +107,7 @@ export async function rollback(layout: InstallLayout, options: InstallerOptions)
 		if (problem) throw new Error(`Castro ${previous}, the version to roll back to, does not start: ${problem}`);
 		makeCurrent(layout, previous, current);
 		finishSwitch(layout, options);
+		logToFile("update", `rolled back from ${current ?? "nothing"} to ${previous}`);
 		options.log(
 			current
 				? `Rolled back from Castro ${current} to ${previous}; castro rollback returns to ${current}.`
@@ -218,6 +224,7 @@ function prune(layout: InstallLayout): void {
 	for (const build of listDir(layout.versionsDir)) {
 		if (keep.has(build)) continue;
 		rmSync(versionDir(layout, build), { recursive: true, force: true, maxRetries: 2 });
+		logToFile("update", `removed version ${build}, which nothing uses`);
 	}
 	const usedNodes = new Set<string>();
 	for (const build of listDir(layout.versionsDir)) {

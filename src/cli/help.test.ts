@@ -17,10 +17,11 @@ describe("castroHelp", () => {
 		const help = castroHelp(piHelp);
 		expect(help).toContain(
 			"  castro update [source|self]      Update Castro, extensions, or model catalogs (--from <folder> installs a local build)\n" +
-				"  castro rollback                  Return to the version of Castro",
+				"  castro rollback                  Return to the version of Castro that was current before the last update or rollback\n" +
+				"  castro import [--list|--yes]     Bring over what you choose from your pi and Claude Code setups",
 		);
 		expect(help).not.toContain("Update pi,");
-		expect(help).toContain("Show help for install/remove/uninstall/update/rollback/list/config/auth/mcp");
+		expect(help).toContain("Show help for install/remove/uninstall/update/rollback/import/list/config/auth/mcp");
 		expect(help).toContain("  castro list                      List installed extensions");
 	});
 

@@ -1,12 +1,10 @@
 // Installing the built package as you would, on the real pinned Node (ADR-0004, ADR-0016).
 
-import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNodeVersion } from "../../build/node.ts";
+import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
@@ -89,7 +87,13 @@ describe.concurrent("castro update --from", () => {
 	test("installs packages with npm on Castro's own Node, so their scripts run on it", async ({ sandbox }) => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
-		const registry = await probeRegistry(sandbox);
+		const registry = await startNpmRegistry(join(sandbox.root, "registry"), [
+			{
+				name: "castro-npm-probe",
+				version: "1.0.0",
+				scripts: { postinstall: "node -e \"require('fs').writeFileSync(process.env.PROBE_OUT, process.version)\"" },
+			},
+		]);
 		try {
 			const recorded = join(sandbox.root, "postinstall-node.txt");
 			const result = await sandbox.exec("castro", ["install", "npm:castro-npm-probe@1.0.0"], {
@@ -105,7 +109,7 @@ describe.concurrent("castro update --from", () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(readFileSync(recorded, "utf8")).toBe(`v${pinnedNodeVersion()}`);
 		} finally {
-			registry.server.close();
+			registry.close();
 		}
 	});
 
@@ -118,50 +122,3 @@ describe.concurrent("castro update --from", () => {
 		expect(pi.stderr).toContain("pi comes with Castro");
 	});
 });
-
-/** A one-package npm registry, whose package records which Node ran its postinstall script. */
-async function probeRegistry(sandbox: CastroSandbox): Promise<{ server: Server; url: string }> {
-	const packageDir = join(sandbox.root, "probe", "package");
-	mkdirSync(packageDir, { recursive: true });
-	writeFileSync(
-		join(packageDir, "package.json"),
-		JSON.stringify({
-			name: "castro-npm-probe",
-			version: "1.0.0",
-			scripts: { postinstall: "node -e \"require('fs').writeFileSync(process.env.PROBE_OUT, process.version)\"" },
-		}),
-	);
-	const tarball = join(sandbox.root, "probe", "castro-npm-probe-1.0.0.tgz");
-	const tar = spawnSync("/usr/bin/tar", ["-czf", tarball, "-C", join(sandbox.root, "probe"), "package"]);
-	if (tar.status !== 0) throw new Error(`Could not pack the probe package: ${tar.stderr}`);
-
-	const server = createServer((request, response) => {
-		const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-		if (request.url === "/castro-npm-probe") {
-			response.setHeader("content-type", "application/json");
-			response.end(
-				JSON.stringify({
-					name: "castro-npm-probe",
-					"dist-tags": { latest: "1.0.0" },
-					versions: {
-						"1.0.0": {
-							name: "castro-npm-probe",
-							version: "1.0.0",
-							scripts: {
-								postinstall: "node -e \"require('fs').writeFileSync(process.env.PROBE_OUT, process.version)\"",
-							},
-							dist: { tarball: `${base}/castro-npm-probe/-/castro-npm-probe-1.0.0.tgz` },
-						},
-					},
-				}),
-			);
-		} else if (request.url === "/castro-npm-probe/-/castro-npm-probe-1.0.0.tgz") {
-			response.end(readFileSync(tarball));
-		} else {
-			response.statusCode = 404;
-			response.end();
-		}
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` };
-}

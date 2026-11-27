@@ -89,6 +89,7 @@ export class CastroSandbox {
 	}
 
 	dispose(): void {
-		rmSync(this.root, { recursive: true, force: true });
+		// A castro stopped by the test may still be writing its last files for a moment.
+		rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 }

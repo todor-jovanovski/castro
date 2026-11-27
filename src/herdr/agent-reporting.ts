@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { log } from "../log.ts";
 
 export type AgentState = "idle" | "working" | "blocked";
 
@@ -92,6 +93,8 @@ export class HerdrChannel {
 		// reports from an earlier castro in the same pane, so the number follows the clock.
 		this.#lastSeq = Math.max(this.#now(), this.#lastSeq + 1);
 		const error = await this.#run(this.#pane.bin, herdrArgs(this.#pane.paneId, report, this.#lastSeq));
+		const what = report.kind === "release" ? "released the pane" : `reported ${report.state}`;
+		log("herdr", `${what} in ${this.#pane.paneId}${error ? ` but herdr refused: ${error}` : ""}`);
 		if (error) this.onError?.(error);
 	}
 }
@@ -187,7 +190,10 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 		if (!active || event.reason !== "quit") return;
 		// pi prepends its signal handler, which may reach this point before the listener above has run.
 		await nextMacrotask();
-		if (stoppedBySignal) return;
+		if (stoppedBySignal) {
+			log("herdr", "stopped by a signal, as when herdr restarts, so the pane keeps its resume command");
+			return;
+		}
 		await channel.sendLast({ kind: "release" });
 	});
 }

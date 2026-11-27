@@ -140,5 +140,8 @@ describe("castro in a herdr pane", () => {
 		}
 		await herdr.stopServer();
 		expect(savedResume(herdr)).toBeUndefined();
+		const log = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
+		expect(log).toMatch(/herdr: reported idle in w\d+:p\d+\n/);
+		expect(log).toMatch(/herdr: released the pane in w\d+:p\d+\n/);
 	});
 });

@@ -1,6 +1,6 @@
 // The castro command. It loads pi only for command lines that need it, so Castro's own commands start fast.
 import { prepareForPi } from "../agent/environment.ts";
-import { routeCommand } from "./route.ts";
+import { routeCommand, startsInteractiveSession } from "./route.ts";
 import { versionReport } from "./version.ts";
 
 const args = process.argv.slice(2);
@@ -20,9 +20,26 @@ switch (routeCommand(args)) {
 		await runRollback(args.slice(1));
 		break;
 	}
+	case "import": {
+		prepareForPi();
+		const { runImport } = await import("./import.ts");
+		await runImport(args.slice(1));
+		break;
+	}
 	case "pi":
+		if (startsInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) await offerImport();
 		await startPi(args);
 		break;
+}
+
+/** The offer to import that is due, if any; the check reads one small file, and only an offer loads more. */
+async function offerImport(): Promise<void> {
+	const { dueOffer, piAgentDir } = await import("../setup/import/offers.ts");
+	const offer = dueOffer(process.cwd(), piAgentDir());
+	if (!offer) return;
+	prepareForPi();
+	const { offerImport } = await import("./import.ts");
+	await offerImport(offer);
 }
 
 async function startPi(piArgs: string[]): Promise<void> {
