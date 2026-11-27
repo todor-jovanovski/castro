@@ -35,6 +35,9 @@ Castro runs pi's own interactive mode, so these work as they do in pi, inside Ca
 
 What pi reads from a project's `.pi` folder, Castro reads from the project's `.castro` folder instead, so a setup made for pi never reaches Castro unless you import it ([ADR-0015](adr/0015-own-project-folder-and-setups-imported-by-choice.md)).
 
+pi packages that find pi's folder themselves, rather than through pi, find Castro's: Castro sets `PI_PACKAGE_DIR` and `PI_CODING_AGENT_DIR` to its own while it runs, as programs built on pi do.
+The commands you and the agent run get the values `castro` was started with, so a `pi` started from Castro is your own pi, in its own folder.
+
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
 - `castro update` updates Castro itself, which brings its pinned pi and Node, and `--all` also updates your packages.
@@ -407,6 +410,11 @@ The third milestone, Castro as the daily agent, found more, on pi 1.6.1, herdr 0
   Models named with `--model` were never affected, so the tests name theirs; reporting it is the user's call.
 - Claude Code keeps skills in `~/.claude/skills`, where they may be links into `~/.agents/skills`, skills synced from claude.ai under `skills/synced`, your MCP servers in `~/.claude.json`, and the servers private to you in one project under that file's `projects`.
 - pi's prompt templates read Claude Code's `$ARGUMENTS`, `$1` and `argument-hint`, so a slash command becomes a prompt template by dropping the frontmatter pi has no use for.
+- Some pi packages find pi's folder themselves rather than through pi: pi-mcp-adapter from the `piConfig` in the `package.json` that `PI_PACKAGE_DIR` points at, which programs built on pi set, and pi-web-access from `PI_CODING_AGENT_DIR`.
+  With neither set, both use `~/.pi/agent`, so inside Castro they used pi's folder until Castro set both for itself.
+- pi has what keeps those two variables from the commands you and the agent run: a spawn hook for its bash tool, the `user_bash` event for `!` commands, and replaceable built-in extensions.
+  pi leaves a replaceable extension out when another registers the same tool, so a package of yours that replaces the bash tool keeps it, without a conflict.
+- macOS ignores case in file names by default, so asking for `AGENTS.MD` finds `AGENTS.md`; the import lists pi's folder rather than asking for each instructions file by name.
 
 ### Phase 1: a skeleton for daily use
 

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { TerminalSession } from "./terminal.ts";
 
 export interface RunResult {
@@ -78,6 +79,49 @@ export class CastroSandbox {
 				resolve({ status, stdout, stderr });
 			});
 		});
+	}
+
+	/**
+	 * Runs castro in pi's RPC mode, sending each command once the one before it has its response, and returns the
+	 * responses. pi's RPC mode stops when its input ends, so the input stays open until the last response.
+	 */
+	async rpc(
+		args: string[],
+		commands: ({ type: string } & Record<string, unknown>)[],
+		{ env, timeoutMs = 30_000 }: RunOptions = {},
+	): Promise<{ responses: Record<string, unknown>[]; stderr: string }> {
+		const child = spawn(process.execPath, [this.#launcher, "--mode", "rpc", ...args], {
+			cwd: this.cwd,
+			env: { ...this.env, ...env },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		let stderr = "";
+		child.stderr.setEncoding("utf8").on("data", (data: string) => {
+			stderr += data;
+		});
+		const exited = new Promise<void>((resolve) => child.on("close", () => resolve()));
+		const responses: Record<string, unknown>[] = [];
+		const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+		const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+		try {
+			for (const [index, command] of commands.entries()) {
+				const id = `castro-test-${index}`;
+				child.stdin.write(`${JSON.stringify({ ...command, id })}\n`);
+				for (;;) {
+					const line = await lines.next();
+					if (line.done) throw new Error(`castro stopped before answering ${command.type}\n${stderr}`);
+					const message = JSON.parse(line.value) as Record<string, unknown>;
+					if (message.type !== "response" || message.id !== id) continue;
+					responses.push(message);
+					break;
+				}
+			}
+		} finally {
+			child.stdin.end();
+			await exited;
+			clearTimeout(timer);
+		}
+		return { responses, stderr };
 	}
 
 	/** Starts castro in a terminal, as you would. */

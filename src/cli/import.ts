@@ -2,6 +2,8 @@
 import { styleText } from "node:util";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { useCastrosNpm } from "../agent/castro-npm.ts";
+import { callersEnvironment } from "../agent/environment.ts";
+import { pointPackagesAtCastro } from "../agent/package-environment.ts";
 import { log } from "../log.ts";
 import { applyImports } from "../setup/import/apply.ts";
 import { discoverImports, forScope, importPaths } from "../setup/import/discover.ts";
@@ -35,7 +37,7 @@ export async function runImport(args: readonly string[]): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
-	const paths = importPaths(process.cwd(), getAgentDir());
+	const paths = setupPaths();
 	const plan = discoverImports(paths);
 	if (plan.items.length === 0) {
 		console.log("There is nothing new to import from your pi and Claude Code setups.");
@@ -65,7 +67,7 @@ export async function runImport(args: readonly string[]): Promise<void> {
 
 /** Makes the offer that is due before an interactive session starts, if it still has anything to offer. */
 export async function offerImport(offer: Offer): Promise<void> {
-	const paths = importPaths(process.cwd(), getAgentDir());
+	const paths = setupPaths();
 	const discovered = discoverImports(paths);
 	const plan = offer === "setup" ? discovered : forScope(discovered, "project");
 	const hasProjectItems = plan.items.some((item) => item.scope === "project");
@@ -89,12 +91,19 @@ export async function offerImport(offer: Offer): Promise<void> {
 	await importChosen(plan, await chooseImports(plan), paths);
 }
 
+/** Where the setups are, as pi and Claude Code would find them from the environment castro was started with. */
+function setupPaths(): ImportPaths {
+	return importPaths(process.cwd(), getAgentDir(), callersEnvironment(process.env));
+}
+
 async function importChosen(plan: ImportPlan, chosen: ImportItem[] | undefined, paths: ImportPaths): Promise<void> {
 	if (!chosen || chosen.length === 0) {
 		console.log("Nothing was imported.");
 		return;
 	}
+	// Installed as they would be in a session, whose packages' install scripts find Castro's folder.
 	useCastrosNpm();
+	pointPackagesAtCastro();
 	const print = (line: string) => console.log(line);
 	const report = await applyImports(chosen, piPackageInstaller(paths.cwd, paths.castroAgentDir, print), print);
 	log("import", `in ${paths.cwd}, imported: ${report.imported.join("; ") || "nothing"}`);

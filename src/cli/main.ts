@@ -1,5 +1,5 @@
 // The castro command. It loads pi only for command lines that need it, so Castro's own commands start fast.
-import { prepareForPi } from "../agent/environment.ts";
+import { callersEnvironment, prepareForPi } from "../agent/environment.ts";
 import { routeCommand, startsNewInteractiveSession } from "./route.ts";
 import { versionReport } from "./version.ts";
 
@@ -35,7 +35,7 @@ switch (routeCommand(args)) {
 /** The offer to import that is due, if any; the check reads one small file, and only an offer loads more. */
 async function offerImport(): Promise<void> {
 	const { dueOffer, piAgentDir } = await import("../setup/import/offers.ts");
-	const offer = dueOffer(process.cwd(), piAgentDir());
+	const offer = dueOffer(process.cwd(), piAgentDir(callersEnvironment(process.env)));
 	if (!offer) return;
 	prepareForPi();
 	const { offerImport } = await import("./import.ts");
