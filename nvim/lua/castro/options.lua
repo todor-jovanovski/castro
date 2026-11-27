@@ -36,6 +36,9 @@ opt.sessionoptions = { "buffers", "curdir", "tabpages", "winsize", "help", "glob
 opt.shiftround = true
 opt.shiftwidth = 2
 opt.shortmess:append({ W = true, I = true, c = true, C = true })
+-- A swap file's ATTENTION prompt would hold every request to the editor server until someone answers it, as when a
+-- file is loaded for the agent while a crashed session's swap file is around, so files open without asking.
+opt.shortmess:append({ A = true })
 opt.showmode = false
 opt.sidescrolloff = 8
 opt.signcolumn = "yes"

@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { TestEditorServer } from "../support/editor-server.ts";
@@ -40,6 +41,35 @@ describe("Castro's Neovim configuration", () => {
 	test("starts without an error", async ({ editor }) => {
 		const { output } = await editor.request<{ output: string }>("nvim_exec2", ["messages", { output: true }]);
 		expect(output).not.toMatch(/E\d+:|Error/);
+	});
+
+	// Without it, loading the file holds this request, and every one after it, behind the swap file's ATTENTION prompt.
+	test("loads a file another Neovim has open, as the agent loads files, without asking", async ({
+		editorServer,
+		editor,
+	}) => {
+		const file = join(editorServer.home, "notes.txt");
+		writeFileSync(file, "notes\n");
+		const swapDir = (await editor.request<string>("nvim_get_option_value", ["directory", {}])).split(",")[0] ?? "";
+		mkdirSync(swapDir, { recursive: true });
+		// Another Neovim edits the file, with its swap file where the editor server looks.
+		const other = spawn(castroNeovim.neovim, ["--clean", "--headless", "--cmd", `set directory=${swapDir}`, file], {
+			stdio: "ignore",
+		});
+		try {
+			const deadline = Date.now() + 10_000;
+			while (!readdirSync(swapDir).some((name) => name.includes("notes.txt"))) {
+				if (Date.now() > deadline) throw new Error("The other Neovim made no swap file");
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			const attachedEditor = await editorServer.connect();
+			await attachedEditor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
+			await within(editor.request("nvim_exec_lua", ["vim.fn.bufload(vim.fn.bufadd(...))", [file]]), 3000);
+			expect(await within(editor.request("nvim_eval", ["1 + 1"]), 2000)).toBe(2);
+			await attachedEditor.close();
+		} finally {
+			other.kill("SIGKILL");
+		}
 	});
 
 	test("loads every plugin from the plugin folder castro update installed", async ({ editor }) => {

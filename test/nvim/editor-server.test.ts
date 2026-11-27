@@ -143,6 +143,30 @@ describe("editor servers", () => {
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
 	});
 
+	test("are never doubled when one does not answer: the command says so", async ({ sandbox }) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const runtime = sandbox.runtime({ claimTimeoutMs: 1000 });
+		const record = await ensureEditorServer(workspace, runtime);
+		const editor = await connect(record);
+		// Busy for three seconds without running its event loop.
+		editor.notify("nvim_exec_lua", ["local start = vim.uv.hrtime() while vim.uv.hrtime() - start < 3e9 do end", []]);
+		await expect(ensureEditorServer(workspace, runtime)).rejects.toThrow(
+			`The editor server for ${workspace.root}, pid ${record.pid}, has not answered for 1 s; it may be busy`,
+		);
+		expect(liveEditorServers(sandbox.home)).toEqual([record]);
+		await editor.close();
+	});
+
+	test("that cannot start say why, and leave nothing behind", async ({ sandbox }) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		await expect(
+			ensureEditorServer(workspace, sandbox.runtime({ neovim: join(sandbox.home, "no-such-nvim") })),
+		).rejects.toThrow(
+			`Could not start an editor server for ${workspace.root}: spawn ${join(sandbox.home, "no-such-nvim")} ENOENT`,
+		);
+		expect(liveEditorServers(sandbox.home)).toEqual([]);
+	});
+
 	test("are kept by an agent's requests", async ({ sandbox }) => {
 		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
 		const record = await ensureEditorServer(workspace, sandbox.runtime({ idleStopMs: 1500 }));

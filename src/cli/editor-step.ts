@@ -7,9 +7,13 @@ import { ensureTool } from "../editor/tools/install.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
 import { ensureMasonTool, ensureRegistry, registryFile } from "../editor/tools/mason.ts";
 import { log } from "../log.ts";
+import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
 import { EDITOR_STEP_COMMAND } from "./route.ts";
 
 export async function runEditorStep(args: string[]): Promise<void> {
+	// An install or a compile can outlast an update, which must not remove this version's files meanwhile.
+	process.title = PROCESS_TITLE;
+	recordRunningVersion();
 	const [step, ...rest] = args;
 	const { values, positionals } = parseArgs({
 		args: rest,

@@ -44,6 +44,8 @@ export interface EditorServerRuntime {
 	home: string;
 	/** How long an editor server stays up unused; 3 hours unless a test says otherwise. */
 	idleStopMs?: number;
+	/** How long a live editor server may take to answer before a command gives up on it; 30 s unless a test says otherwise. */
+	claimTimeoutMs?: number;
 	/** The environment castro was started with, which the programs the editor server starts get. */
 	env: NodeJS.ProcessEnv;
 }
@@ -112,20 +114,45 @@ export function isRecordedServerLive(record: EditorServerRecord): boolean {
 	return Number.isNaN(startedAt) || startedAt <= record.started + 1000;
 }
 
+/** How long a live editor server may take to answer a claim, as when it is busy, before a command gives up on it. */
+const CLAIM_TIMEOUT_MS = 30_000;
+
 /** A live editor server whose record names this workspace, claimed for use, or undefined if there is none. */
-async function claimExisting(root: string, home: string): Promise<EditorServerRecord | undefined | "stopping"> {
+async function claimExisting(
+	root: string,
+	home: string,
+	timeoutMs = CLAIM_TIMEOUT_MS,
+): Promise<EditorServerRecord | undefined | "stopping"> {
 	const paths = editorServerPaths(root, home);
 	const record = readRecord(paths.record);
 	if (!record || record.workspace !== root || !isRecordedServerLive(record) || !existsSync(paths.socket)) {
 		return undefined;
 	}
-	const connection = await EditorConnection.connect(paths.socket).catch(() => undefined);
-	if (!connection) return undefined;
+	let timer: NodeJS.Timeout | undefined;
+	// Never another one beside it, since it holds the socket: a command says so rather than wait forever.
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() =>
+				reject(
+					new Error(
+						`The editor server for ${root}, pid ${record.pid}, has not answered for ${timeoutMs / 1000} s; it may be busy`,
+					),
+				),
+			timeoutMs,
+		);
+	});
+	let connection: EditorConnection | undefined;
 	try {
-		const answer = await connection.request<string>("nvim_exec_lua", ["return require('castro.idle').claim()", []]);
+		connection = await Promise.race([EditorConnection.connect(paths.socket).catch(() => undefined), timeout]);
+		if (!connection) return undefined;
+		const answer = await Promise.race([
+			connection.request<string>("nvim_exec_lua", ["return require('castro.idle').claim()", []]),
+			timeout,
+		]);
 		return answer === "ok" ? record : "stopping";
 	} finally {
-		await connection.close();
+		clearTimeout(timer);
+		await connection?.close();
 	}
 }
 
@@ -138,7 +165,7 @@ export async function ensureEditorServer(
 	runtime: EditorServerRuntime,
 ): Promise<EditorServerRecord> {
 	const { home } = runtime;
-	const existing = await claimExisting(workspace.root, home);
+	const existing = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
 	if (existing && existing !== "stopping") return existing;
 
 	const paths = editorServerPaths(workspace.root, home);
@@ -148,10 +175,13 @@ export async function ensureEditorServer(
 		stale: 30_000,
 		// Another command may be starting it; wait for that rather than start another.
 		retries: { retries: 300, minTimeout: 100, maxTimeout: 200 },
+	}).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== "ELOCKED") throw error;
+		throw new Error(`Another castro has been starting the editor server for ${workspace.root} for a minute; try again`);
 	});
 	try {
 		// Started by the command that held the lock before this one.
-		const claimed = await claimExisting(workspace.root, home);
+		const claimed = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
 		if (claimed && claimed !== "stopping") return claimed;
 		await waitForExit(readRecord(paths.record));
 		const previous = readRecord(paths.record);
@@ -161,7 +191,7 @@ export async function ensureEditorServer(
 		rmSync(paths.record, { force: true });
 		rmSync(paths.socket, { force: true });
 		const record = await start(workspace, runtime, paths);
-		const claim = await claimExisting(workspace.root, home);
+		const claim = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
 		if (!claim || claim === "stopping")
 			throw new Error(`The editor server for ${workspace.root} stopped as it started`);
 		return record;
@@ -210,11 +240,20 @@ async function start(
 		stdio: ["ignore", output, output],
 	});
 	child.unref();
+	let spawnError: Error | undefined;
+	child.once("error", (error) => {
+		spawnError = error;
+	});
 	const pid = child.pid;
-	if (pid === undefined) throw new Error(`Could not start an editor server for ${workspace.root}`);
+	if (pid === undefined) {
+		await new Promise((resolve) => setImmediate(resolve));
+		throw new Error(`Could not start an editor server for ${workspace.root}: ${spawnError?.message ?? "no process"}`);
+	}
 	const deadline = Date.now() + 20_000;
 	while (!(await answers(paths.socket))) {
 		if (!isLiveNeovim(pid) || Date.now() > deadline) {
+			// One that is merely slow would otherwise keep running with no record, holding the socket.
+			child.kill("SIGKILL");
 			const printed = readFileSync(paths.log, "utf8").trim();
 			throw new Error(`The editor server for ${workspace.root} did not start${printed ? `:\n${printed}` : ""}`);
 		}
