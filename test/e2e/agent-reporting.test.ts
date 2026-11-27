@@ -36,7 +36,7 @@ const test = base.extend<{ herdr: TestHerdr }>({
 	},
 });
 
-/** Installs castro into herdr's home, as you would, with the scripted test model as its default model. */
+/** Installs castro into herdr's home, as you would, with the scripted test model. */
 function installCastro(herdr: TestHerdr): void {
 	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
 		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror },
@@ -45,10 +45,6 @@ function installCastro(herdr: TestHerdr): void {
 	const agentDir = join(herdr.home, ".castro", "agent");
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	copyFileSync(TEST_EXTENSION, join(agentDir, "extensions", "castro-test.ts"));
-	writeFileSync(
-		join(agentDir, "settings.json"),
-		JSON.stringify({ defaultProvider: "castro-test", defaultModel: "scripted" }),
-	);
 }
 
 async function newPane(herdr: TestHerdr): Promise<string> {
@@ -57,6 +53,10 @@ async function newPane(herdr: TestHerdr): Promise<string> {
 	const created = await herdr.cli<{ root_pane: { pane_id: string } }>("workspace", "create", "--cwd", cwd, "--focus");
 	return created.root_pane.pane_id;
 }
+
+// Named on the command line, as the pi integration tests do: as the default model in settings.json, the scripted
+// model was unavailable at startup in about one run in eight under the full suite's load.
+const CASTRO = "castro --model castro-test/scripted";
 
 async function paneInfo(herdr: TestHerdr, pane: string): Promise<PaneInfo> {
 	return (await herdr.cli<{ pane: PaneInfo }>("pane", "get", pane)).pane;
@@ -100,7 +100,7 @@ describe("castro in a herdr pane", () => {
 		herdr,
 	}) => {
 		const pane = await newPane(herdr);
-		await herdr.cli("pane", "run", pane, "castro");
+		await herdr.cli("pane", "run", pane, CASTRO);
 		await waitFor(herdr, pane, "idle");
 		expect(await paneInfo(herdr, pane)).toMatchObject({ agent: "castro", agent_status: "idle" });
 
@@ -129,7 +129,7 @@ describe("castro in a herdr pane", () => {
 
 	test("releases the pane when you quit", async ({ herdr }) => {
 		const pane = await newPane(herdr);
-		await herdr.cli("pane", "run", pane, "castro");
+		await herdr.cli("pane", "run", pane, CASTRO);
 		await waitFor(herdr, pane, "idle");
 
 		await prompt(herdr, pane, "/quit");

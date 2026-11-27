@@ -109,7 +109,11 @@ function runCastro(...args: string[]) {
 	});
 }
 
-describe("installVersion", () => {
+// Each install starts Node a few times and extracts a download, which a busy machine running the other test levels
+// can slow past vitest's default of five seconds.
+const SPAWNS = { timeout: 30_000 };
+
+describe("installVersion", SPAWNS, () => {
 	it("installs a build with its own Node, puts castro on the PATH and runs it through the launcher", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 
@@ -264,7 +268,7 @@ describe("installVersion", () => {
 	});
 });
 
-describe("the launcher", () => {
+describe("the launcher", SPAWNS, () => {
 	it("runs the previous version when the current one is incomplete, and says so", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
