@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -47,6 +57,22 @@ describe("pruneTools", () => {
 		}
 		pruneTools(toolsDir, [lockfile("new", { tool: kept })], []);
 		expect(folders()).toEqual([".staging-x", toolFolderName("tool", kept), "x.lock"].sort());
+	});
+
+	it("removes what installs that no longer run left behind", () => {
+		const ended = spawnSync("/usr/bin/true").pid;
+		const [running, killed, recent, old] = [
+			`.staging-${process.pid}-a`,
+			`.staging-${ended}-b`,
+			".staging-recent",
+			".staging-old",
+		];
+		for (const folder of [running, killed, recent, old]) mkdirSync(join(toolsDir, folder));
+		// An earlier Castro's staging folder records no process, so only its age says it was left behind.
+		const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+		utimesSync(join(toolsDir, old), twoDaysAgo, twoDaysAgo);
+		pruneTools(toolsDir, [lockfile("new", {})], []);
+		expect(folders()).toEqual([running, recent].sort());
 	});
 
 	it("keeps your servers at the versions the kept registries name, and their registries", () => {

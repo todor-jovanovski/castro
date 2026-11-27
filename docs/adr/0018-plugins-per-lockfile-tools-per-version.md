@@ -30,3 +30,4 @@ Castro keeps only their names, in `~/.castro/language-servers.json`, and install
 - A tool is downloaded once per version, and a rollback needs no download.
 - A failed plugin install fails the update, so a version never becomes current without its plugins.
 - Pruning removes plugin folders and tools that no kept version and no running editor server uses.
+- A tool installs in a staging folder named after the process installing it, and moves into place once complete, so pruning also removes what an install killed midway left behind.

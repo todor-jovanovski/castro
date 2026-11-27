@@ -3,22 +3,14 @@
 // of its own, ~/.castro/tools/mason/<package>@<version>, at the version that registry names, so it updates with
 // Castro and goes back with a rollback.
 import { spawnSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { downloadVerified } from "../../setup/runtimes.ts";
 import { neovimEnvironment, neovimInit } from "../neovim-environment.ts";
 import { runNeovim } from "../plugins.ts";
 import type { ToolLockfile } from "./lockfile.ts";
+import { makeStagingFolder } from "./staging.ts";
 
 export interface MasonInstaller {
 	/** ~/.castro/tools. */
@@ -50,7 +42,7 @@ export async function ensureRegistry(installer: MasonInstaller, registry: ToolLo
 	const dir = join(root, "registries", "github", "mason-org", "mason-registry");
 	if (existsSync(join(dir, "info.json"))) return root;
 	mkdirSync(installer.toolsDir, { recursive: true });
-	const staging = mkdtempSync(join(installer.toolsDir, ".staging-"));
+	const staging = makeStagingFolder(installer.toolsDir);
 	try {
 		const archive = join(staging, "registry.json.zip");
 		await downloadVerified(registry.url, archive, registry.sha256);
@@ -116,7 +108,7 @@ export async function ensureMasonTool(
 		rmSync(root, { recursive: true, force: true });
 		mkdirSync(root, { recursive: true });
 		symlinkSync(join(registryRoot, "registries"), join(root, "registries"));
-		const work = mkdtempSync(join(installer.toolsDir, ".staging-"));
+		const work = makeStagingFolder(installer.toolsDir);
 		try {
 			const folders = {
 				configHome: installer.configHome,

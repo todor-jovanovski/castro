@@ -1,10 +1,12 @@
 // Removes the tools nothing uses any more from ~/.castro/tools (ADR-0018): the tools no kept version's lockfile
 // pins, the mason registry releases none of them pins, and the language servers you added at versions none of those
-// releases names, or that you no longer have. Folders being installed, and locks, start with a dot or end in .lock.
+// releases names, or that you no longer have, and what installs that were killed midway left behind. Folders being
+// installed, and locks, start with a dot or end in .lock.
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type ToolLockfile, toolFolderName } from "./lockfile.ts";
 import { packageVersion, readRegistry } from "./mason.ts";
+import { isAbandonedStagingFolder, isStagingFolder } from "./staging.ts";
 
 export const MASON_DIR = "mason";
 export const MASON_REGISTRY_DIR = "mason-registry";
@@ -25,6 +27,10 @@ export function pruneTools(toolsDir: string, lockfiles: ToolLockfile[], added: s
 		lockfiles.flatMap((lockfile) => Object.entries(lockfile.tools).map(([name, tool]) => toolFolderName(name, tool))),
 	);
 	for (const entry of list(toolsDir)) {
+		if (isStagingFolder(entry)) {
+			if (isAbandonedStagingFolder(toolsDir, entry)) remove(join(toolsDir, entry));
+			continue;
+		}
 		if (entry === MASON_DIR || entry === MASON_REGISTRY_DIR || isWorking(entry) || pinned.has(entry)) continue;
 		remove(join(toolsDir, entry));
 	}

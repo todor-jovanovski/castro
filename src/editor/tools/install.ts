@@ -7,7 +7,6 @@ import {
 	closeSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	openSync,
 	readdirSync,
 	readSync,
@@ -19,6 +18,7 @@ import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
 import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName } from "./lockfile.ts";
+import { makeStagingFolder } from "./staging.ts";
 
 export interface ToolInstaller {
 	/** ~/.castro/tools. */
@@ -44,7 +44,7 @@ export async function ensureTool(installer: ToolInstaller, name: string, tool: L
 	try {
 		if (existsSync(folder)) return folder;
 		installer.log?.(`Installing ${name} ${tool.version}`);
-		const staging = mkdtempSync(join(installer.toolsDir, ".staging-"));
+		const staging = makeStagingFolder(installer.toolsDir);
 		try {
 			const installed =
 				tool.source === "archive"
