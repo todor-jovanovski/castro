@@ -2,13 +2,11 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vitest/config";
 
 const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
-	version: string;
 	dependencies: Record<string, string>;
 };
 
 export default defineConfig({
 	define: {
-		CASTRO_VERSION: JSON.stringify(manifest.version),
 		PI_VERSION: JSON.stringify(manifest.dependencies["@earendil-works/pi-coding-agent"]),
 	},
 	test: {
@@ -19,7 +17,7 @@ export default defineConfig({
 				test: {
 					name: "pi",
 					include: ["test/pi/**/*.test.ts"],
-					globalSetup: ["test/support/castro-package.ts"],
+					globalSetup: ["test/support/castro-package.ts", "test/support/node-release.ts"],
 					testTimeout: 60_000,
 				},
 			},
@@ -37,7 +35,11 @@ export default defineConfig({
 				test: {
 					name: "e2e",
 					include: ["test/e2e/**/*.test.ts"],
-					globalSetup: ["test/support/castro-package.ts", "test/support/herdr-registry-guard.ts"],
+					globalSetup: [
+						"test/support/castro-package.ts",
+						"test/support/node-release.ts",
+						"test/support/herdr-registry-guard.ts",
+					],
 					testTimeout: 60_000,
 				},
 			},

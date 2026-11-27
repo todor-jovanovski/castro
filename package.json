@@ -19,12 +19,16 @@
 		"test:pi": "npm run build && vitest run --project pi",
 		"test:nvim": "npm run build && vitest run --project nvim",
 		"test:e2e": "npm run build && vitest run --project e2e",
-		"test:reproduce": "node build/reproduce.ts"
+		"test:reproduce": "node build/reproduce.ts",
+		"pin-node": "node build/pin-node.ts",
+		"install-build": "npm run build && node dist/castro/bin/castro.js update --from dist/castro"
 	},
 	"dependencies": {
 		"@earendil-works/pi-ai": "1.6.1",
 		"@earendil-works/pi-coding-agent": "1.6.1",
-		"@msgpack/msgpack": "3.1.3"
+		"@msgpack/msgpack": "3.1.3",
+		"proper-lockfile": "4.1.2",
+		"undici": "8.12.4"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
@@ -34,7 +38,6 @@
 		"diff": "9.0.0",
 		"esbuild": "0.28.2",
 		"node-pty": "1.2.0-beta.18",
-		"proper-lockfile": "4.1.2",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}

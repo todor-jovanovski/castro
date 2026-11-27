@@ -1,5 +1,4 @@
 // Imported by pi's patched build script (CASTRO_BUILD_HOOKS) to add Castro's code to pi's main build.
-import { readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { join } from "node:path";
 import type { BuildOptions, Plugin } from "esbuild";
@@ -9,7 +8,6 @@ const piInstallDir = requiredEnv("CASTRO_PI_INSTALL_DIR");
 
 /** Castro's entry joins pi's main build, so Castro's code and pi share one module graph. */
 export function extendMainBuild(options: BuildOptions): BuildOptions {
-	const castroPackage = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as { version: string };
 	const piVersion = readPackageVersion(join(piInstallDir, "node_modules", "@earendil-works", "pi-coding-agent"));
 	if (Array.isArray(options.entryPoints) || !options.entryPoints) {
 		throw new Error("pi's main build no longer names its entry points; Castro's build hooks need updating");
@@ -19,7 +17,6 @@ export function extendMainBuild(options: BuildOptions): BuildOptions {
 		entryPoints: { ...options.entryPoints, castro: join(castroSourceDir, "cli", "main.ts") },
 		define: {
 			...options.define,
-			CASTRO_VERSION: JSON.stringify(castroPackage.version),
 			PI_VERSION: JSON.stringify(piVersion),
 		},
 		plugins: [...(options.plugins ?? []), sharePiModules],

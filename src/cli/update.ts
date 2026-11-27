@@ -1,0 +1,104 @@
+import { resolve } from "node:path";
+import { styleText } from "node:util";
+import { readCastroPackage } from "../setup/castro-package.ts";
+import { installLayout } from "../setup/install-layout.ts";
+import { installVersion, rollback } from "../setup/installer.ts";
+import { includesCastro, parseUpdateArgs, piUpdateArgs } from "./update-args.ts";
+
+const bold = (text: string) => styleText("bold", text, { stream: process.stdout });
+
+export const UPDATE_HELP = () => `${bold("Usage:")}
+  castro update [source|self] [--self|--extensions|--models|--all] [--extension <source>] [--from <folder>]
+                [--approve|--no-approve] [--force]
+
+Update Castro, installed packages, or model catalogs.
+Castro brings its own pi and Node, so updating Castro updates them too.
+
+${bold("Options:")}
+  --self                  Update Castro only (default when no target is given)
+  --extensions            Update installed packages only
+  --models                Refresh model catalogs only
+  --all                   Update Castro and installed packages
+  --extension <source>    Update one package only
+  --from <folder>         Install a local build of Castro, such as dist/castro, as a new version
+  -a, --approve           Trust project-local files for this command
+  -na, --no-approve       Ignore project-local files for this command
+  --force                 Install the build again even if it is already installed
+
+${bold("Short forms:")}
+  castro update                      Update Castro only
+  castro update --all                Update Castro and all packages
+  castro update --models             Refresh model catalogs only
+  castro update <source>             Update one package
+  castro update --from dist/castro   Install a local build
+
+castro rollback returns to the version that was current before the last update or rollback.
+`;
+
+export const ROLLBACK_HELP = () => `${bold("Usage:")}
+  castro rollback
+
+Make the version of Castro that was current before the last update or rollback current again.
+Running it twice returns to where you started.
+`;
+
+/**
+ * Runs Castro's part of an update and returns pi's command line for the rest, which the caller hands to pi, since pi
+ * ends the process when its command finishes.
+ */
+export async function runUpdate(args: readonly string[]): Promise<string[] | undefined> {
+	const update = parseUpdateArgs(args);
+	if (update.help) {
+		process.stdout.write(UPDATE_HELP());
+		return undefined;
+	}
+	if (update.error) {
+		console.error(`castro update: ${update.error}`);
+		console.error("Run castro update --help for its usage.");
+		process.exitCode = 1;
+		return undefined;
+	}
+	if (update.target.type === "pi") {
+		console.error("pi comes with Castro, at the version each release was tested on; castro update updates both.");
+		process.exitCode = 1;
+		return undefined;
+	}
+	if (includesCastro(update.target)) {
+		try {
+			await updateCastro(update.from, update.force);
+			if (update.defaulted) console.log("Packages were skipped; castro update --extensions updates them.");
+		} catch (error) {
+			console.error(`castro update: ${(error as Error).message}`);
+			process.exitCode = 1;
+		}
+	}
+	return piUpdateArgs(update);
+}
+
+async function updateCastro(from: string | undefined, force: boolean): Promise<void> {
+	if (from === undefined) {
+		throw new Error(
+			"Castro has no published releases to update from yet; castro update --from <folder> installs a local build.",
+		);
+	}
+	const pkg = readCastroPackage(resolve(from));
+	await installVersion(installLayout(), pkg, { force, log: (line) => console.log(line) });
+}
+
+export async function runRollback(args: readonly string[]): Promise<void> {
+	if (args.includes("--help") || args.includes("-h")) {
+		process.stdout.write(ROLLBACK_HELP());
+		return;
+	}
+	if (args.length > 0) {
+		console.error(`castro rollback takes no arguments, not ${args.join(" ")}`);
+		process.exitCode = 1;
+		return;
+	}
+	try {
+		await rollback(installLayout(), { log: (line) => console.log(line) });
+	} catch (error) {
+		console.error(`castro rollback: ${(error as Error).message}`);
+		process.exitCode = 1;
+	}
+}

@@ -48,8 +48,13 @@ export class CastroSandbox {
 	}
 
 	/** Runs castro without a terminal, as a script would. */
-	run(args: string[], { env, timeoutMs = 30_000 }: RunOptions = {}): Promise<RunResult> {
-		const child = spawn(process.execPath, [this.#launcher, ...args], {
+	run(args: string[], options: RunOptions = {}): Promise<RunResult> {
+		return this.exec(process.execPath, [this.#launcher, ...args], options);
+	}
+
+	/** Runs a command without a terminal, in the sandbox's working folder and environment. */
+	exec(command: string, args: string[], { env, timeoutMs = 30_000 }: RunOptions = {}): Promise<RunResult> {
+		const child = spawn(command, args, {
 			cwd: this.cwd,
 			env: { ...this.env, ...env },
 			stdio: ["ignore", "pipe", "pipe"],
@@ -65,7 +70,7 @@ export class CastroSandbox {
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				child.kill("SIGKILL");
-				reject(new Error(`castro ${args.join(" ")} did not finish in ${timeoutMs} ms\n${stdout}\n${stderr}`));
+				reject(new Error(`${command} ${args.join(" ")} did not finish in ${timeoutMs} ms\n${stdout}\n${stderr}`));
 			}, timeoutMs);
 			child.on("error", reject);
 			child.on("close", (status) => {

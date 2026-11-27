@@ -1,10 +1,12 @@
+import { PROCESS_TITLE } from "../setup/running.ts";
+
 /**
  * Prepares the process for pi, which reads some of this while its modules load, so it runs before pi is imported.
  */
 export function prepareForPi(): void {
 	const env = process.env;
 	// What pi's own command line sets before it starts (pi's setupCli, which its package does not export).
-	process.title = "castro";
+	process.title = PROCESS_TITLE;
 	env.PI_CODING_AGENT = "true";
 	env.AI_AGENT = "pi";
 	process.emitWarning = () => {};

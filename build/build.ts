@@ -1,5 +1,7 @@
 // Builds Castro's package into dist/castro (ADR-0014):
+//   package.json     Castro's version, the id of this build and the Node it runs on (ADR-0016)
 //   bin/castro.js    the castro launcher
+//   bin/npm          npm on Castro's own Node, for pi's package installs
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
 //                    its dist/bundle holds pi and Castro, built by pi's own build script
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
@@ -20,11 +22,17 @@ import {
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
+import type { NodePin } from "../src/setup/castro-package.ts";
+import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
+import { pinnedNode } from "./node.ts";
 import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
 import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
 
 await withBuildLock(() => {
+	const castroManifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
+	const castroBuild = buildId(String(castroManifest.version));
+	const node = pinnedNode();
 	const piBuild = preparePiBuild();
 	const staging = join(workDir, "package");
 	const bundleDir = join(staging, "pi", "dist", "bundle");
@@ -37,13 +45,15 @@ await withBuildLock(() => {
 		piBuild.installDir,
 		join(staging, "node_modules"),
 	);
-	writeCastroPackage(staging);
+	writeCastroPackage(staging, castroManifest, castroBuild, node);
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
 
 	rmSync(packageDir, { recursive: true, force: true });
 	mkdirSync(dirname(packageDir), { recursive: true });
 	renameSync(staging, packageDir);
-	console.log(`Built ${relative(repoDir, packageDir)} on pi ${piBuild.version}, with ${runtimePackages.join(", ")}`);
+	console.log(
+		`Built ${relative(repoDir, packageDir)} (${castroBuild}) on pi ${piBuild.version} and Node ${node.version}, with ${runtimePackages.join(", ")}`,
+	);
 });
 
 /**
@@ -146,8 +156,12 @@ function locateDependency(from: string, dependency: string, installed: (lockPath
 	return installed(topLevel) ? topLevel : undefined;
 }
 
-function writeCastroPackage(packageDir: string): void {
-	const manifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
+function writeCastroPackage(
+	packageDir: string,
+	manifest: Record<string, unknown>,
+	castroBuild: string,
+	node: NodePin,
+): void {
 	const castroManifest = {
 		name: manifest.name,
 		version: manifest.version,
@@ -156,6 +170,7 @@ function writeCastroPackage(packageDir: string): void {
 		type: "module",
 		bin: { castro: "bin/castro.js" },
 		engines: manifest.engines,
+		castro: { build: castroBuild, node },
 	};
 	writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(castroManifest, null, "\t")}\n`);
 
@@ -171,4 +186,19 @@ await import("../pi/dist/bundle/castro.js");
 `,
 	);
 	chmodSync(launcher, 0o755);
+
+	// Installed, a version has a `node` link to the Node it runs on (src/setup/install-layout.ts).
+	const npm = join(packageDir, "bin", "npm");
+	writeFileSync(
+		npm,
+		`#!/bin/sh
+# npm on the Node this version of Castro runs on, for pi's package installs (ADR-0016). Lifecycle scripts, and the
+# node-gyp builds they start, find that Node first on the PATH, so compiled parts are built for it.
+castro_node_bin=$(cd "\${0%/*}/../node/bin" && pwd) || exit 1
+PATH=$castro_node_bin:$PATH
+export PATH
+exec "$castro_node_bin/node" "$castro_node_bin/../lib/node_modules/npm/bin/npm-cli.js" "$@"
+`,
+	);
+	chmodSync(npm, 0o755);
 }

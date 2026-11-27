@@ -41,6 +41,9 @@ describe("the built castro", () => {
 		expect(help.status).toBe(0);
 		expect(help.stdout).toContain("castro [options]");
 		expect(help.stdout).toContain("CASTRO_CODING_AGENT_DIR");
+		// pi's help, with Castro's own commands in place of pi's update.
+		expect(help.stdout).toContain("castro rollback");
+		expect(help.stdout).not.toContain("Update pi,");
 		expect(readdirSync(sandbox.agentDir)).toContain("auth.json");
 	});
 

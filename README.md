@@ -24,5 +24,6 @@ Castro needs the Node version in `.node-version`, and its tests need Neovim and 
 
 - `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.
 - `npm run build` builds Castro's package into `dist/castro`.
+- `npm run install-build` builds it and installs it as a new version of your `castro`, which `castro rollback` undoes; the first time, it also downloads Castro's Node and links `castro` into `~/.local/bin`.
 - `npm run check` runs everything: lint, type checks, the build, the four test levels and the reproduction check.
 - `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.

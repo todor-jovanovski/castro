@@ -2,6 +2,7 @@
 // provides to extensions, so it runs against the bundle's own copies.
 //   CASTRO_TEST_SCRIPT   a JSON file of ScriptStep, the replies of the model castro-test/scripted
 //   CASTRO_TEST_PROBE    "themes": record the themes pi loaded in its interactive mode, then quit
+// It always adds /castro-test-confirm, which waits on a confirmation dialog.
 //   CASTRO_TEST_RESULTS  the JSON Lines file probes record to
 import { appendFileSync, readFileSync } from "node:fs";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
@@ -29,6 +30,13 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 		if (!resultsPath) throw new Error("CASTRO_TEST_RESULTS is not set");
 		appendFileSync(resultsPath, `${JSON.stringify(result)}\n`);
 	};
+
+	pi.registerCommand("castro-test-confirm", {
+		description: "Wait on a confirmation dialog",
+		handler: async (_args, ctx) => {
+			await ctx.ui.confirm("Castro test", "Carry on?");
+		},
+	});
 
 	if (process.env.CASTRO_TEST_PROBE === "themes") {
 		pi.on("session_start", (_event, ctx) => {

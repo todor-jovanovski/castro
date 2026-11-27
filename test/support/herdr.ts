@@ -2,7 +2,6 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
 	closeSync,
-	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
@@ -26,21 +25,21 @@ export class TestHerdr {
 	readonly home: string;
 	readonly session: string;
 	readonly env: Record<string, string>;
-	readonly #server: ChildProcess;
-	readonly #serverExited: Promise<void>;
+	#server: ChildProcess | undefined;
+	#serverExited: Promise<void> = Promise.resolve();
 
 	private constructor(root: string, home: string, session: string, env: Record<string, string>) {
 		this.root = root;
 		this.home = home;
 		this.session = session;
 		this.env = env;
-		const log = openSync(join(root, "server.log"), "w");
-		this.#server = spawn("herdr", ["--session", session, "server"], { env, stdio: ["ignore", log, log] });
-		closeSync(log);
-		this.#serverExited = new Promise((resolve) => this.#server.once("exit", () => resolve()));
 	}
 
-	static async start(): Promise<TestHerdr> {
+	/**
+	 * Starts a server whose panes get env on top of a clean environment, with the throwaway home's ~/.local/bin first on
+	 * the PATH, where a test installs castro as you would.
+	 */
+	static async start(env: Record<string, string> = {}): Promise<TestHerdr> {
 		// In /tmp rather than the longer os.tmpdir(), since herdr's sockets live in the session's folder and macOS
 		// limits socket paths to 104 bytes.
 		const root = realpathSync(mkdtempSync("/tmp/castro-herdr-"));
@@ -56,28 +55,57 @@ export class TestHerdr {
 		const longestSocket = join(configDir, "sessions", session, "herdr-client.sock");
 		if (Buffer.byteLength(longestSocket) > 103) throw new Error(`herdr's socket path is too long: ${longestSocket}`);
 		const herdr = new TestHerdr(root, home, session, {
-			PATH: process.env.PATH ?? "/usr/bin:/bin",
+			PATH: `${join(home, ".local", "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
 			HOME: home,
 			SHELL: "/bin/zsh",
 			LANG: "en_US.UTF-8",
+			...env,
 		});
-		const socket = join(configDir, "sessions", session, "herdr.sock");
+		try {
+			await herdr.startServer();
+		} catch (error) {
+			await herdr.stop();
+			throw error;
+		}
+		return herdr;
+	}
+
+	/** Starts the server, which restores the session it finds, as starting herdr again would. */
+	async startServer(): Promise<void> {
+		const log = openSync(join(this.root, "server.log"), "a");
+		const server = spawn("herdr", ["--session", this.session, "server"], {
+			env: this.env,
+			stdio: ["ignore", log, log],
+		});
+		closeSync(log);
+		this.#server = server;
+		this.#serverExited = new Promise((resolve) => server.once("exit", () => resolve()));
 		const deadline = Date.now() + 10_000;
-		while (!existsSync(socket)) {
-			if (Date.now() > deadline) {
-				const log = readFileSync(join(root, "server.log"), "utf8");
-				await herdr.stop();
-				throw new Error(`herdr server ${session} did not start:\n${log}`);
+		while (
+			!(await this.cli("pane", "list").then(
+				() => true,
+				() => false,
+			))
+		) {
+			if (Date.now() > deadline || server.exitCode !== null) {
+				throw new Error(
+					`herdr server ${this.session} did not start:\n${readFileSync(join(this.root, "server.log"), "utf8")}`,
+				);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
-		return herdr;
 	}
 
 	/** Runs a herdr command against this server and returns its JSON result. */
 	async cli<T = unknown>(...args: string[]): Promise<T> {
 		const { stdout } = await execFileAsync("herdr", ["--session", this.session, ...args], { env: this.env });
 		return (stdout.trim() ? (JSON.parse(stdout) as { result: T }).result : undefined) as T;
+	}
+
+	/** Runs a herdr command against this server and returns what it printed, for the commands that print text. */
+	async cliText(...args: string[]): Promise<string> {
+		const { stdout } = await execFileAsync("herdr", ["--session", this.session, ...args], { env: this.env });
+		return stdout;
 	}
 
 	/** Attaches a herdr client in a terminal, as you would see it, to send it keys and mouse clicks. */
@@ -87,12 +115,20 @@ export class TestHerdr {
 
 	/** Stops the server and its panes, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
+		await this.stopServer();
+		rmSync(this.root, { recursive: true, force: true });
+	}
+
+	/** Stops the server, as a restart of herdr would, leaving its session to restore. */
+	async stopServer(): Promise<void> {
+		const server = this.#server;
+		if (!server) return;
 		await this.cli("server", "stop").catch(() => {});
-		if (this.#server.exitCode === null && this.#server.signalCode === null) {
-			const timer = setTimeout(() => this.#server.kill("SIGKILL"), 5000);
+		if (server.exitCode === null && server.signalCode === null) {
+			const timer = setTimeout(() => server.kill("SIGKILL"), 5000);
 			await this.#serverExited;
 			clearTimeout(timer);
 		}
-		rmSync(this.root, { recursive: true, force: true });
+		this.#server = undefined;
 	}
 }

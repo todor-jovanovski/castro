@@ -1,0 +1,303 @@
+// Installs built Castro packages as versions side by side, switches between them, and keeps the launcher and its
+// link on the PATH in place (ADR-0004, ADR-0016). The layout is described in install-layout.ts.
+import { spawnSync } from "node:child_process";
+import {
+	chmodSync,
+	constants,
+	cpSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
+import { lock } from "proper-lockfile";
+import { BUILD_ID_PATTERN, type CastroPackage } from "./castro-package.ts";
+import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
+import { type EnsureNodeOptions, ensureNode } from "./node-runtime.ts";
+import { runningVersions } from "./running.ts";
+
+export interface InstallerOptions {
+	log: (line: string) => void;
+	node?: Omit<EnsureNodeOptions, "log">;
+	/** The PATH to check the launcher's link against; the caller's own by default. */
+	path?: string;
+}
+
+export interface InstallOptions extends InstallerOptions {
+	/** Installs the package again even if its build is already installed. */
+	force?: boolean;
+}
+
+/** Installs a built package as a new version and makes it current. */
+export async function installVersion(
+	layout: InstallLayout,
+	pkg: CastroPackage,
+	options: InstallOptions,
+): Promise<void> {
+	const { log } = options;
+	await withInstallLock(layout, async () => {
+		cleanStaging(layout);
+		const target = versionDir(layout, pkg.build);
+		const problem = existsSync(target) ? versionProblem(layout, pkg.build) : "missing";
+		if (problem === undefined && !options.force) {
+			log(`Castro ${pkg.build} is already installed.`);
+		} else {
+			if (problem && problem !== "missing") log(`The installed Castro ${pkg.build} does not start (${problem}).`);
+			log(`Installing Castro ${pkg.build} from ${pkg.dir}`);
+			await stageVersion(layout, pkg, target, options);
+		}
+		cleanStaging(layout);
+		const previous = readCurrent(layout);
+		makeCurrent(layout, pkg.build, previous === pkg.build ? readPrevious(layout) : previous);
+		finishSwitch(layout, options);
+		const rollback = readPrevious(layout);
+		log(
+			rollback
+				? `Castro ${pkg.build} is now the current version; castro rollback returns to ${rollback}.`
+				: `Castro ${pkg.build} is now the current version.`,
+		);
+	});
+}
+
+/** Copies the package beside the installed versions, checks that it starts, then moves it into place. */
+async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: string, options: InstallOptions) {
+	const nodeName = await ensureNode(layout, pkg.node, { ...options.node, log: options.log });
+	mkdirSync(layout.stagingDir, { recursive: true });
+	const staging = mkdtempSync(join(layout.stagingDir, "version-"));
+	const replaced = `${staging}.replaced`;
+	try {
+		// A clone where the file system can make one (APFS), and a copy elsewhere.
+		cpSync(pkg.dir, staging, { recursive: true, mode: constants.COPYFILE_FICLONE });
+		// Relative, so the link holds wherever ~/.castro is; staging/<x> and versions/<build> are as deep.
+		symlinkSync(join("..", "..", "node", nodeName), join(staging, "node"));
+		const problem = startProblem(join(staging, "node", "bin", "node"), join(staging, "bin", "castro.js"), pkg.build);
+		if (problem) throw new Error(`Castro ${pkg.build} does not start: ${problem}`);
+		mkdirSync(layout.versionsDir, { recursive: true });
+		// Reinstalling a build swaps the folder in two renames, so an agent running it only ever finds its files.
+		if (existsSync(target)) renameSync(target, replaced);
+		renameSync(staging, target);
+	} finally {
+		rmSync(staging, { recursive: true, force: true });
+		rmSync(replaced, { recursive: true, force: true });
+	}
+}
+
+/** Makes the version that was current before the last update or rollback current again. */
+export async function rollback(layout: InstallLayout, options: InstallerOptions): Promise<void> {
+	await withInstallLock(layout, async () => {
+		const current = readCurrent(layout);
+		const previous = readPrevious(layout);
+		if (!previous || !existsSync(versionDir(layout, previous))) {
+			throw new Error("There is no earlier version of Castro to roll back to.");
+		}
+		const problem = versionProblem(layout, previous);
+		if (problem) throw new Error(`Castro ${previous}, the version to roll back to, does not start: ${problem}`);
+		makeCurrent(layout, previous, current);
+		finishSwitch(layout, options);
+		options.log(
+			current
+				? `Rolled back from Castro ${current} to ${previous}; castro rollback returns to ${current}.`
+				: `Castro ${previous} is now the current version.`,
+		);
+	});
+}
+
+export function readCurrent(layout: InstallLayout): string | undefined {
+	return readBuildFile(layout.currentFile);
+}
+
+export function readPrevious(layout: InstallLayout): string | undefined {
+	return readBuildFile(layout.previousFile);
+}
+
+async function withInstallLock(layout: InstallLayout, fn: () => Promise<void>): Promise<void> {
+	mkdirSync(layout.root, { recursive: true });
+	let release: () => Promise<void>;
+	try {
+		release = await lock(layout.root, { lockfilePath: layout.lockFile });
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
+			throw new Error("Another castro update or castro rollback is running; try again once it has finished.");
+		}
+		throw error;
+	}
+	try {
+		await fn();
+	} finally {
+		await release();
+	}
+}
+
+/** What an interrupted install left behind. The caller holds the install lock. */
+function cleanStaging(layout: InstallLayout): void {
+	rmSync(layout.stagingDir, { recursive: true, force: true });
+}
+
+/** Why an installed version does not start as the launcher would start it, or undefined if it does. */
+function versionProblem(layout: InstallLayout, build: string): string | undefined {
+	return startProblem(versionNode(layout, build), join(versionDir(layout, build), "bin", "castro.js"), build);
+}
+
+/** Runs a version as the launcher would, and says why it failed or is not the build it should be. */
+function startProblem(node: string, script: string, build: string): string | undefined {
+	const result = spawnSync(node, [script, "--version"], { encoding: "utf8", timeout: 30_000 });
+	const reported = /^castro (\S+)$/m.exec(result.stdout ?? "")?.[1];
+	if (result.status === 0 && reported === build) return undefined;
+	return result.error?.message ?? (result.stderr?.trim() || `it reported ${reported ?? "no version"}`);
+}
+
+function makeCurrent(layout: InstallLayout, current: string, previous: string | undefined): void {
+	if (previous && previous !== current) writeAtomically(layout.previousFile, `${previous}\n`);
+	else rmSync(layout.previousFile, { force: true });
+	writeAtomically(layout.currentFile, `${current}\n`);
+}
+
+/** What every switch of the current version ends with. The caller holds the install lock. */
+function finishSwitch(layout: InstallLayout, options: InstallerOptions): void {
+	writeLauncher(layout);
+	linkEntryPoint(layout, options);
+	prune(layout);
+}
+
+function writeLauncher(layout: InstallLayout): void {
+	mkdirSync(layout.binDir, { recursive: true });
+	writeAtomically(layout.launcher, LAUNCHER);
+	chmodSync(layout.launcher, 0o755);
+}
+
+/**
+ * Links the launcher onto the PATH, without replacing a file there that is not Castro's, and says what is still needed
+ * for `castro` to reach it.
+ */
+function linkEntryPoint(layout: InstallLayout, options: InstallerOptions): void {
+	const { entryPoint, launcher } = layout;
+	const existing = linkTarget(entryPoint);
+	if (existing === undefined) {
+		mkdirSync(dirname(entryPoint), { recursive: true });
+		symlinkSync(launcher, entryPoint);
+	} else if (existing !== launcher) {
+		options.log(`${entryPoint} is not Castro's, so it was left as it is; Castro's launcher is ${launcher}.`);
+		return;
+	}
+	const path = options.path ?? process.env.PATH ?? "";
+	const entries = path.split(delimiter).filter(Boolean);
+	const entryDir = dirname(entryPoint);
+	if (!entries.includes(entryDir)) {
+		options.log(`Add ${entryDir} to your PATH to run castro: export PATH="${entryDir}:$PATH"`);
+		return;
+	}
+	const first = entries.map((dir) => join(dir, "castro")).find(existsSync);
+	if (first && first !== entryPoint)
+		options.log(`${first} comes before ${entryPoint} on your PATH, so castro runs it.`);
+}
+
+/** Where a symlink points, the path itself for anything else, or undefined when nothing is there. */
+function linkTarget(path: string): string | undefined {
+	try {
+		return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : path;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+}
+
+/**
+ * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node no
+ * remaining version runs on. A version that cannot be removed now is tried again on the next switch.
+ */
+function prune(layout: InstallLayout): void {
+	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
+	for (const build of listDir(layout.versionsDir)) {
+		if (keep.has(build)) continue;
+		rmSync(versionDir(layout, build), { recursive: true, force: true, maxRetries: 2 });
+	}
+	const usedNodes = new Set<string>();
+	for (const build of listDir(layout.versionsDir)) {
+		const link = join(versionDir(layout, build), "node");
+		try {
+			usedNodes.add(basename(readlinkSync(link)));
+		} catch {}
+	}
+	for (const name of listDir(layout.nodeDir)) {
+		if (!usedNodes.has(name)) rmSync(join(layout.nodeDir, name), { recursive: true, force: true, maxRetries: 2 });
+	}
+}
+
+function listDir(dir: string): string[] {
+	try {
+		return readdirSync(dir);
+	} catch {
+		return [];
+	}
+}
+
+function readBuildFile(path: string): string | undefined {
+	let build: string;
+	try {
+		build = readFileSync(path, "utf8").trim();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+	if (!BUILD_ID_PATTERN.test(build)) throw new Error(`${path} names no valid version: ${build}`);
+	return build;
+}
+
+function writeAtomically(path: string, content: string): void {
+	const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+	try {
+		writeFileSync(temporary, content);
+		renameSync(temporary, path);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
+// The launcher reads the current version on every start, so switching versions is one write to `current`, and runs
+// it on its own Node by full path, never the PATH's (ADR-0016). It leaves the environment as it is: Castro's Node
+// stays off the PATH of every command the agent runs. If the current version is incomplete, it runs the previous one,
+// so castro rollback and castro update still work.
+const LAUNCHER = `#!/bin/sh
+# Castro's launcher, written by castro update and castro rollback; edits to it are lost on the next one.
+# It runs the current version of Castro on that version's own Node (docs/adr/0016-castro-runs-on-its-own-pinned-node.md).
+case "$0" in
+  */*) castro_launcher=$0 ;;
+  *) castro_launcher=$(command -v "$0") || exit 127 ;;
+esac
+while [ -L "$castro_launcher" ]; do
+  castro_link=$(readlink "$castro_launcher") || exit 1
+  case "$castro_link" in
+    /*) castro_launcher=$castro_link ;;
+    *) castro_launcher=\${castro_launcher%/*}/$castro_link ;;
+  esac
+done
+castro_root=\${castro_launcher%/*}
+castro_root=\${castro_root%/*}
+
+# Succeeds, setting castro_version, if the file names a complete installed version.
+castro_find_version() {
+  IFS= read -r castro_build 2>/dev/null < "$castro_root/$1" || return 1
+  case "$castro_build" in
+    ""|[!0-9A-Za-z]*|*[!0-9A-Za-z.+_-]*) return 1 ;;
+  esac
+  castro_version=$castro_root/versions/$castro_build
+  [ -x "$castro_version/node/bin/node" ] && [ -f "$castro_version/bin/castro.js" ]
+}
+
+if ! castro_find_version current; then
+  if ! castro_find_version previous; then
+    printf 'castro: no complete version is installed in %s\\n' "$castro_root" >&2
+    exit 1
+  fi
+  printf 'castro: the current version in %s is incomplete, so this runs %s; castro rollback makes that current\\n' "$castro_root" "$castro_build" >&2
+fi
+exec "$castro_version/node/bin/node" "$castro_version/bin/castro.js" "$@"
+`;

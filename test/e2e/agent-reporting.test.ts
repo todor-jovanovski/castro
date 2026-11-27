@@ -1,0 +1,144 @@
+// herdr reporting with castro installed as you would have it (spec: findings for experiment 4).
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test as base, describe, expect, inject } from "vitest";
+import { TEST_EXTENSION } from "../pi/scripted-model.ts";
+import { TestHerdr } from "../support/herdr.ts";
+
+const castroPackage = inject("castroPackage");
+const nodeMirror = inject("nodeMirror");
+
+interface PaneInfo {
+	agent?: string;
+	agent_status: string;
+}
+
+/** A herdr with castro installed, whose panes run the scripted model: a slow command, then a reply. */
+const test = base.extend<{ herdr: TestHerdr }>({
+	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
+	herdr: async ({}, use) => {
+		const scriptDir = mkdtempSync(join(tmpdir(), "castro-script-"));
+		const script = join(scriptDir, "script.json");
+		writeFileSync(
+			script,
+			JSON.stringify([{ toolCalls: [{ name: "bash", arguments: { command: "sleep 3" } }] }, { text: "Done." }]),
+		);
+		const herdr = await TestHerdr.start({ CASTRO_TEST_SCRIPT: script, PI_OFFLINE: "1", PI_TELEMETRY: "0" });
+		try {
+			installCastro(herdr);
+			await use(herdr);
+		} finally {
+			await herdr.stop();
+			rmSync(scriptDir, { recursive: true, force: true });
+		}
+	},
+});
+
+/** Installs castro into herdr's home, as you would, with the scripted test model as its default model. */
+function installCastro(herdr: TestHerdr): void {
+	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
+		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror },
+		stdio: "pipe",
+	});
+	const agentDir = join(herdr.home, ".castro", "agent");
+	mkdirSync(join(agentDir, "extensions"), { recursive: true });
+	copyFileSync(TEST_EXTENSION, join(agentDir, "extensions", "castro-test.ts"));
+	writeFileSync(
+		join(agentDir, "settings.json"),
+		JSON.stringify({ defaultProvider: "castro-test", defaultModel: "scripted" }),
+	);
+}
+
+async function newPane(herdr: TestHerdr): Promise<string> {
+	const cwd = join(herdr.root, "project");
+	mkdirSync(cwd, { recursive: true });
+	const created = await herdr.cli<{ root_pane: { pane_id: string } }>("workspace", "create", "--cwd", cwd, "--focus");
+	return created.root_pane.pane_id;
+}
+
+async function paneInfo(herdr: TestHerdr, pane: string): Promise<PaneInfo> {
+	return (await herdr.cli<{ pane: PaneInfo }>("pane", "get", pane)).pane;
+}
+
+/** Waits for castro to report the state, once it has reported anything. */
+async function waitFor(herdr: TestHerdr, pane: string, state: string, timeoutMs = 30_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	try {
+		while ((await paneInfo(herdr, pane)).agent !== "castro") {
+			if (Date.now() > deadline) throw new Error("castro never reported to herdr");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		await herdr.cli("agent", "wait", pane, "--until", state, "--timeout", String(deadline - Date.now()));
+	} catch (error) {
+		const screen = await herdr
+			.cliText("pane", "read", pane, "--source", "recent-unwrapped", "--lines", "40")
+			.catch((readError) => `(unreadable: ${readError.message})`);
+		throw new Error(`castro never became ${state} in ${pane}: ${(error as Error).message}\n${screen}`);
+	}
+}
+
+async function prompt(herdr: TestHerdr, pane: string, text: string): Promise<void> {
+	await herdr.cli("pane", "send-text", pane, text);
+	await herdr.cli("pane", "send-keys", pane, "enter");
+}
+
+/** The resume command herdr saved for the pane, read once the server has stopped and written its session. */
+function savedResume(herdr: TestHerdr): string[] | undefined {
+	const saved = JSON.parse(
+		readFileSync(join(herdr.home, ".config", "herdr", "sessions", herdr.session, "session.json"), "utf8"),
+	);
+	const panes = saved.workspaces.flatMap((workspace: { tabs: { panes: Record<string, unknown> }[] }) =>
+		workspace.tabs.flatMap((tab) => Object.values(tab.panes)),
+	) as { agent_resume?: { argv: string[] } }[];
+	return panes.find((pane) => pane.agent_resume)?.agent_resume?.argv;
+}
+
+describe("castro in a herdr pane", () => {
+	test("reports working, blocked and idle, and comes back in the same session after herdr restarts", async ({
+		herdr,
+	}) => {
+		const pane = await newPane(herdr);
+		await herdr.cli("pane", "run", pane, "castro");
+		await waitFor(herdr, pane, "idle");
+		expect(await paneInfo(herdr, pane)).toMatchObject({ agent: "castro", agent_status: "idle" });
+
+		await prompt(herdr, pane, "Take a moment");
+		await waitFor(herdr, pane, "working");
+		await waitFor(herdr, pane, "idle");
+
+		await prompt(herdr, pane, "/castro-test-confirm");
+		await waitFor(herdr, pane, "blocked");
+		await herdr.cli("pane", "send-keys", pane, "esc");
+		await waitFor(herdr, pane, "idle");
+
+		await herdr.stopServer();
+		const resume = savedResume(herdr);
+		expect(resume?.slice(0, 2)).toEqual(["castro", "--session"]);
+		const sessionFile = resume?.[2] ?? "";
+		expect(sessionFile.startsWith(join(herdr.home, ".castro", "agent", "sessions"))).toBe(true);
+		expect(existsSync(sessionFile)).toBe(true);
+
+		await herdr.startServer();
+		await waitFor(herdr, pane, "idle");
+		expect(await paneInfo(herdr, pane)).toMatchObject({ agent: "castro", agent_status: "idle" });
+		await herdr.stopServer();
+		expect(savedResume(herdr)).toEqual(resume);
+	});
+
+	test("releases the pane when you quit", async ({ herdr }) => {
+		const pane = await newPane(herdr);
+		await herdr.cli("pane", "run", pane, "castro");
+		await waitFor(herdr, pane, "idle");
+
+		await prompt(herdr, pane, "/quit");
+		const deadline = Date.now() + 15_000;
+		while ((await paneInfo(herdr, pane)).agent !== undefined) {
+			if (Date.now() > deadline) throw new Error(`castro still holds ${pane} after /quit`);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		await herdr.stopServer();
+		expect(savedResume(herdr)).toBeUndefined();
+	});
+});

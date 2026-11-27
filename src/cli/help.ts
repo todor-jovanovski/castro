@@ -1,0 +1,30 @@
+// pi prints the help for `castro --help`, since most of it is pi's own options. Castro corrects the line about
+// `update`, which it handles, and adds the commands that are Castro's alone.
+
+const PI_UPDATE_LINE = /^( {2}castro )update \[source\|self\|pi\]( +)Update pi, extensions, or model catalogs$/m;
+const PI_COMMAND_HELP_LINE = /^( {2}castro <command> --help +Show help for .*)update\//m;
+
+const CASTRO_COMMANDS: readonly [string, string][] = [
+	["update [source|self]", "Update Castro, extensions, or model catalogs (--from <folder> installs a local build)"],
+	["rollback", "Return to the version of Castro that was current before the last update or rollback"],
+];
+
+/** pi's help with Castro's commands in it, or undefined if text is not pi's help. */
+export function castroHelp(text: string): string | undefined {
+	const update = PI_UPDATE_LINE.exec(text);
+	if (!update) return undefined;
+	const [line, indent = "", gap = ""] = update;
+	const width = indent.length + "update [source|self|pi]".length + gap.length;
+	const castroLines = CASTRO_COMMANDS.map(([command, description]) =>
+		`${indent}${command}`.padEnd(width - 1).concat(" ", description),
+	);
+	return text.replace(line, castroLines.join("\n")).replace(PI_COMMAND_HELP_LINE, "$1update/rollback/");
+}
+
+/** Rewrites pi's help as pi prints it, for the rest of this process, which pi ends once its help is printed. */
+export function rewritePiHelp(): void {
+	const log = console.log;
+	console.log = (...data: unknown[]) => {
+		log(...data.map((item) => (typeof item === "string" ? (castroHelp(item) ?? item) : item)));
+	};
+}

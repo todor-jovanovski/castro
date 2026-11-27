@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { castroHelp } from "./help.ts";
+
+// The Commands section of pi 1.6.1's help, as pi prints it under the name castro.
+const piHelp = `castro - AI coding assistant with read, bash, edit, write tools
+
+Commands:
+  castro install <source> [-l]     Install extension source and add to settings
+  castro update [source|self|pi]   Update pi, extensions, or model catalogs
+  castro list                      List installed extensions from settings
+  castro <command> --help          Show help for install/remove/uninstall/update/list/config/auth/mcp
+
+Options:`;
+
+describe("castroHelp", () => {
+	it("puts Castro's update and rollback where pi's update was, aligned with pi's commands", () => {
+		const help = castroHelp(piHelp);
+		expect(help).toContain(
+			"  castro update [source|self]      Update Castro, extensions, or model catalogs (--from <folder> installs a local build)\n" +
+				"  castro rollback                  Return to the version of Castro",
+		);
+		expect(help).not.toContain("Update pi,");
+		expect(help).toContain("Show help for install/remove/uninstall/update/rollback/list/config/auth/mcp");
+		expect(help).toContain("  castro list                      List installed extensions");
+	});
+
+	it("leaves anything else alone", () => {
+		expect(castroHelp("Usage: castro update --help")).toBeUndefined();
+	});
+});

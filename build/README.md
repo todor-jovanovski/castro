@@ -2,9 +2,19 @@
 
 `npm run build` builds Castro's package into `dist/castro`, as [ADR-0014](../docs/adr/0014-one-bundle-built-with-pis-own-build-script.md) describes:
 
+- `package.json`: Castro's version, and under `castro` the id of this build and the Node it runs on, which installing reads ([ADR-0016](../docs/adr/0016-castro-runs-on-its-own-pinned-node.md)).
 - `bin/castro.js`: the `castro` launcher.
+- `bin/npm`: npm on the Node an installed version runs on, which pi's package installs use.
 - `pi/`: pi's npm package with its unbundled modules left out, a `piConfig` that names it `castro`, and `dist/bundle`, which holds pi and Castro built by pi's own build script.
 - `node_modules/`: the packages the bundle loads at runtime, copied from pi's installed packages.
+
+A build's id is Castro's version and the commit it was built from, such as `0.1.0+3306900`, with `.dirty.` and the time added when the working tree has uncommitted changes, so every such build installs beside the others.
+
+## Castro's Node
+
+Castro runs on the Node in `.node-version`, which CI and the tests use too.
+`node/<version>.json` pins the SHA-256 of that Node's macOS downloads from nodejs.org, and the build copies it into the package.
+`npm run pin-node` writes it after checking the signature of Node's `SHASUMS256.txt` against Node's release keys with `gpg`; run it whenever `.node-version` changes.
 
 ## pi's files
 
