@@ -24,7 +24,11 @@ export default defineConfig({
 				test: {
 					name: "pi",
 					include: ["test/pi/**/*.test.ts"],
-					globalSetup: ["test/support/castro-package.ts", "test/support/runtime-releases.ts"],
+					globalSetup: [
+						"test/support/castro-package.ts",
+						"test/support/runtime-releases.ts",
+						"test/support/editor-plugins.ts",
+					],
 					testTimeout: 60_000,
 				},
 			},
@@ -33,7 +37,11 @@ export default defineConfig({
 				test: {
 					name: "nvim",
 					include: ["test/nvim/**/*.test.ts"],
-					globalSetup: ["test/support/castro-package.ts", "test/support/runtime-releases.ts"],
+					globalSetup: [
+						"test/support/castro-package.ts",
+						"test/support/runtime-releases.ts",
+						"test/support/editor-plugins.ts",
+					],
 					testTimeout: 30_000,
 				},
 			},
@@ -45,6 +53,7 @@ export default defineConfig({
 					globalSetup: [
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
+						"test/support/editor-plugins.ts",
 						"test/support/herdr-registry-guard.ts",
 					],
 					testTimeout: 60_000,

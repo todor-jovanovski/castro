@@ -1,0 +1,76 @@
+-- The plugins Castro's configuration uses, pinned by vim.pack's lockfile, nvim-pack-lock.json (ADR-0012, ADR-0018).
+-- castro update installs them once per lockfile, into a folder that every version with that lockfile shares, so an
+-- editor server only loads them and never installs, updates or rewrites the lockfile.
+local M = {}
+
+local function github(repository) return "https://github.com/" .. repository end
+
+-- Phase 1's plugins; the rest of the starting set comes with the phase that uses it (docs/phase-1-plan.md).
+---@type vim.pack.Spec[]
+M.specs = {
+  { src = github("neovim/nvim-lspconfig"), version = vim.version.range("2") },
+  { src = github("seblyng/roslyn.nvim") },
+  { src = github("mason-org/mason.nvim"), version = vim.version.range("2") },
+  { src = github("saghen/blink.cmp"), version = vim.version.range("1") },
+  { src = github("nvim-treesitter/nvim-treesitter"), version = "main" },
+  { src = github("folke/snacks.nvim"), version = vim.version.range("2") },
+  { src = github("lewis6991/gitsigns.nvim"), version = vim.version.range("2") },
+  { src = github("stevearc/conform.nvim"), version = vim.version.range("9") },
+  { src = github("folke/which-key.nvim"), version = vim.version.range("3") },
+  { src = github("rose-pine/neovim"), name = "rose-pine", version = vim.version.range("3") },
+}
+
+local function name_of(spec) return spec.name or spec.src:match("[^/]+$"):gsub("%.git$", "") end
+
+--- Loads every plugin from the plugin folder castro installed.
+---@param plugins string
+function M.load(plugins)
+  vim.opt.packpath:prepend(vim.fs.joinpath(plugins, "nvim", "site"))
+  for _, spec in ipairs(M.specs) do
+    vim.cmd.packadd(name_of(spec))
+  end
+end
+
+local function fail(message)
+  io.stderr:write(message, "\n")
+  vim.cmd.cquit(1)
+end
+
+local function missing_plugins()
+  local installed = {}
+  for _, plugin in ipairs(vim.pack.get(nil, { info = false })) do
+    if vim.uv.fs_stat(plugin.path) then installed[plugin.spec.name] = true end
+  end
+  return vim.iter(M.specs):map(name_of):filter(function(name) return not installed[name] end):totable()
+end
+
+--- Installs every plugin at the revision the lockfile pins, then quits, with an error status if any is missing.
+function M.install()
+  vim.pack.add(M.specs, { confirm = false, load = false })
+  local missing = missing_plugins()
+  if #missing > 0 then return fail("Could not install " .. table.concat(missing, ", ")) end
+  vim.cmd.qall({ bang = true })
+end
+
+--- Brings the lockfile in line with the specs, optionally moving every plugin to its newest allowed version, then
+--- quits. Used by npm run lock-plugins, on the repository's own configuration.
+---@param update boolean?
+function M.lock(update)
+  vim.pack.add(M.specs, { confirm = false, load = false })
+  local wanted = {}
+  for _, spec in ipairs(M.specs) do
+    wanted[name_of(spec)] = true
+  end
+  local unwanted = vim
+    .iter(vim.pack.get(nil, { info = false }))
+    :map(function(plugin) return plugin.spec.name end)
+    :filter(function(name) return not wanted[name] end)
+    :totable()
+  if #unwanted > 0 then vim.pack.del(unwanted, { force = true }) end
+  if update then vim.pack.update(nil, { force = true }) end
+  local missing = missing_plugins()
+  if #missing > 0 then return fail("Could not install " .. table.concat(missing, ", ")) end
+  vim.cmd.qall({ bang = true })
+end
+
+return M

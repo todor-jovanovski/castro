@@ -6,6 +6,7 @@ import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -34,6 +35,7 @@ function shellEnv(sandbox: CastroSandbox): Record<string, string> {
 
 /** Installs the built package as you first would, by running it from its folder. */
 async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {
+	seedEditorPlugins(sandbox.home, from);
 	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: 120_000 });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
@@ -68,6 +70,7 @@ describe.concurrent("castro update --from", () => {
 		const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
 		manifest.castro.build = `${build}.other`;
 		writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
+		seedEditorPlugins(sandbox.home, other);
 		const second = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
 		expect(second.stdout).toContain(`castro rollback returns to ${build}.`);
 

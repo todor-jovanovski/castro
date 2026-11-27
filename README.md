@@ -27,4 +27,5 @@ The first test run downloads the macOS builds of Castro's pinned Node and Neovim
 - `npm run build` builds Castro's package into `dist/castro`.
 - `npm run install-build` builds it and installs it as a new version of your `castro`, which `castro rollback` undoes; the first time, it also downloads Castro's Node and links `castro` into `~/.local/bin`.
 - `npm run check` runs everything: lint, type checks, the build, the four test levels and the reproduction check.
+- `npm run lock-plugins` brings `nvim/nvim-pack-lock.json` in line with the plugins `nvim/lua/castro/plugins.lua` lists, and `npm run lock-plugins -- --update` also moves every plugin to its newest allowed version.
 - `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.

@@ -1,11 +1,28 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { test } from "./fixtures.ts";
+import { TestEditorServer } from "../support/editor-server.ts";
+import { castroNeovim, test } from "./fixtures.ts";
 
 const within = <T>(promise: Promise<T>, ms: number) =>
 	Promise.race([
 		promise,
 		new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms)),
 	]);
+
+/** The plugins nvim/lua/castro/plugins.lua lists, by folder name. */
+const PLUGINS = [
+	"nvim-lspconfig",
+	"roslyn.nvim",
+	"mason.nvim",
+	"blink.cmp",
+	"nvim-treesitter",
+	"snacks.nvim",
+	"gitsigns.nvim",
+	"conform.nvim",
+	"which-key.nvim",
+	"rose-pine",
+];
 
 describe("Castro's Neovim configuration", () => {
 	// Neovim's default would hold this request, and every one after it, behind a hit-enter prompt in the attached editor.
@@ -18,5 +35,67 @@ describe("Castro's Neovim configuration", () => {
 		await within(editor.request("nvim_exec2", ['echo "one\\ntwo\\nthree"', {}]), 2000);
 		expect(await within(editor.request("nvim_eval", ["1 + 1"]), 2000)).toBe(2);
 		await attachedEditor.close();
+	});
+
+	test("loads every plugin from the plugin folder castro update installed", async ({ editor }) => {
+		const runtimePath = await editor.request<string[]>("nvim_list_runtime_paths");
+		const site = join(castroNeovim.plugins, "nvim", "site", "pack", "core", "opt");
+		for (const plugin of PLUGINS) expect(runtimePath).toContain(join(site, plugin));
+		// Nothing installs or updates plugins in an editor server, so vim.pack is never even loaded.
+		expect(await editor.request("nvim_exec_lua", ["return package.loaded['vim.pack'] ~= nil", []])).toBe(false);
+	});
+
+	test("keeps its files in Castro's folders whatever the environment says", async ({ editorServer, editor }) => {
+		const lua =
+			"local p = {} for _, w in ipairs({ 'config', 'data', 'state', 'cache' }) do p[w] = vim.fn.stdpath(w) end p.shada = vim.o.shadafile return p";
+		const editorHome = join(editorServer.home, ".castro", "nvim");
+		expect(await editor.request("nvim_exec_lua", [lua, []])).toEqual({
+			config: join(castroNeovim.configHome, "nvim"),
+			data: join(editorHome, "data", "nvim"),
+			state: join(editorHome, "state", "nvim"),
+			cache: join(editorHome, "cache", "nvim"),
+			shada: join(editorHome, "state", "nvim", "shada", "main.shada"),
+		});
+	});
+});
+
+describe("Castro's Neovim beside yours", () => {
+	test("never loads your Neovim configuration or plugins, and gives the programs it starts your environment", async () => {
+		const server = await TestEditorServer.start({
+			...castroNeovim,
+			env: { XDG_CONFIG_HOME: "/your/config", NVIM_APPNAME: "mine" },
+			prepareHome: (home) => {
+				const yours = [
+					join(home, ".config", "nvim", "plugin"),
+					join(home, ".config", "mine", "plugin"),
+					join(home, ".local", "share", "nvim", "site", "plugin"),
+				];
+				for (const dir of yours) {
+					mkdirSync(dir, { recursive: true });
+					writeFileSync(join(dir, "yours.lua"), "vim.g.yours_loaded = true\n");
+				}
+			},
+		});
+		try {
+			const editor = await server.connect();
+			expect(await editor.request("nvim_exec_lua", ["return vim.g.yours_loaded == nil", []])).toBe(true);
+			const environment = await editor.request<Record<string, string>>("nvim_exec_lua", [
+				`local seen = {}
+				for _, name in ipairs({ "NVIM_APPNAME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CASTRO_NEOVIM" }) do
+					seen[name] = vim.trim(vim.fn.system({ "/bin/sh", "-c", "printf %s \\"$" .. name .. "\\"" }))
+				end
+				return seen`,
+				[],
+			]);
+			expect(environment).toEqual({
+				NVIM_APPNAME: "mine",
+				XDG_CONFIG_HOME: "/your/config",
+				XDG_DATA_HOME: "",
+				CASTRO_NEOVIM: "",
+			});
+			await editor.close();
+		} finally {
+			await server.stop();
+		}
 	});
 });

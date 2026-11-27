@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
 import { TestHerdr } from "../support/herdr.ts";
+import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 const castroPackage = inject("castroPackage");
 const nodeMirror = inject("nodeMirror");
@@ -39,6 +40,7 @@ const test = base.extend<{ herdr: TestHerdr }>({
 
 /** Installs castro into herdr's home, as you would, with the scripted test model. */
 function installCastro(herdr: TestHerdr): void {
+	seedEditorPlugins(herdr.home, castroPackage);
 	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
 		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror, CASTRO_NEOVIM_MIRROR: neovimMirror },
 		stdio: "pipe",

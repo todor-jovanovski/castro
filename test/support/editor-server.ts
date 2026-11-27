@@ -2,36 +2,57 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 
+export interface TestEditorServerOptions {
+	/** Castro's Neovim. */
+	neovim: string;
+	/** The folder holding Castro's configuration as nvim/, such as the built package. */
+	configHome: string;
+	/** The plugin folder for that configuration's lockfile. */
+	plugins: string;
+	/** Variables of the environment castro would have been started with, beside the throwaway HOME. */
+	env?: Record<string, string>;
+	/** Sets up the throwaway home folder before Neovim starts. */
+	prepareHome?: (home: string) => void;
+}
+
 /**
- * A headless Neovim listening on a socket, as an editor server, with its data, state and cache folders in a throwaway
- * folder so it never touches yours.
+ * A headless Castro Neovim listening on a socket, as an editor server, started with the environment Castro gives it
+ * under a throwaway home folder, so it never touches yours.
  */
 export class TestEditorServer {
 	readonly socketPath: string;
+	/** The throwaway home folder. */
+	readonly home: string;
 	readonly exited: Promise<number | null>;
 	readonly #process: ChildProcess;
 	readonly #root: string;
 
 	private constructor(root: string, socketPath: string, child: ChildProcess) {
 		this.#root = root;
+		this.home = join(root, "home");
 		this.socketPath = socketPath;
 		this.#process = child;
 		this.exited = new Promise((resolve) => child.once("exit", resolve));
 	}
 
-	/** Starts this Neovim with the configuration at initPath, or with none when it is "NONE". */
-	static async start(program: string, initPath: string): Promise<TestEditorServer> {
+	static async start(options: TestEditorServerOptions): Promise<TestEditorServer> {
 		// Short, because macOS limits socket paths to 104 bytes.
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-nvim-")));
+		const home = join(root, "home");
+		mkdirSync(home);
+		options.prepareHome?.(home);
 		const socketPath = join(root, "nvim.sock");
-		const xdg = Object.fromEntries(
-			["CONFIG", "DATA", "STATE", "CACHE"].map((name) => [`XDG_${name}_HOME`, join(root, name.toLowerCase())]),
+		const env = neovimEnvironment(
+			{ PATH: process.env.PATH, HOME: home, ...options.env },
+			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
+			"editor-server",
 		);
-		for (const dir of Object.values(xdg)) mkdirSync(dir);
-		const child = spawn(program, ["--headless", "--listen", socketPath, "-u", initPath], {
-			env: { PATH: process.env.PATH, HOME: root, ...xdg },
+		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {
+			env,
+			cwd: home,
 			stdio: ["ignore", "ignore", "pipe"],
 		});
 		let stderr = "";

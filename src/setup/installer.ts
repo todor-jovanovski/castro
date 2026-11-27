@@ -20,7 +20,8 @@ import {
 import { basename, delimiter, dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { log as logToFile } from "../log.ts";
-import { BUILD_ID_PATTERN, type CastroPackage } from "./castro-package.ts";
+import { BUILD_ID_PATTERN, type CastroPackage, readCastroPackage } from "./castro-package.ts";
+import { installEditorPlugins } from "./editor-plugins.ts";
 import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
 import { runningVersions } from "./running.ts";
 import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
@@ -51,6 +52,7 @@ export async function installVersion(
 		const problem = existsSync(target) ? versionProblem(layout, pkg.build) : "missing";
 		if (problem === undefined && !options.force) {
 			log(`Castro ${pkg.build} is already installed.`);
+			await installVersionPlugins(layout, pkg, target, options);
 		} else {
 			if (problem && problem !== "missing") log(`The installed Castro ${pkg.build} does not start (${problem}).`);
 			log(`Installing Castro ${pkg.build} from ${pkg.dir}`);
@@ -94,6 +96,7 @@ async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: s
 		symlinkSync(join("..", "..", NEOVIM.dir, neovimName), join(staging, NEOVIM.dir));
 		const problem = startProblem(join(staging, "node", "bin", "node"), join(staging, "bin", "castro.js"), pkg.build);
 		if (problem) throw new Error(`Castro ${pkg.build} does not start: ${problem}`);
+		await installVersionPlugins(layout, pkg, staging, options);
 		mkdirSync(layout.versionsDir, { recursive: true });
 		// Reinstalling a build swaps the folder in two renames, so an agent running it only ever finds its files.
 		if (existsSync(target)) renameSync(target, replaced);
@@ -102,6 +105,17 @@ async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: s
 		rmSync(staging, { recursive: true, force: true });
 		rmSync(replaced, { recursive: true, force: true });
 	}
+}
+
+/** Installs a version's Neovim plugins, with its own Neovim, unless its plugin folder is there. */
+function installVersionPlugins(layout: InstallLayout, pkg: CastroPackage, dir: string, options: InstallerOptions) {
+	return installEditorPlugins({
+		neovim: join(dir, NEOVIM.dir, NEOVIM.program),
+		configHome: dir,
+		target: join(layout.editorPluginsDir, pkg.editorPlugins),
+		stagingDir: layout.stagingDir,
+		log: options.log,
+	});
 }
 
 /** Makes the version that was current before the last update or rollback current again. */
@@ -227,8 +241,8 @@ function linkTarget(path: string): string | undefined {
 }
 
 /**
- * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node and
- * Neovim no remaining version runs. A version that cannot be removed now is tried again on the next switch.
+ * Removes the versions that are neither current, the one to roll back to, nor run by a live agent, then every Node,
+ * Neovim and plugin folder no remaining version uses. A version that cannot be removed now is tried again on the next switch.
  */
 function prune(layout: InstallLayout): void {
 	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
@@ -239,6 +253,17 @@ function prune(layout: InstallLayout): void {
 	}
 	pruneRuntime(layout, NODE, layout.nodeDir);
 	pruneRuntime(layout, NEOVIM, layout.neovimDir);
+	const usedPlugins = new Set<string>();
+	for (const build of listDir(layout.versionsDir)) {
+		try {
+			usedPlugins.add(readCastroPackage(versionDir(layout, build)).editorPlugins);
+		} catch {}
+	}
+	for (const id of listDir(layout.editorPluginsDir)) {
+		if (!usedPlugins.has(id)) {
+			rmSync(join(layout.editorPluginsDir, id), { recursive: true, force: true, maxRetries: 2 });
+		}
+	}
 }
 
 function pruneRuntime(layout: InstallLayout, runtime: Runtime, dir: string): void {

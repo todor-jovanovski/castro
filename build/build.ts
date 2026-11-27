@@ -6,7 +6,8 @@
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
 //                    its dist/bundle holds pi and Castro, built by pi's own build script
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
-//   nvim/            Castro's Neovim configuration
+//   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
+//                    folder, castro.editorPlugins (ADR-0018)
 // It builds in a staging folder and moves the result into place, so a failed or interrupted build leaves the last
 // good package, never half of one.
 import {
@@ -23,6 +24,7 @@ import {
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
+import { editorPluginsId } from "../src/setup/editor-plugins.ts";
 import type { RuntimePin } from "../src/setup/runtimes.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
@@ -47,8 +49,8 @@ await withBuildLock(() => {
 		piBuild.installDir,
 		join(staging, "node_modules"),
 	);
-	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim);
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
+	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 
 	rmSync(packageDir, { recursive: true, force: true });
 	mkdirSync(dirname(packageDir), { recursive: true });
@@ -164,6 +166,7 @@ function writeCastroPackage(
 	castroBuild: string,
 	node: RuntimePin,
 	neovim: RuntimePin,
+	editorPlugins: string,
 ): void {
 	const castroManifest = {
 		name: manifest.name,
@@ -173,7 +176,7 @@ function writeCastroPackage(
 		type: "module",
 		bin: { castro: "bin/castro.js" },
 		engines: manifest.engines,
-		castro: { build: castroBuild, node, neovim },
+		castro: { build: castroBuild, node, neovim, editorPlugins },
 	};
 	writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(castroManifest, null, "\t")}\n`);
 

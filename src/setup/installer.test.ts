@@ -78,6 +78,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
  * anything else on our Node.
  */
 function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: string; pin: RuntimePin } {
+	// Run headless, the fake Neovim installs plugins as the real one does: into the data folder vim.pack uses.
+	const headless =
+		runtime === NEOVIM
+			? 'if [ "$1" = --headless ]; then mkdir -p "$XDG_DATA_HOME/nvim/site/pack/core/opt"; exit 0; fi\n'
+			: "";
 	const downloads = {} as RuntimePin["downloads"];
 	for (const platform of PLATFORMS) {
 		const file = runtime.file(version, platform);
@@ -86,7 +91,7 @@ function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: 
 		mkdirSync(join(build, "bin"), { recursive: true });
 		writeFileSync(
 			join(build, runtime.program),
-			`#!/bin/sh\nif [ "$1" = --version ]; then echo "${runtime.versionLine(version)}"; exit 0; fi\nexec "${process.execPath}" "$@"\n`,
+			`#!/bin/sh\nif [ "$1" = --version ]; then echo "${runtime.versionLine(version)}"; exit 0; fi\n${headless}exec "${process.execPath}" "$@"\n`,
 		);
 		chmodSync(join(build, runtime.program), 0o755);
 		mkdirSync(join(dir, `v${version}`), { recursive: true });
@@ -98,13 +103,23 @@ function fakeRelease(runtime: Runtime, dir: string, version: string): { mirror: 
 	return { mirror: pathToFileURL(dir).href, pin: { version, downloads } };
 }
 
-/** A package with Castro's manifest whose castro.js reports its build, as the real one does. */
-function fakePackage(build: string, node: RuntimePin = pin): CastroPackage {
+/**
+ * A package with Castro's manifest whose castro.js reports its build, as the real one does, and a plugin lockfile
+ * whose plugin folder is editorPlugins.
+ */
+function fakePackage(build: string, node: RuntimePin = pin, editorPlugins = "0123456789abcdef"): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
+	mkdirSync(join(dir, "nvim"), { recursive: true });
+	writeFileSync(join(dir, "nvim", "nvim-pack-lock.json"), `{ "plugins": {} }\n`);
 	writeFileSync(
 		join(dir, "package.json"),
-		JSON.stringify({ name: "castro", version: "0.1.0", type: "module", castro: { build, node, neovim: neovim.pin } }),
+		JSON.stringify({
+			name: "castro",
+			version: "0.1.0",
+			type: "module",
+			castro: { build, node, neovim: neovim.pin, editorPlugins },
+		}),
 	);
 	writeFileSync(
 		join(dir, "bin", "castro.js"),
@@ -141,6 +156,9 @@ describe("installVersion", SPAWNS, () => {
 			join("..", "..", "neovim", neovimName),
 		);
 		expect(readlinkSync(layout.entryPoint)).toBe(layout.launcher);
+		expect(existsSync(join(layout.editorPluginsDir, "0123456789abcdef", "nvim", "site", "pack", "core", "opt"))).toBe(
+			true,
+		);
 		expect(readdirSync(layout.root)).not.toContain("staging");
 
 		const run = runCastro("--session", "/some/path with spaces");
@@ -256,6 +274,31 @@ describe("installVersion", SPAWNS, () => {
 		);
 		await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
 		expect(readdirSync(layout.neovimDir)).toEqual([`${NEOVIM_VERSION}-${currentPlatform()}`]);
+	});
+
+	it("installs a plugin folder once for every version with its lockfile, and removes those no version uses", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", pin, "aaaaaaaaaaaaaaaa"), options());
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb", pin, "bbbbbbbbbbbbbbbb"), options());
+		writeFileSync(join(layout.editorPluginsDir, "bbbbbbbbbbbbbbbb", "marker"), "");
+		await installVersion(layout, fakePackage("0.1.0+ccccccc", pin, "bbbbbbbbbbbbbbbb"), options());
+		expect(existsSync(join(layout.editorPluginsDir, "bbbbbbbbbbbbbbbb", "marker"))).toBe(true);
+		expect(readdirSync(layout.editorPluginsDir)).toEqual(["bbbbbbbbbbbbbbbb"]);
+	});
+
+	it("installs an installed version's plugins again when its plugin folder is gone", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		rmSync(layout.editorPluginsDir, { recursive: true });
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		expect(readdirSync(layout.editorPluginsDir)).toEqual(["0123456789abcdef"]);
+	});
+
+	it("does not make a build current if its plugins do not install", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		const broken = fakePackage("0.1.0+bbbbbbb", pin, "bbbbbbbbbbbbbbbb");
+		rmSync(join(broken.dir, "nvim", "nvim-pack-lock.json"));
+		await expect(installVersion(layout, broken, options())).rejects.toThrow("nvim-pack-lock.json");
+		expect(readCurrent(layout)).toBe("0.1.0+aaaaaaa");
+		expect(readdirSync(layout.versionsDir)).toEqual(["0.1.0+aaaaaaa"]);
 	});
 
 	it("does not make a build current if it does not start", async () => {

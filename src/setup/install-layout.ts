@@ -4,6 +4,7 @@
 //                              Neovim it runs
 //     node/<version>-<platform>/  a Node from nodejs.org, shared by the versions that run on it
 //     neovim/<version>-<platform>/  a Neovim from its GitHub releases, shared by the versions that run it
+//     nvim-plugins/<id>/       Neovim plugins for one plugin lockfile, shared by the versions with that lockfile
 //     bin/castro               the launcher
 //     current, previous        the build id of the current version, and of the one castro rollback returns to
 //     running/<pid>            the version each running castro loads pi's files from, so pruning keeps it
@@ -20,6 +21,7 @@ export interface InstallLayout {
 	versionsDir: string;
 	nodeDir: string;
 	neovimDir: string;
+	editorPluginsDir: string;
 	binDir: string;
 	launcher: string;
 	currentFile: string;
@@ -39,6 +41,7 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		versionsDir: join(root, "versions"),
 		nodeDir: join(root, "node"),
 		neovimDir: join(root, "neovim"),
+		editorPluginsDir: join(root, "nvim-plugins"),
 		binDir,
 		launcher: join(binDir, "castro"),
 		currentFile: join(root, "current"),

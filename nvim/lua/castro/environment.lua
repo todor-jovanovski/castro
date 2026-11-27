@@ -1,0 +1,41 @@
+-- Castro starts its Neovim with XDG folders of its own (src/editor/neovim-environment.ts), so Neovim never reads or
+-- writes yours, but the programs Neovim starts, such as language servers, git and terminals, must see your
+-- environment as castro was started with it. Neovim reads stdpath() from the environment each time it is called, so
+-- this fixes Castro's folders first, for Lua and for Neovim itself, then gives the environment back.
+local M = {}
+
+--- Castro's settings for this Neovim: what it runs for, and where its plugins are.
+---@class castro.Neovim
+---@field mode "editor-server"|"install-plugins"|"lock-plugins"
+---@field plugins string the plugin folder, laid out as an XDG data folder
+---@field update boolean? in "lock-plugins", whether to move every plugin to its newest allowed version
+
+---@return castro.Neovim
+function M.setup()
+  local encoded = vim.env.CASTRO_NEOVIM
+  if not encoded then error("Castro's Neovim configuration runs only when castro starts Neovim") end
+  local settings = vim.json.decode(encoded)
+
+  local paths = {}
+  for _, what in ipairs({ "config", "data", "state", "cache", "log", "run", "config_dirs", "data_dirs" }) do
+    paths[what] = vim.fn.stdpath(what)
+  end
+  local stdpath = vim.fn.stdpath
+  ---@diagnostic disable-next-line: duplicate-set-field
+  vim.fn.stdpath = function(what)
+    local path = paths[what]
+    if path == nil then return stdpath(what) end
+    return type(path) == "table" and vim.deepcopy(path) or path
+  end
+  -- Neovim finds its other files through options it set from these folders at startup, except the ShaDa file.
+  vim.o.shadafile = vim.fs.joinpath(paths.state, "shada", "main.shada")
+
+  for name, value in pairs(settings.caller) do
+    vim.env[name] = value ~= vim.NIL and value or nil
+  end
+  vim.env.CASTRO_NEOVIM = nil
+
+  return { mode = settings.mode, plugins = settings.plugins, update = settings.update }
+end
+
+return M

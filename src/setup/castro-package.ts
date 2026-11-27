@@ -14,6 +14,8 @@ export interface CastroPackage {
 	node: RuntimePin;
 	/** The Neovim its editor servers and editors run. */
 	neovim: RuntimePin;
+	/** Its Neovim plugin folder's id, which the plugin lockfile and the Neovim decide (ADR-0018). */
+	editorPlugins: string;
 }
 
 /** A build id names a folder and is read by the launcher's shell, so it keeps to the characters versions use. */
@@ -21,7 +23,11 @@ export const BUILD_ID_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
 
 export function readCastroPackage(dir: string): CastroPackage {
 	const manifestPath = join(dir, "package.json");
-	let manifest: { name?: unknown; version?: unknown; castro?: { build?: unknown; node?: unknown; neovim?: unknown } };
+	let manifest: {
+		name?: unknown;
+		version?: unknown;
+		castro?: { build?: unknown; node?: unknown; neovim?: unknown; editorPlugins?: unknown };
+	};
 	try {
 		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 	} catch (error) {
@@ -31,12 +37,15 @@ export function readCastroPackage(dir: string): CastroPackage {
 	if (manifest.name !== "castro" || typeof version !== "string" || !castro) {
 		throw new Error(`${dir} is not a built Castro package; build one with npm run build`);
 	}
-	const { build, node, neovim } = castro;
+	const { build, node, neovim, editorPlugins } = castro;
 	if (typeof build !== "string" || !BUILD_ID_PATTERN.test(build)) {
 		throw new Error(`${manifestPath} has no valid castro.build`);
 	}
 	if (!isRuntimePin(NODE, node)) throw new Error(`${manifestPath} has no valid castro.node`);
 	if (!isRuntimePin(NEOVIM, neovim)) throw new Error(`${manifestPath} has no valid castro.neovim`);
+	if (typeof editorPlugins !== "string" || !/^[0-9a-f]{16}$/.test(editorPlugins)) {
+		throw new Error(`${manifestPath} has no valid castro.editorPlugins`);
+	}
 	if (!existsSync(join(dir, "bin", "castro.js"))) throw new Error(`${dir} has no bin/castro.js`);
-	return { dir, version, build, node, neovim };
+	return { dir, version, build, node, neovim, editorPlugins };
 }
