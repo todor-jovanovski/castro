@@ -29,9 +29,13 @@ export class CastroSandbox {
 	readonly env: Record<string, string>;
 	readonly #launcher: string;
 
-	constructor(castroPackage: string) {
+	/**
+	 * With a short root, the sandbox lives under /tmp, so sockets in its home folder, such as an editor server's, fit
+	 * macOS's 104-byte limit on their paths.
+	 */
+	constructor(castroPackage: string, { shortRoot = false }: { shortRoot?: boolean } = {}) {
 		this.#launcher = join(castroPackage, "bin", "castro.js");
-		this.root = realpathSync(mkdtempSync(join(tmpdir(), "castro-sandbox-")));
+		this.root = realpathSync(mkdtempSync(shortRoot ? "/tmp/castro-s-" : join(tmpdir(), "castro-sandbox-")));
 		this.home = join(this.root, "home");
 		this.cwd = join(this.root, "work");
 		this.agentDir = join(this.home, ".castro", "agent");

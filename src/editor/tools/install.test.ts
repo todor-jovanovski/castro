@@ -59,7 +59,9 @@ function archiveTool(file: ArchiveFile): ArchiveTool {
 	};
 }
 
-describe("ensureTool", () => {
+// Each install spawns tar, zip or unzip, which a busy machine running the other test levels can slow past vitest's
+// default of five seconds.
+describe("ensureTool", { timeout: 30_000 }, () => {
 	for (const format of ["tar.gz", "zip", "gz"] as const) {
 		it(`installs a tool from a ${format} release, its commands runnable`, async () => {
 			const tool = archiveTool(release(format));

@@ -21,7 +21,7 @@ describe("castroHelp", () => {
 				"  castro import [--list|--yes]     Bring over what you choose from your pi and Claude Code setups",
 		);
 		expect(help).not.toContain("Update pi,");
-		expect(help).toContain("Show help for install/remove/uninstall/update/rollback/import/list/config/auth/mcp");
+		expect(help).toContain("Show help for install/remove/uninstall/update/rollback/import/editor/list/config/auth/mcp");
 		expect(help).toContain("  castro list                      List installed extensions");
 	});
 

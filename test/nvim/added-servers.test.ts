@@ -37,8 +37,9 @@ describe("language servers you add", () => {
 
 			const attachedEditor = await editorServer.connect();
 			await attachedEditor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
-			// What the offer asks, answered with "Never for toml"; set once an editor is attached, after snacks.nvim has
-			// made its picker the one vim.ui.select shows.
+			// What the offer asks, answered with "Never for toml"; set once snacks.nvim has made its picker the one
+			// vim.ui.select shows, which it does when the first editor attaches.
+			expect(await waitFor(editor, "return vim.ui.select == Snacks.picker.select", [], 10_000)).toBe(true);
 			await editor.request("nvim_exec_lua", [
 				`vim.ui.select = function(items, opts, choose)
 					_G.offer = { items = items, prompt = opts.prompt }

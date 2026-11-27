@@ -81,6 +81,8 @@ const ROSLYN_TARGET = `local client = vim.lsp.get_clients({ bufnr = args[1], nam
 async function attachEditorAnswering(server: TestEditorServer, editor: EditorConnection, chooseItem: string) {
 	const attachedEditor = await server.connect();
 	await attachedEditor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
+	// snacks.nvim makes its picker the one vim.ui.select shows when the first editor attaches, which must come first.
+	expect(await waitFor(editor, "return vim.ui.select == Snacks.picker.select", [], 10_000)).toBe(true);
 	await editor.request("nvim_exec_lua", [
 		`local choose_item = ...
 		_G.asked = {}

@@ -26,6 +26,11 @@ switch (routeCommand(args)) {
 		await runImport(args.slice(1));
 		break;
 	}
+	case "editor": {
+		const { runEditor } = await import("./editor.ts");
+		await runEditor(args.slice(1));
+		break;
+	}
 	case "editor-step": {
 		const { runEditorStep } = await import("./editor-step.ts");
 		await runEditorStep(args.slice(1));

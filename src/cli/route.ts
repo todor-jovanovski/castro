@@ -2,13 +2,14 @@
 export const EDITOR_STEP_COMMAND = "__editor";
 
 /** Who handles a command line: Castro itself, without loading pi unless it needs to, or pi's own command line. */
-export type Route = "version" | "update" | "rollback" | "import" | "editor-step" | "pi";
+export type Route = "version" | "update" | "rollback" | "import" | "editor" | "editor-step" | "pi";
 
 export function routeCommand(args: readonly string[]): Route {
 	if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) return "version";
 	if (args[0] === "update") return "update";
 	if (args[0] === "rollback") return "rollback";
 	if (args[0] === "import") return "import";
+	if (args[0] === "editor") return "editor";
 	if (args[0] === EDITOR_STEP_COMMAND) return "editor-step";
 	return "pi";
 }

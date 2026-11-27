@@ -56,7 +56,8 @@ function M.busy()
 end
 
 --- Stops the editor server: its language servers first, so shared ones such as Roslyn's daemon see it leave.
-local function stop(reason)
+---@param reason string
+function M.stop(reason)
   stopping = true
   log("stopping the editor server for " .. castro.workspace.root .. ": " .. reason)
   local clients = vim.lsp.get_clients()
@@ -79,7 +80,7 @@ local function check()
   if idle_ms < castro.idleStopMs then return end
   local why_not = M.busy()
   if why_not then return end
-  stop(string.format("no editor and no agent request for %d minutes", math.floor(idle_ms / 60000)))
+  M.stop(string.format("no editor and no agent request for %d minutes", math.floor(idle_ms / 60000)))
 end
 
 ---@param settings castro.Neovim

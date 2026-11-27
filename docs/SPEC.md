@@ -279,6 +279,8 @@ Memory loads once at session start and does not change mid-session, so the provi
   What an editor server prints, such as an error in its configuration, goes to a log beside its socket.
 - An editor server runs the version of Castro that started it until it stops, and updates keep that version, with its Neovim, plugins and tools, while it runs.
   Where a long home folder would take the socket past macOS's 104-byte limit, the sockets go in `/tmp/castro-<uid>` instead, a folder only you can open.
+- `castro editor` attaches an editor to the editor server of the workspace it runs in, starting it if needed.
+  In the editor, quitting the last window detaches the editor and leaves the editor server running, and `:CastroStop` stops the editor server on purpose.
 - The herdr plugin stops an editor server when its workspace closes.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
   An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
