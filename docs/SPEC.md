@@ -270,6 +270,11 @@ Memory loads once at session start and does not change mid-session, so the provi
   Only someone looking at the file in the editor is asked, never for files the agent opens, and "Never" for a file type is remembered, with the servers you added, in `~/.castro/language-servers.json`.
 - The languages configured first follow LazyVim: Roslyn for C#, vtsls for TypeScript, and basedpyright with ruff for Python.
   Each language server is installed the first time a file of its type opens in a workspace, and starts once it is in place.
+- Every change to a file is saved on its own, as Rider saves: about a second after your last change to it, in any mode, and at once when you leave its buffer, the editor loses focus or it detaches, so a closed editor, a crash or a restart of the Mac loses at most that second.
+  Changes made in a buffer you are not looking at, as by a rename across files, are saved the same way, and what one insert typed is still undone with one `u`.
+  A file that changed on disk since its buffer last read or wrote it, one that cannot be written and a buffer with no file are not saved on their own: the editor says so once, `:w!` or `:e!` settles a changed file, and an editor server that stops sets them aside.
+  Neovim's own questions about a file that changed on disk would hold every request to the editor server until someone answered, so Castro answers them: a buffer without changes takes the file on disk, and one with changes keeps them.
+  A save overwrites the file in place, so programs watching it, such as a dev server, never lose it.
 - Formatting runs when asked for, never on save, so lines you did not touch never change on their own.
 
 ## Processes
@@ -287,20 +292,20 @@ Memory loads once at session start and does not change mid-session, so the provi
 - `castro editor` attaches an editor to the editor server of the workspace it runs in, starting it if needed.
   `castro editor <file>[:line[:column]]` first opens the file there, as a link click does: it leaves insert, visual or command-line mode, goes to a window of the current tab that shows the file or opens it in the current window, as `:drop` does, and puts the cursor on the line, centred, with the jump on the jumplist.
   In the editor, quitting the last window detaches the editor and leaves the editor server running, and `:CastroStop` stops the editor server on purpose.
-  `:CastroStop` sets unsaved changes aside and says what of yours keeps it running, if anything (a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them and the unsaved changes as `:qall!` does; both wait for a tool Castro is installing.
+  `:CastroStop` saves what autosave can, sets the unsaved changes left aside and says what of yours keeps it running, if anything (a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them and the unsaved changes left as `:qall!` does; both wait for a tool Castro is installing.
 - An editor server's current folder is its workspace's root, whichever folder `castro editor` ran in, so a relative path means the same file in every editor attached to it and to every agent.
 - Each editor server remembers the herdr workspaces that use it: a Castro command run in a herdr pane, such as `castro editor`, the editor pane, a link click or an agent's request, names its herdr session and workspace when it claims the editor server, and an open workspace with a pane that shows an editor of it, as one you moved an editor pane to, uses it too.
 - The herdr plugin stops an editor server once no herdr workspace that used it is open and no editor is attached; one whose stop a debug session, a running terminal job or a tool being installed holds off keeps running, and its idle stop handles it later.
   herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying so, so the plugin compares what editor servers remember with the herdr session's open workspaces whenever a workspace closes, a pane's program exits and herdr starts.
   It makes one comparison at a time in each herdr session, and a hook that finds one running has it compare again and ends at once, so hooks never pile up behind a busy editor server in the plugin commands herdr runs at once.
   Each herdr session forgets only its own workspaces, a herdr session that was deleted uses none, and an editor server never used from herdr is never stopped by it.
-- An editor server that stops, on its own, through the herdr plugin or with `:CastroStop`, first sets its unsaved changes aside, those in buffers with no file included, so it holds no memory and no Castro version for them, and they survive a restart of the Mac.
+- An editor server that stops, on its own, through the herdr plugin or with `:CastroStop`, first saves what autosave can, then sets the unsaved changes left aside, those in buffers with no file included, so it holds no memory and no Castro version for them, and they survive a restart of the Mac.
   One whose changes cannot be set aside, as on a full disk, keeps running and says why.
   The next editor server of that workspace restores them as unsaved changes, with their undo history, and says so in the first editor that attaches.
   When a file changed on disk since its changes were set aside, as after a `git pull`, or while they were unsaved, Castro never puts them over it silently: it says so and shows the file on disk beside them, in a tab of their own, until you save them.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
   An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
-  It never stops while it holds a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later; unsaved changes do not keep it running, since they are set aside.
+  It never stops while it holds a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later; unsaved changes do not keep it running, since it saves what autosave can and sets the rest aside.
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
@@ -537,6 +542,12 @@ On Neovim 0.12.4, it found:
 - Keys sent with `nvim_input` are taken between requests, never within one, so leaving insert, visual or command-line mode takes a request of its own before the file opens.
 - A nil sent over RPC arrives in Lua as `vim.NIL`, which is truthy, so Castro's Lua takes it for nil wherever castro may send one.
 - On SIGTERM or SIGHUP, as when the Mac shuts down, Neovim preserves its swap files and closes every buffer's memfile before `VimLeavePre`, so an editor server ended by a signal cannot set its unsaved changes aside then; only its swap files hold them, which Castro's 'shortmess' (A) keeps the next editor server from mentioning.
+  Hence autosave, decided at the milestone's review, which leaves to that only the last second of changes, buffers with no file and files it could not save.
+- `BufModifiedSet` fires only for the current buffer, and `TextChanged` only for changes made there, so autosave watches every file buffer with `nvim_buf_attach`, which sees every change, whatever makes it.
+- With 'undofile' on, writing a buffer writes its undo file, which ends the undo step, so a save in the middle of an insert would take two `u` to undo it; `:undojoin` right after the save keeps one, and the undo file stays current.
+- Entering a buffer whose file changed on disk while it holds changes, or `:checktime` then, asks Neovim's W12 question, which holds every request to the editor server like a hit-enter prompt; a `FileChangedShell` autocommand answers it instead.
+- 'confirm' turns a write Neovim refuses, as of a file you may not write, into a question too, so autosave writes with it off.
+- With 'backupcopy' at its default, Neovim saves some files by renaming them to their backup and writing new ones, which takes the file from a program watching the file itself, as some dev servers do, and leaves it missing for a moment, so Castro's Neovim overwrites files in place.
 
 ### Phase 1: a skeleton for daily use
 

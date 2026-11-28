@@ -5,6 +5,10 @@ vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 
 opt.autowrite = true
+-- Saves, which autosave makes every second you pause (castro.autosave), overwrite the file in place after Neovim's
+-- backup of it, rather than rename it away and write a new one, so programs watching the file itself, such as a dev
+-- server, keep it, and none finds it missing for a moment.
+opt.backupcopy = "yes"
 opt.clipboard = "unnamedplus"
 opt.completeopt = "menu,menuone,noselect"
 opt.conceallevel = 2

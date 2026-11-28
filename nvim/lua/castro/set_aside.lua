@@ -4,7 +4,9 @@
 -- server of the workspace restores them as unsaved changes, with their undo history, and says so. A file that changed
 -- on disk since its changes were set aside, or while they were unsaved, is never put over silently: its changes are
 -- restored into its buffer as ever, and shown beside the file on disk.
+local disk = require("castro.disk")
 local log = require("castro.log")
+local tell = require("castro.tell")
 
 local M = {}
 
@@ -22,32 +24,8 @@ local dir
 --- The buffer options a change to which is an unsaved change too.
 local WRITE_OPTIONS = { "fileformat", "fileencoding", "bomb", "endofline", "fixendofline" }
 
----@type table<integer, string> what each buffer's text is based on: its file on disk as it was when the buffer last
---- read or wrote it, by its time and size
-local based_on = {}
-
---- A file on disk, by its time and size, or that it is gone.
----@param path string
-local function disk_state(path)
-  local stat = vim.uv.fs_stat(path)
-  if not stat then return "gone" end
-  return string.format("%d.%09d:%d", stat.mtime.sec, stat.mtime.nsec, stat.size)
-end
-
 ---@param settings castro.Neovim
-function M.setup(settings)
-  dir = settings.setAsideDir
-  local group = vim.api.nvim_create_augroup("castro.set_aside", {})
-  vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufWritePost", "FileChangedShellPost" }, {
-    group = group,
-    callback = function(event) based_on[event.buf] = disk_state(vim.api.nvim_buf_get_name(event.buf)) end,
-  })
-  -- A buffer given another file's name holds text that file never had.
-  vim.api.nvim_create_autocmd({ "BufFilePost", "BufWipeout" }, {
-    group = group,
-    callback = function(event) based_on[event.buf] = nil end,
-  })
-end
+function M.setup(settings) dir = settings.setAsideDir end
 
 --- Whether a buffer holds changes that stopping would lose. A buffer with no file and no text has none, however it got
 --- marked modified, as the first buffer does when you type in it and delete what you typed.
@@ -104,13 +82,6 @@ local function disk_sha256(path)
   return content and vim.fn.sha256(content) or nil
 end
 
---- Whether a buffer's file changed on disk since the buffer last read or wrote it, which Neovim warns of only once it
---- checks; a buffer whose text is based on no known state of its file counts as changed.
----@param buffer integer
-local function changed_while_open(buffer)
-  return based_on[buffer] ~= disk_state(vim.api.nvim_buf_get_name(buffer))
-end
-
 ---@type string? the prefix of this editor server's entries, the same however often it sets changes aside
 local stamp
 --- How many times this editor server has set its changes aside. Each time writes a generation of entries of its own,
@@ -144,7 +115,7 @@ local function write_entries(buffers, of)
   for _, buffer in ipairs(buffers) do
     local file = vim.api.nvim_buf_get_name(buffer)
     sha256s[buffer] = file ~= "" and disk_sha256(file) or false
-    changed[buffer] = file ~= "" and changed_while_open(buffer)
+    changed[buffer] = file ~= "" and disk.changed(buffer)
   end
   local names = {}
   for _, buffer in ipairs(buffers) do
@@ -208,18 +179,6 @@ end
 --- Removes what this editor server set aside, as when it stops discarding its unsaved changes.
 function M.discard() remove_own(function() return true end) end
 
---- Says something in the editor, once one is attached if none is yet, as when the editor server has just started.
----@param message string
----@param level integer
-local function tell(message, level)
-  if #vim.api.nvim_list_uis() > 0 then return vim.notify(message, level) end
-  vim.api.nvim_create_autocmd("UIEnter", {
-    group = vim.api.nvim_create_augroup("castro.set_aside.tell", { clear = false }),
-    once = true,
-    callback = function() vim.schedule(function() vim.notify(message, level) end) end,
-  })
-end
-
 --- Loads a file into a listed buffer of its own. Beside another Neovim's swap file it loads without asking, since
 --- Castro's 'shortmess' holds A (castro.options).
 ---@param file string
@@ -233,9 +192,9 @@ end
 
 --- Shows the file on disk beside a buffer holding changes set aside before it changed, in a tab of their own.
 ---@param buffer integer
----@param disk string[] the file's lines on disk
+---@param on_disk string[] the file's lines on disk
 ---@return integer the tab's number
-local function show_beside(buffer, disk)
+local function show_beside(buffer, on_disk)
   local current = vim.api.nvim_get_current_tabpage()
   local name = vim.api.nvim_buf_get_name(buffer)
   -- At the end, so the numbers of the tabs shown before stay as they were said to be.
@@ -244,7 +203,7 @@ local function show_beside(buffer, disk)
   vim.bo[scratch].buftype = "nofile"
   vim.bo[scratch].bufhidden = "wipe"
   vim.bo[scratch].swapfile = false
-  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, disk)
+  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, on_disk)
   vim.api.nvim_buf_set_name(scratch, name .. " (on disk)")
   vim.bo[scratch].filetype = vim.bo[buffer].filetype
   vim.bo[scratch].modifiable = false
@@ -264,10 +223,10 @@ local function restore_one(entry)
   ---@type castro.SetAside
   local kept = vim.json.decode(assert(read(entry .. ".json")))
   local lines = vim.split(assert(read(entry .. ".txt")), "\n", { plain = true })
-  local buffer, disk
+  local buffer, on_disk
   if kept.file then
     buffer = load(kept.file)
-    disk = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+    on_disk = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
   else
     buffer = vim.api.nvim_create_buf(true, false)
   end
@@ -286,12 +245,12 @@ local function restore_one(entry)
   local sha256 = disk_sha256(kept.file)
   if not kept.disk.changedWhileOpen and sha256 == kept.disk.sha256 then return name end
   if sha256 == nil then
-    based_on[buffer] = "an older file"
+    disk.based_on_older(buffer)
     return name, string.format("%s is gone from disk, so its changes are all there is of it until you save them", name)
   end
   -- Its text stays based on an older file than the one on disk, until you save it or load the file again.
-  based_on[buffer] = "an older file"
-  local tab = show_beside(buffer, disk)
+  disk.based_on_older(buffer)
+  local tab = show_beside(buffer, on_disk)
   local what = kept.disk.exists and "changed on disk since you last saved it"
     or "is on disk now, though it was not when its changes were set aside"
   return name,

@@ -1,6 +1,7 @@
 // The editor server lifecycle (ADR-0011): started detached when first needed, under a lock, replaced when dead, and
 // stopped by itself when unused.
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -161,18 +162,20 @@ describe("editor servers", () => {
 		const editor = await connect(record);
 		writeFileSync(join(workspace.root, "notes.txt"), "draft\n");
 		await editor.request("nvim_command", [`edit ${join(workspace.root, "notes.txt")}`]);
-		await editor.request("nvim_buf_set_lines", [0, 0, 1, false, ["unsaved"]]);
+		await editor.request("nvim_buf_set_lines", [0, 0, 1, false, ["changed"]]);
+		await editor.request("nvim_command", ["hide enew"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["unsaved"]]);
 		await new Promise((resolve) => setTimeout(resolve, 3000));
 		expect(isRecordedServerLive(record)).toBe(true);
 
-		// Detached, the unsaved change is set aside rather than keep it up.
+		// Detached, what autosave cannot save is set aside rather than keep it up.
 		await attachedEditor.close();
 		await editor.close();
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
 		expect(castroLog(sandbox.home)).toMatch(
-			/stopping the editor server for .*: no editor and no agent request for 0 minutes; set aside unsaved changes in notes\.txt\n/,
+			/stopping the editor server for .*: no editor and no agent request for 0 minutes; set aside unsaved changes in a buffer with no file\n/,
 		);
-		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("draft\n");
+		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("changed\n");
 	});
 
 	test("set unsaved changes aside when they stop, and the next one restores them with their undo history", async ({
@@ -184,9 +187,9 @@ describe("editor servers", () => {
 		let editor = await connect(first);
 		const scratch = await editor.request<number>("nvim_get_current_buf");
 		await editor.request("nvim_buf_set_lines", [scratch, 0, -1, false, ["typed", "with\u0000zero"]]);
-		mkdirSync(join(workspace.root, "notes"));
-		writeFileSync(join(workspace.root, "notes", "draft.txt"), "one\ntwo\n");
-		await editor.request("nvim_command", ["hide edit notes/draft.txt"]);
+		// A new file in a folder that is not there yet, which autosave cannot write.
+		await editor.request("nvim_command", ["hide edit drafts/draft.txt"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["one", "two"]]);
 		// Two changes, the second of which u undoes after the restore; setting undolevels ends an undo block.
 		await editor.request("nvim_exec_lua", [
 			"vim.cmd('normal! ggAx') vim.o.undolevels = vim.o.undolevels vim.cmd('normal! Gdd') vim.bo.fileformat = 'dos'",
@@ -200,7 +203,7 @@ describe("editor servers", () => {
 		await editor.closed;
 		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
 		expect(castroLog(sandbox.home)).toContain(
-			"you asked; set aside unsaved changes in a buffer with no file and notes/draft.txt\n",
+			"you asked; set aside unsaved changes in a buffer with no file and drafts/draft.txt\n",
 		);
 		expect(readdirSync(setAsideDir(workspace.root, sandbox.home)).length).toBeGreaterThan(0);
 
@@ -217,12 +220,12 @@ describe("editor servers", () => {
 			],
 		);
 		expect(buffers).toContainEqual({ name: "", lines: ["typed", "with\u0000zero"], modified: true, ff: "unix" });
-		expect(buffers).toContainEqual({ name: "notes/draft.txt", lines: ["onex"], modified: true, ff: "dos" });
-		expect(said).toEqual([
-			"Restored the unsaved changes set aside when this workspace's editor server stopped: a buffer with no file and notes/draft.txt.",
-		]);
+		expect(buffers).toContainEqual({ name: "drafts/draft.txt", lines: ["onex"], modified: true, ff: "dos" });
+		expect(said).toContain(
+			"Restored the unsaved changes set aside when this workspace's editor server stopped: a buffer with no file and drafts/draft.txt.",
+		);
 		const undone = await editor.request<string[]>("nvim_exec_lua", [
-			"vim.cmd('buffer notes/draft.txt') vim.cmd('silent undo') return vim.api.nvim_buf_get_lines(0, 0, -1, false)",
+			"vim.cmd('buffer drafts/draft.txt') vim.cmd('silent undo') return vim.api.nvim_buf_get_lines(0, 0, -1, false)",
 			[],
 		]);
 		expect(undone).toEqual(["onex", "two"]);
@@ -258,17 +261,24 @@ describe("editor servers", () => {
 		const runtime = sandbox.runtime();
 		let record = await ensureEditorServer(workspace, runtime);
 		let editor = await connect(record);
-		for (const file of ["saved.txt", "changed.txt"]) {
-			writeFileSync(join(workspace.root, file), "base\n");
-			await editor.request("nvim_command", [`hide edit ${file}`]);
-			await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
-		}
+		// Buffers with no file, which autosave cannot save.
+		const [saved, changed] = await editor.request<number[]>("nvim_exec_lua", [
+			`local buffers = {}
+			for _ = 1, 2 do
+				vim.cmd('hide enew')
+				vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine' })
+				table.insert(buffers, vim.api.nvim_get_current_buf())
+			end
+			return buffers`,
+			[],
+		]);
 		// What you do right after :CastroStop, before it exits.
 		editor.notify("nvim_exec_lua", [
-			`require('castro.idle').stop('you asked')
-			vim.cmd('silent buffer saved.txt | silent write')
-			vim.cmd('silent buffer changed.txt') vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine, then more' })`,
-			[],
+			`local saved, changed = ...
+			require('castro.idle').stop('you asked')
+			vim.cmd('silent buffer ' .. saved .. ' | silent write saved.txt')
+			vim.api.nvim_buf_set_lines(changed, 0, -1, false, { 'mine, then more' })`,
+			[saved, changed],
 		]);
 		await editor.closed;
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
@@ -276,19 +286,19 @@ describe("editor servers", () => {
 		record = await ensureEditorServer(workspace, runtime);
 		editor = await connect(record);
 		expect(await notifications(editor, 1)).toEqual([
-			"Restored the unsaved changes set aside when this workspace's editor server stopped: changed.txt.",
+			"Restored the unsaved changes set aside when this workspace's editor server stopped: a buffer with no file.",
 		]);
 		expect(
 			await editor.request("nvim_exec_lua", [
-				"return vim.api.nvim_buf_get_lines(vim.fn.bufnr('changed.txt'), 0, -1, false)",
+				"return vim.tbl_map(function(buffer) return vim.api.nvim_buf_get_lines(buffer, 0, -1, false) end, vim.tbl_filter(function(buffer) return vim.bo[buffer].modified end, vim.api.nvim_list_bufs()))",
 				[],
 			]),
-		).toEqual(["mine, then more"]);
+		).toEqual([["mine, then more"]]);
 		expect(readFileSync(join(workspace.root, "saved.txt"), "utf8")).toBe("mine\n");
 
 		// A stop that could not set everything aside, as a disk filling up halfway would, leaves nothing set aside, and
 		// :CastroStop! then discards the changes as it says.
-		await editor.request("nvim_command", ["hide edit saved.txt"]);
+		await editor.request("nvim_command", ["hide enew"]);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine again"]]);
 		const failed = await editor.request<[boolean, string?]>("nvim_exec_lua", [
 			`local encode, written = vim.json.encode, 0
@@ -313,16 +323,20 @@ describe("editor servers", () => {
 		const runtime = sandbox.runtime();
 		const first = await ensureEditorServer(workspace, runtime);
 		let editor = await connect(first);
-		writeFileSync(join(workspace.root, "shared.txt"), "base\n");
-		await editor.request("nvim_command", ["edit shared.txt"]);
-		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
+		const shared = join(workspace.root, "shared.txt");
+		writeFileSync(shared, "base\n");
 		// Another workspace's editor server, as a link from that checkout opens it there, holds a swap file for it.
 		const otherRoot = join(sandbox.home, "other");
 		mkdirSync(otherRoot);
 		const other = await connect(await ensureEditorServer(workspaceOf(otherRoot, sandbox.home), runtime));
-		await other.request("nvim_command", [`edit ${join(workspace.root, "shared.txt")}`]);
+		await other.request("nvim_command", [`edit ${shared}`]);
 		await other.request("nvim_buf_set_lines", [0, 0, -1, false, ["theirs"]]);
 		expect(await other.request("nvim_call_function", ["swapname", ["%"]])).not.toBe("");
+		expect(await waitUntil(() => readFileSync(shared, "utf8") === "theirs\n")).toBe(true);
+		await editor.request("nvim_command", ["edit shared.txt"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
+		// Written again meanwhile, so autosave leaves this one's changes unsaved.
+		writeFileSync(shared, "theirs again\n");
 		editor.notify("nvim_command", ["CastroStop"]);
 		await editor.closed;
 		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
@@ -330,8 +344,8 @@ describe("editor servers", () => {
 		editor = await connect(await ensureEditorServer(workspace, runtime));
 		expect(
 			await editor.request("nvim_exec_lua", [
-				"local buffer = vim.fn.bufnr('shared.txt') return { vim.api.nvim_buf_get_lines(buffer, 0, -1, false), vim.bo[buffer].readonly }",
-				[],
+				"local buffer = vim.fn.bufnr(...) return { vim.api.nvim_buf_get_lines(buffer, 0, -1, false), vim.bo[buffer].readonly }",
+				[shared],
 			]),
 		).toEqual([["mine"], false]);
 		await editor.close();
@@ -352,14 +366,18 @@ describe("editor servers", () => {
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine meanwhile"]]);
 		// Changed on disk while its changes were unsaved, which Neovim would have warned of, and the same since.
 		writeFileSync(join(workspace.root, "meanwhile.txt"), "theirs, written while yours were unsaved\n");
+		// Files you may not write, which autosave leaves unsaved.
 		await editor.request("nvim_command", ["hide edit pulled.txt"]);
+		chmodSync(join(workspace.root, "pulled.txt"), 0o444);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
 		await editor.request("nvim_command", ["hide edit deleted.txt"]);
+		chmodSync(join(workspace.root, "deleted.txt"), 0o444);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine too"]]);
 		editor.notify("nvim_command", ["CastroStop"]);
 		await editor.closed;
 		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
 		// As a git pull would.
+		chmodSync(join(workspace.root, "pulled.txt"), 0o644);
 		writeFileSync(join(workspace.root, "pulled.txt"), "theirs\n");
 		rmSync(join(workspace.root, "deleted.txt"));
 
@@ -393,19 +411,21 @@ describe("editor servers", () => {
 		const runtime = sandbox.runtime();
 		const first = await ensureEditorServer(workspace, runtime);
 		let editor = await connect(first);
-		await editor.request("nvim_command", ["edit new.txt"]);
+		// In a folder that is not there yet, so autosave cannot write it.
+		await editor.request("nvim_command", ["edit fresh/new.txt"]);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
 		editor.notify("nvim_command", ["CastroStop"]);
 		await editor.closed;
 		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
-		writeFileSync(join(workspace.root, "new.txt"), "theirs\n");
+		mkdirSync(join(workspace.root, "fresh"));
+		writeFileSync(join(workspace.root, "fresh", "new.txt"), "theirs\n");
 
 		editor = await connect(await ensureEditorServer(workspace, runtime));
 		expect(await notifications(editor, 2)).toContain(
-			"new.txt is on disk now, though it was not when its changes were set aside; your changes are in its buffer, beside the file on disk in tab 2.",
+			"fresh/new.txt is on disk now, though it was not when its changes were set aside; your changes are in its buffer, beside the file on disk in tab 2.",
 		);
 		const onDisk = await editor.request<string[]>("nvim_exec_lua", [
-			"return vim.api.nvim_buf_get_lines(vim.fn.bufnr('new.txt (on disk)'), 0, -1, false)",
+			"return vim.api.nvim_buf_get_lines(vim.fn.bufnr('fresh/new.txt (on disk)'), 0, -1, false)",
 			[],
 		]);
 		expect(onDisk).toEqual(["theirs"]);
@@ -420,7 +440,9 @@ describe("editor servers", () => {
 		const editor = await connect(record);
 		writeFileSync(join(workspace.root, "notes.txt"), "draft\n");
 		await editor.request("nvim_command", ["edit notes.txt"]);
-		await editor.request("nvim_buf_set_lines", [0, 0, 1, false, ["unsaved"]]);
+		await editor.request("nvim_buf_set_lines", [0, 0, 1, false, ["changed"]]);
+		await editor.request("nvim_command", ["hide enew"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["unsaved"]]);
 		await editor.request("nvim_command", ["hide terminal sleep 60"]);
 		const stop = (command: string) =>
 			editor.request<string>("nvim_exec_lua", [
@@ -447,13 +469,14 @@ describe("editor servers", () => {
 		await editor.request("nvim_exec_lua", ["require('castro.tools').working = _G.working", []]);
 		expect(isRecordedServerLive(record)).toBe(true);
 
+		// What autosave can save is saved, and what it cannot is discarded.
 		editor.notify("nvim_command", ["CastroStop!"]);
 		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
-		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("draft\n");
+		expect(readFileSync(join(workspace.root, "notes.txt"), "utf8")).toBe("changed\n");
 		expect(existsSync(setAsideDir(workspace.root, sandbox.home))).toBe(false);
 		// Written as src/log.ts writes its lines.
 		expect(castroLog(sandbox.home)).toContain(
-			` ${record.pid} editor: stopping the editor server for ${workspace.root}: you asked, discarding a running terminal job and unsaved changes in notes.txt\n`,
+			` ${record.pid} editor: stopping the editor server for ${workspace.root}: you asked, discarding a running terminal job and unsaved changes in a buffer with no file\n`,
 		);
 		expect(castroLog(sandbox.home)).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \d+ editor: stopping/m);
 		await editor.close();

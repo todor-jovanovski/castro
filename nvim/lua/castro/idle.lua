@@ -1,8 +1,9 @@
 -- An editor server stops itself after a while with no editor attached and no request from an agent, counting only
 -- time the Mac is awake (ADR-0011, the spec's "Processes"). It never stops while it holds work of yours that would end
--- or work of Castro's in progress; unsaved changes keep nothing running, since every stop but :CastroStop! sets them
--- aside first (castro.set_aside). A command claims it before using it, so it never stops under a command that just
--- found it.
+-- or work of Castro's in progress; unsaved changes keep nothing running, since every stop first saves what autosave
+-- can (castro.autosave), and every stop but :CastroStop! sets the rest aside (castro.set_aside). A command claims it
+-- before using it, so it never stops under a command that just found it.
+local autosave = require("castro.autosave")
 local log = require("castro.log")
 local set_aside = require("castro.set_aside")
 
@@ -77,9 +78,10 @@ local function stop_language_servers()
   vim.wait(5000, function() return #vim.lsp.get_clients() == 0 end, 100)
 end
 
---- Stops the editor server: it sets its unsaved changes aside, unless told to discard them, then stops its language
---- servers, so shared ones such as Roslyn's daemon see it leave, and exits. From the moment it is called, claims
---- answer "stopping". Returns false, and keeps running, if the changes could not be set aside.
+--- Stops the editor server: it saves what autosave can, sets the unsaved changes left aside, unless told to discard
+--- them, then stops its language servers, so shared ones such as Roslyn's daemon see it leave, and exits. From the
+--- moment it is called, claims answer "stopping". Returns false, and keeps running, if the changes could not be set
+--- aside.
 ---@param reason string
 ---@param opts { discard: boolean? }?
 ---@return boolean stopped, string? err
@@ -87,6 +89,7 @@ function M.stop(reason, opts)
   if stopping then return true end
   stopping = true
   local discard = opts and opts.discard
+  pcall(autosave.flush)
   local ok, kept = true, {}
   -- What it set aside before, as in a stop that could not finish, is no longer what it holds.
   if discard then
@@ -111,9 +114,12 @@ function M.stop(reason, opts)
     -- It exits whatever goes wrong on the way, since claims already answer "stopping".
     local stopped_servers, err = pcall(stop_language_servers)
     if not stopped_servers then log.write("could not stop the language servers: " .. tostring(err)) end
-    -- A change or a write made since, as by a key typed right after :CastroStop, is set aside too, in place of what was.
-    if not discard and not vim.deep_equal(ticks, changedticks()) then
-      local again, again_err = pcall(set_aside.set_aside)
+    -- A change or a write made since, as by a key typed right after :CastroStop, is saved, or set aside in place of
+    -- what was.
+    if not vim.deep_equal(ticks, changedticks()) then
+      pcall(autosave.flush)
+      local again, again_err = true, nil
+      if not discard then again, again_err = pcall(set_aside.set_aside) end
       if not again then
         log.write("could not set aside the changes made while stopping, so those before stay: " .. tostring(again_err))
       end

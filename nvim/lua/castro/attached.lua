@@ -1,7 +1,8 @@
 -- Editors attach to the editor server, and closing one leaves the editor server and everything in it running
 -- (CONTEXT.md). Quitting the last window would stop the editor server, so in Castro's editor the quit commands
--- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose, setting its
--- unsaved changes aside, and :CastroStop! does even when that ends work of yours, discarding them as :qall! does.
+-- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose, after saving
+-- what autosave can and setting the unsaved changes left aside, and :CastroStop! does even when that ends work of
+-- yours, discarding those as :qall! does.
 local M = {}
 
 --- Quits as asked, detaching the editor instead of stopping the editor server.
@@ -66,6 +67,8 @@ function M.setup()
         vim.log.levels.WARN
       )
     end
+    -- What autosave saves now is neither set aside nor discarded.
+    require("castro.autosave").flush()
     if not command.bang then
       local _, err = idle.stop("you asked")
       if err then
