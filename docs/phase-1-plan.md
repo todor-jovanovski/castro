@@ -67,8 +67,13 @@ The check added `:CastroStop!`, and fixed an emptied buffer with no file holding
 
 ### 5. The herdr plugin
 
-- The editor pane action, the link handler for `castro:` and `file://` links, the workspace-close hook that stops the editor server, and the startup tidy-up.
-- Registering the plugin from the installed version, so updating Castro updates the plugin.
+- The editor pane, found by what it runs, and the actions that open the editor in its own tab or beside the pane you are in.
+- `castro editor <file>[:line[:column]]`, and the link handler for `castro:` and `file://` links, which opens the file in the editor of the workspace you clicked in.
+- Editor servers remembering the herdr workspaces that use them, and the plugin stopping those no open herdr workspace uses, checked when a workspace closes, a pane's program exits and herdr starts.
+- Set-aside changes: an editor server that stops keeps its unsaved changes, which the next one restores, and the idle stop and `:CastroStop` no longer wait on them.
+- The startup tidy-up, which runs `castro editor` again in the panes that held an editor before herdr restarted.
+- Registering the plugin from the version that becomes current on every update and rollback, its background check after an agent starts, and `castro doctor`.
+- The decisions are in the spec's "Processes" and "Agent and editor" sections; what herdr 0.9.4 does was read from its documentation and source, and the tests confirm it in a throwaway herdr session.
 
 ### 6. The keymap
 

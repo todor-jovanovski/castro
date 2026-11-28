@@ -147,6 +147,10 @@ Neovim as you see it in a pane: a window onto a workspace's editor server.
 Closing it leaves the editor server and everything in it running.
 _Avoid_: IDE
 
+**Set-aside changes**:
+The unsaved changes an editor server held when it stopped, kept by Castro and restored as unsaved changes by the workspace's next editor server.
+_Avoid_: backup, stash, hot exit, recovery
+
 **Checkpoint**:
 A snapshot of a workspace's files that Castro takes at the start of every turn, so any turn, session or task can be reviewed and undone.
 _Avoid_: commit, stash, backup

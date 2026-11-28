@@ -76,6 +76,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Installed versions, their Node and Neovim, and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`.
 - Castro's Neovim keeps its own data, state and cache, such as undo history, in `~/.castro/nvim`, and never reads or writes your own Neovim's folders; the programs it starts get your environment as `castro` was started with it.
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
+- Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
@@ -148,6 +149,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
 - From the editor, one key sends the selection, an error or the current debugger frame into your next message.
 - File references in agent output are links: Ctrl+click opens the file at that line in your editor.
+  It is the editor of the workspace you clicked in, whichever checkout holds the file, so a click never starts a second editor server and each herdr workspace keeps one editor; a file from another checkout gets only what this workspace's language servers make of it.
   Castro makes every file link itself, both `path:line` references in the agent's text and the paths in tool headers, and gives them a `castro:` address that no app claims.
   A plain click on one therefore does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
   The links only change what is displayed: the session and the model's context keep the plain text.
@@ -222,7 +224,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Keybindings
 
 - The keymap is one file with three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, open a file by name, search everywhere, switch account and toggle unfocused.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in, open a file by name, search everywhere, switch account and toggle unfocused.
     They become herdr bindings that call Castro.
   - editor shortcuts are IDE actions in Neovim.
   - agent shortcuts belong to the Castro agent.
@@ -231,7 +233,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - WezTerm and herdr configuration is yours, so Castro touches it in one marked place each: one line in `~/.wezterm.lua` that loads a file Castro generates, added once you agree, and a marked section at the end of herdr's `config.toml`, which herdr cannot include from elsewhere.
     The rest of both files is never changed, a backup is kept before Castro's first change to each, and `castro keys --remove` takes both out again.
   - Clashes are checked against WezTerm's effective keys (`wezterm show-keys`), herdr's defaults and your herdr configuration, and the other layers.
-  - Castro checks at startup that its herdr section is still there, since `herdr config reset-keys` removes it, and offers to restore it.
+  - Castro checks at startup that its herdr section is still there, since `herdr config reset-keys` removes it, and offers to restore it; `castro doctor` restores it too.
 - The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
   It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one Cmd chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
@@ -280,20 +282,38 @@ Memory loads once at session start and does not change mid-session, so the provi
 - An editor server runs the version of Castro that started it until it stops, and updates keep that version, with its Neovim, plugins and tools, while it runs.
   Where a long home folder would take the socket past macOS's 104-byte limit, the sockets go in `/tmp/castro-<uid>` instead, a folder only you can open.
 - `castro editor` attaches an editor to the editor server of the workspace it runs in, starting it if needed.
+  `castro editor <file>[:line[:column]]` first opens the file there, as a link click does: it leaves insert, visual or command-line mode, goes to a window of the current tab that shows the file or opens it in the current window, as `:drop` does, and puts the cursor on the line, centred, with the jump on the jumplist.
   In the editor, quitting the last window detaches the editor and leaves the editor server running, and `:CastroStop` stops the editor server on purpose.
-  `:CastroStop` says what of yours keeps it running, if anything (unsaved changes, a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them as `:qall!` does; both wait for a tool Castro is installing.
+  `:CastroStop` sets unsaved changes aside and says what of yours keeps it running, if anything (a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them and the unsaved changes as `:qall!` does; both wait for a tool Castro is installing.
 - An editor server's current folder is its workspace's root, whichever folder `castro editor` ran in, so a relative path means the same file in every editor attached to it and to every agent.
-- The herdr plugin stops an editor server when its workspace closes.
+- Each editor server remembers the herdr workspaces that use it: a Castro command run in a herdr pane, such as `castro editor`, the editor pane, a link click or an agent's request, names its herdr session and workspace when it claims the editor server.
+- The herdr plugin stops an editor server once no herdr workspace that used it is open and no editor is attached.
+  herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying so, so the plugin compares what editor servers remember with the herdr session's open workspaces whenever a workspace closes, a pane's program exits and herdr starts.
+  Each herdr session forgets only its own workspaces, and an editor server never used from herdr is never stopped by it.
+- An editor server that stops, on its own, through the herdr plugin or with `:CastroStop`, first sets its unsaved changes aside, those in buffers with no file included, so it holds no memory and no Castro version for them, and they survive a restart of the Mac.
+  The next editor server of that workspace restores them as unsaved changes and says so.
+  When a file changed on disk since its changes were set aside, as after a `git pull`, Castro never puts them over it silently: it says so and shows the two side by side.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
   An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
-  It never stops while it holds unsaved changes, a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later.
+  It never stops while it holds a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later; unsaved changes do not keep it running, since they are set aside.
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
-  - actions that open the editor, the runs tab, the usage dashboard and the account picker
+  - actions that open the editor, in its tab or beside the pane you are in, the runs tab, the usage dashboard and the account picker
   - the editor pane
   - the link handler that opens a Ctrl+clicked file reference in the editor
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
+- A herdr workspace shows its editor in one editor pane, which runs `castro editor` and so closes when you quit the editor.
+  Castro finds it by what it runs, a Neovim attached to the workspace's editor server, wherever you moved it, so a `castro editor` you typed yourself counts too.
+- Opening the editor, from its action, its shortcut or a link click, focuses the editor pane, or opens one in a tab of its own named "editor" when there is none.
+  Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there.
+- herdr keeps a copy of a linked plugin's manifest, at the path it had when it was linked, so `castro update`, `castro update --from` and `castro rollback` link the plugin again from the version that becomes current, keeping it enabled or disabled as you left it, and unlink it on a rollback to a version without one.
+  Its scripts run their own version's `castro`, the version whose plugin is registered is never pruned, and without herdr nothing is registered.
+  After an agent session starts, Castro checks in the background that the plugin is registered from the current version, and links it again if not, as after herdr is installed after Castro.
+- `castro doctor` checks every place Castro reaches into another tool or keeps state that can drift, says what it found, and fixes it: the herdr plugin's registration, and, from the milestones that add them, the herdr and WezTerm keymap sections and the like.
+  Every check Castro makes on its own, such as the plugin check after an agent starts, is one of `castro doctor`'s, so the two never disagree.
+- When herdr's server restarts, its panes come back as shells in their folders, and editor servers, being detached, keep running.
+  Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, so the editor returns where you left it, showing what you left.
 
 ## Repository and tooling
 
