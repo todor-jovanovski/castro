@@ -54,7 +54,8 @@ export async function runEditor(args: string[]): Promise<void> {
 		session: place.session,
 		pane: place.pane,
 		cwd,
-		editorPane: place.editorPane,
+		ownsPane: place.ownsPane,
+		pid: process.pid,
 		at: Date.now(),
 	};
 	if (pane) recordEditorPane(pane);

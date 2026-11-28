@@ -60,6 +60,23 @@ function M.busy()
   return nil
 end
 
+--- Every buffer's changedtick, which moves with each change to it and each write of it.
+---@return table<integer, integer>
+local function changedticks()
+  local ticks = {}
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    ticks[buffer] = vim.api.nvim_buf_get_changedtick(buffer)
+  end
+  return ticks
+end
+
+local function stop_language_servers()
+  for _, client in ipairs(vim.lsp.get_clients()) do
+    client:stop()
+  end
+  vim.wait(5000, function() return #vim.lsp.get_clients() == 0 end, 100)
+end
+
 --- Stops the editor server: it sets its unsaved changes aside, unless told to discard them, then stops its language
 --- servers, so shared ones such as Roslyn's daemon see it leave, and exits. From the moment it is called, claims
 --- answer "stopping". Returns false, and keeps running, if the changes could not be set aside.
@@ -71,7 +88,12 @@ function M.stop(reason, opts)
   stopping = true
   local discard = opts and opts.discard
   local ok, kept = true, {}
-  if not discard then ok, kept = pcall(set_aside.set_aside) end
+  -- What it set aside before, as in a stop that could not finish, is no longer what it holds.
+  if discard then
+    pcall(set_aside.discard)
+  else
+    ok, kept = pcall(set_aside.set_aside)
+  end
   if not ok then
     stopping = false
     -- The idle stop tries again every minute; the log says so once.
@@ -83,28 +105,27 @@ function M.stop(reason, opts)
   end
   local set = #kept > 0 and ("; set aside unsaved changes in " .. set_aside.list(kept)) or ""
   log.write("stopping the editor server for " .. castro.workspace.root .. ": " .. reason .. set)
-  local ticks = {}
-  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
-    ticks[buffer] = vim.api.nvim_buf_get_changedtick(buffer)
-  end
+  local ticks = changedticks()
   -- After the request or command that stopped it has its answer.
   vim.schedule(function()
-    for _, client in ipairs(vim.lsp.get_clients()) do
-      client:stop()
-    end
-    vim.wait(5000, function() return #vim.lsp.get_clients() == 0 end, 100)
-    -- A change made since, as by a key typed right after :CastroStop, is set aside too.
-    if not discard then
-      for _, buffer in ipairs(set_aside.buffers()) do
-        if ticks[buffer] ~= vim.api.nvim_buf_get_changedtick(buffer) then
-          pcall(set_aside.set_aside)
-          break
-        end
+    -- It exits whatever goes wrong on the way, since claims already answer "stopping".
+    local stopped_servers, err = pcall(stop_language_servers)
+    if not stopped_servers then log.write("could not stop the language servers: " .. tostring(err)) end
+    -- A change or a write made since, as by a key typed right after :CastroStop, is set aside too, in place of what was.
+    if not discard and not vim.deep_equal(ticks, changedticks()) then
+      local again, again_err = pcall(set_aside.set_aside)
+      if not again then
+        log.write("could not set aside the changes made while stopping, so those before stay: " .. tostring(again_err))
       end
     end
     -- Its record stays until it has exited: Neovim removes its socket as it exits, and a command that found no
     -- record could start the next editor server at that socket a moment before.
-    vim.cmd.qall({ bang = true })
+    local quit, quit_err = pcall(vim.cmd.qall, { bang = true })
+    -- Still running, it serves commands again rather than answer "stopping" until it is killed.
+    if not quit then
+      stopping = false
+      log.write("could not stop the editor server for " .. castro.workspace.root .. ": " .. tostring(quit_err))
+    end
   end)
   return true
 end

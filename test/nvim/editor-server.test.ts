@@ -244,6 +244,61 @@ describe("editor servers", () => {
 		await editor.close();
 	});
 
+	test("leave set aside only what they held as they stopped, after a write while stopping or a stop that failed", async ({
+		sandbox,
+	}) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const runtime = sandbox.runtime();
+		let record = await ensureEditorServer(workspace, runtime);
+		let editor = await connect(record);
+		for (const file of ["saved.txt", "changed.txt"]) {
+			writeFileSync(join(workspace.root, file), "base\n");
+			await editor.request("nvim_command", [`hide edit ${file}`]);
+			await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
+		}
+		// What you do right after :CastroStop, before it exits.
+		editor.notify("nvim_exec_lua", [
+			`require('castro.idle').stop('you asked')
+			vim.cmd('silent buffer saved.txt | silent write')
+			vim.cmd('silent buffer changed.txt') vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine, then more' })`,
+			[],
+		]);
+		await editor.closed;
+		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
+
+		record = await ensureEditorServer(workspace, runtime);
+		editor = await connect(record);
+		expect(await notifications(editor, 1)).toEqual([
+			"Restored the unsaved changes set aside when this workspace's editor server stopped: changed.txt.",
+		]);
+		expect(
+			await editor.request("nvim_exec_lua", [
+				"return vim.api.nvim_buf_get_lines(vim.fn.bufnr('changed.txt'), 0, -1, false)",
+				[],
+			]),
+		).toEqual(["mine, then more"]);
+		expect(readFileSync(join(workspace.root, "saved.txt"), "utf8")).toBe("mine\n");
+
+		// A stop that could not set everything aside, as a disk filling up halfway would, leaves nothing set aside, and
+		// :CastroStop! then discards the changes as it says.
+		await editor.request("nvim_command", ["hide edit saved.txt"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine again"]]);
+		const failed = await editor.request<[boolean, string?]>("nvim_exec_lua", [
+			`local encode, written = vim.json.encode, 0
+			vim.json.encode = function(...) written = written + 1 if written == 2 then error('disk full') end return encode(...) end
+			local stopped, err = require('castro.idle').stop('no editor and no agent request for 180 minutes')
+			vim.json.encode = encode
+			return { stopped, err }`,
+			[],
+		]);
+		expect(failed).toEqual([false, expect.stringContaining("disk full")]);
+		expect(existsSync(setAsideDir(workspace.root, sandbox.home))).toBe(false);
+		editor.notify("nvim_command", ["CastroStop!"]);
+		await editor.closed;
+		expect(await waitUntil(() => !isRecordedServerLive(record))).toBe(true);
+		expect(existsSync(setAsideDir(workspace.root, sandbox.home))).toBe(false);
+	});
+
 	test("restore changes to a file another editor server has open, without asking about its swap file", async ({
 		sandbox,
 	}) => {
@@ -321,6 +376,32 @@ describe("editor servers", () => {
 			{ name: "pulled.txt (on disk)", lines: ["theirs"], diff: true },
 			{ name: "pulled.txt", lines: ["mine"], diff: true },
 		]);
+		await editor.close();
+	});
+
+	test("show a file that was new when its changes were set aside, and is on disk now, beside them", async ({
+		sandbox,
+	}) => {
+		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
+		const runtime = sandbox.runtime();
+		const first = await ensureEditorServer(workspace, runtime);
+		let editor = await connect(first);
+		await editor.request("nvim_command", ["edit new.txt"]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
+		editor.notify("nvim_command", ["CastroStop"]);
+		await editor.closed;
+		expect(await waitUntil(() => !isRecordedServerLive(first))).toBe(true);
+		writeFileSync(join(workspace.root, "new.txt"), "theirs\n");
+
+		editor = await connect(await ensureEditorServer(workspace, runtime));
+		expect(await notifications(editor, 2)).toContain(
+			"new.txt is on disk now, though it was not when its changes were set aside; your changes are in its buffer, beside the file on disk in tab 2.",
+		);
+		const onDisk = await editor.request<string[]>("nvim_exec_lua", [
+			"return vim.api.nvim_buf_get_lines(vim.fn.bufnr('new.txt (on disk)'), 0, -1, false)",
+			[],
+		]);
+		expect(onDisk).toEqual(["theirs"]);
 		await editor.close();
 	});
 

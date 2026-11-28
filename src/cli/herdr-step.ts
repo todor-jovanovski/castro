@@ -5,6 +5,7 @@ import { thisCastroRuntime } from "../editor/runtime.ts";
 import { HerdrApi, type HerdrPluginContext } from "../herdr/api.ts";
 import { showEditor } from "../herdr/editor-pane.ts";
 import { linkTarget } from "../herdr/links.ts";
+import { checkHerdrPlugin, herdrCli } from "../herdr/plugin.ts";
 import { bringBackEditors, tidyEditorServers } from "../herdr/tidy.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
@@ -34,15 +35,9 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 			case "tidy":
 				await tidyEditorServers(api, installLayout().home);
 				break;
-			case "startup": {
-				const { home, launcher } = installLayout();
-				try {
-					await bringBackEditors(api, home, launcher);
-				} finally {
-					await tidyEditorServers(api, home);
-				}
+			case "startup":
+				await startup(api, env);
 				break;
-			}
 			default:
 				throw new Error(`no step ${step ?? ""}`);
 		}
@@ -55,6 +50,32 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 	// reach herdr's log first, which a pipe on macOS takes asynchronously.
 	await new Promise((resolve) => process.stderr.write("", resolve));
 	process.exit();
+}
+
+/**
+ * When herdr starts: brings back the editors its restart ended, tells every editor server which workspaces are open,
+ * and makes castro doctor's check of the plugin's registration, which unlinks a plugin a rollback left registered
+ * while herdr was not running, since herdr unlinks plugins only while it runs. Each runs whatever the others do.
+ */
+async function startup(api: HerdrApi, env: NodeJS.ProcessEnv): Promise<void> {
+	const layout = installLayout();
+	const steps = [
+		() => bringBackEditors(api, layout.home, layout.launcher),
+		() => tidyEditorServers(api, layout.home),
+		async () => {
+			const finding = await checkHerdrPlugin(layout, herdrCli(env));
+			if (finding.fixed || !finding.ok) log("herdr", finding.message);
+		},
+	];
+	let failure: unknown;
+	for (const step of steps) {
+		try {
+			await step();
+		} catch (error) {
+			failure ??= error;
+		}
+	}
+	if (failure) throw failure;
 }
 
 function pluginContext(env: NodeJS.ProcessEnv): HerdrPluginContext {

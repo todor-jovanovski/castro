@@ -1,9 +1,9 @@
 // Agents load pi's files lazily, such as a login flow or a worker, long after they start, so a version must stay
 // installed while an agent runs from it. Each castro that loads pi from an installed version records its version
 // under running/<pid>, and pruning keeps every version a live castro recorded.
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { processCommand, processExists, startedBy } from "../processes.ts";
 import { type InstallLayout, installLayout } from "./install-layout.ts";
 
 /** The process title every castro sets, by which a recorded pid is told from an unrelated process that reused it. */
@@ -71,12 +71,11 @@ export function runningVersions(layout: InstallLayout): Set<string> {
 	return versions;
 }
 
-function isRunningCastro(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
-	}
-	const command = spawnSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" });
-	return command.stdout?.trim() === PROCESS_TITLE;
+/**
+ * Whether a pid is a live castro, rather than gone or another program that reused it, and one that started no later
+ * than a time, if given, as the one that wrote a record then did.
+ */
+export function isRunningCastro(pid: number, recordedAt?: number): boolean {
+	if (!processExists(pid) || processCommand(pid) !== PROCESS_TITLE) return false;
+	return recordedAt === undefined || startedBy(pid, recordedAt);
 }

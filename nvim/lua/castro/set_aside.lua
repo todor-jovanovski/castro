@@ -113,19 +113,28 @@ end
 
 ---@type string? the prefix of this editor server's entries, the same however often it sets changes aside
 local stamp
+--- How many times this editor server has set its changes aside. Each time writes a generation of entries of its own,
+--- which replaces the one before only once it is complete.
+local generation = 0
 
---- Writes every buffer's unsaved changes into the set-aside folder, replacing what this editor server set aside
---- before. Errors if any could not be written, so the caller keeps running rather than lose them.
----@return string[] what was set aside, as named to you
-function M.set_aside()
-  local buffers = M.buffers()
-  if #buffers == 0 then return {} end
-  if not dir then error("this editor server has no folder to set unsaved changes aside in") end
-  assert(vim.fn.mkdir(dir, "p", tonumber("700", 8)) ~= 0 or vim.fn.isdirectory(dir) == 1, "cannot create " .. dir)
-  if not stamp then
-    local seconds, microseconds = vim.uv.gettimeofday()
-    stamp = string.format("%013d-%d", seconds * 1000 + math.floor(microseconds / 1000), vim.fn.getpid())
+--- Removes this editor server's entries of the generations picked.
+---@param picked fun(generation: integer): boolean
+local function remove_own(picked)
+  if not (dir and stamp) or vim.fn.isdirectory(dir) == 0 then return end
+  local pattern = "^" .. vim.pesc(stamp) .. "%-(%d+)%-"
+  for name in vim.fs.dir(dir) do
+    local of = name:match(pattern)
+    if of and picked(tonumber(of)) then os.remove(vim.fs.joinpath(dir, name)) end
   end
+  -- Only once empty.
+  vim.uv.fs_rmdir(dir)
+end
+
+--- Writes one generation of entries, one for each buffer.
+---@param buffers integer[]
+---@param of integer the generation
+---@return string[] names
+local function write_entries(buffers, of)
   -- Each file is read before its time and size are checked, so a file written in between, as by an agent, is caught by
   -- the one or the other.
   ---@type table<integer, string|false>
@@ -139,7 +148,7 @@ function M.set_aside()
   end
   local names = {}
   for _, buffer in ipairs(buffers) do
-    local entry = vim.fs.joinpath(dir, string.format("%s-%d", stamp, buffer))
+    local entry = vim.fs.joinpath(dir, string.format("%s-%d-%d", stamp, of, buffer))
     local file = vim.api.nvim_buf_get_name(buffer)
     local options = {}
     for _, option in ipairs(WRITE_OPTIONS) do
@@ -168,6 +177,37 @@ function M.set_aside()
   return names
 end
 
+--- Writes every buffer's unsaved changes into the set-aside folder, in place of what this editor server set aside
+--- before, so what is there is what it held when it last set them aside. Errors if any could not be written, keeping
+--- what it set aside before, so the caller keeps running rather than lose them.
+---@return string[] what was set aside, as named to you
+function M.set_aside()
+  local buffers = M.buffers()
+  -- Saved since it last set them aside, as by a write right after :CastroStop.
+  if #buffers == 0 then
+    remove_own(function() return true end)
+    return {}
+  end
+  if not dir then error("this editor server has no folder to set unsaved changes aside in") end
+  assert(vim.fn.mkdir(dir, "p", tonumber("700", 8)) ~= 0 or vim.fn.isdirectory(dir) == 1, "cannot create " .. dir)
+  if not stamp then
+    local seconds, microseconds = vim.uv.gettimeofday()
+    stamp = string.format("%013d-%d", seconds * 1000 + math.floor(microseconds / 1000), vim.fn.getpid())
+  end
+  generation = generation + 1
+  local this = generation
+  local ok, names = pcall(write_entries, buffers, this)
+  if not ok then
+    remove_own(function(of) return of == this end)
+    error(names, 0)
+  end
+  remove_own(function(of) return of ~= this end)
+  return names
+end
+
+--- Removes what this editor server set aside, as when it stops discarding its unsaved changes.
+function M.discard() remove_own(function() return true end) end
+
 --- Says something in the editor, once one is attached if none is yet, as when the editor server has just started.
 ---@param message string
 ---@param level integer
@@ -193,7 +233,7 @@ end
 
 --- Shows the file on disk beside a buffer holding changes set aside before it changed, in a tab of their own.
 ---@param buffer integer
----@param disk string[]? the file's lines on disk, nil when it is gone
+---@param disk string[] the file's lines on disk
 ---@return integer the tab's number
 local function show_beside(buffer, disk)
   local current = vim.api.nvim_get_current_tabpage()
@@ -204,7 +244,7 @@ local function show_beside(buffer, disk)
   vim.bo[scratch].buftype = "nofile"
   vim.bo[scratch].bufhidden = "wipe"
   vim.bo[scratch].swapfile = false
-  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, disk or {})
+  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, disk)
   vim.api.nvim_buf_set_name(scratch, name .. " (on disk)")
   vim.bo[scratch].filetype = vim.bo[buffer].filetype
   vim.bo[scratch].modifiable = false
@@ -251,13 +291,11 @@ local function restore_one(entry)
   end
   -- Its text stays based on an older file than the one on disk, until you save it or load the file again.
   based_on[buffer] = "an older file"
-  local tab = show_beside(buffer, kept.disk.exists and disk or nil)
+  local tab = show_beside(buffer, disk)
+  local what = kept.disk.exists and "changed on disk since you last saved it"
+    or "is on disk now, though it was not when its changes were set aside"
   return name,
-    string.format(
-      "%s changed on disk since you last saved it; your changes are in its buffer, beside the file on disk in tab %d",
-      name,
-      tab
-    )
+    string.format("%s %s; your changes are in its buffer, beside the file on disk in tab %d", name, what, tab)
 end
 
 --- Restores what an earlier editor server of this workspace set aside, as unsaved changes, and says so. An entry that

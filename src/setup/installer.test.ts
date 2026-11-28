@@ -23,6 +23,7 @@ import { type LockedTool, toolFolderName } from "../editor/tools/lockfile.ts";
 import { checkHerdrPlugin } from "../herdr/plugin.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, installLayout, readCurrent, readPrevious, versionDir } from "./install-layout.ts";
+import { unlessSwitching, withInstallLock } from "./install-lock.ts";
 import { installVersion, rollback } from "./installer.ts";
 import { PROCESS_TITLE } from "./running.ts";
 import {
@@ -363,15 +364,36 @@ describe("installVersion", SPAWNS, () => {
 	});
 
 	it("lets one update run at a time", async () => {
-		const updates = [
-			installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options()),
-			installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options()),
-		];
-		const results = await Promise.allSettled(updates);
-		expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-		expect(results.find((result) => result.status === "rejected")?.reason.message).toMatch(
+		let finish = () => {};
+		let holding = () => {};
+		const held = new Promise<void>((resolve) => (holding = resolve));
+		const running = withInstallLock(layout, undefined, async () => {
+			holding();
+			await new Promise<void>((resolve) => (finish = resolve));
+		});
+		await held;
+		await expect(installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options({ lockWaitMs: 500 }))).rejects.toThrow(
 			"Another castro update or castro rollback is running",
 		);
+		expect(await unlessSwitching(layout, async () => "checked", 500)).toBeUndefined();
+		finish();
+		await running;
+		expect(readCurrent(layout)).toBeUndefined();
+	});
+
+	it("waits for a check that holds the install lock for a moment", async () => {
+		mkdirSync(layout.root, { recursive: true });
+		let holding = () => {};
+		const held = new Promise<void>((resolve) => (holding = resolve));
+		const check = unlessSwitching(layout, async () => {
+			holding();
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			return "checked";
+		});
+		await held;
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		expect(await check).toBe("checked");
+		expect(readCurrent(layout)).toBe("0.1.0+aaaaaaa");
 	});
 
 	it("leaves a castro on the PATH that is not Castro's, and says how to reach the launcher", async () => {
@@ -468,7 +490,7 @@ describe("the herdr plugin", SPAWNS, () => {
 		const problem =
 			"Castro 0.1.0+aaaaaaa has no herdr plugin, but herdr has the plugin registered from Castro 0.1.0+bbbbbbb";
 		expect(lines).toContain(
-			`${problem}, and fixing it failed: herdr unlinks a plugin only while it runs, so castro doctor does once herdr runs`,
+			`${problem}, and fixing it failed: herdr unlinks a plugin only while it runs, so the plugin unlinks itself when herdr starts`,
 		);
 		await withHerdrServer(async () => {
 			expect((await checkHerdrPlugin(layout, herdr())).message).toBe(`${problem}; unlinked it.`);

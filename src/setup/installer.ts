@@ -38,6 +38,8 @@ export interface InstallerOptions {
 	herdr?: HerdrCli;
 	/** The PATH to check the launcher's link against; the caller's own by default. */
 	path?: string;
+	/** How long to wait for the install lock while another castro holds it; 10 s unless a test says otherwise. */
+	lockWaitMs?: number;
 }
 
 export interface InstallOptions extends InstallerOptions {
@@ -52,7 +54,7 @@ export async function installVersion(
 	options: InstallOptions,
 ): Promise<void> {
 	const { log } = options;
-	await withInstallLock(layout, async () => {
+	await withInstallLock(layout, options.lockWaitMs, async () => {
 		cleanStaging(layout);
 		const target = versionDir(layout, pkg.build);
 		const problem = existsSync(target) ? versionProblem(layout, pkg.build) : "missing";
@@ -127,7 +129,7 @@ function installVersionPlugins(layout: InstallLayout, pkg: CastroPackage, dir: s
 
 /** Makes the version that was current before the last update or rollback current again. */
 export async function rollback(layout: InstallLayout, options: InstallerOptions): Promise<void> {
-	await withInstallLock(layout, async () => {
+	await withInstallLock(layout, options.lockWaitMs, async () => {
 		const current = readCurrent(layout);
 		const previous = readPrevious(layout);
 		if (!previous || !existsSync(versionDir(layout, previous))) {

@@ -18,8 +18,9 @@ import {
 } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
-import { lock } from "proper-lockfile";
+import { lock, lockSync } from "proper-lockfile";
 import { log, logFile } from "../log.ts";
+import { processCommand, processExists, startedBy } from "../processes.ts";
 import { neovimEnvironment, neovimInit } from "./neovim-environment.ts";
 import { EditorConnection } from "./rpc.ts";
 import { type Workspace, withoutRepositoryVariables } from "./workspace.ts";
@@ -117,13 +118,7 @@ export function readRecord(path: string): EditorServerRecord | undefined {
 
 /** Whether a process is a live Neovim, rather than gone or another program that reused its pid. */
 export function isLiveNeovim(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
-	}
-	const command = spawnSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" });
-	return /(^|\/)nvim$/.test(command.stdout?.trim() ?? "");
+	return processExists(pid) && /(^|\/)nvim$/.test(processCommand(pid) ?? "");
 }
 
 /**
@@ -131,14 +126,7 @@ export function isLiveNeovim(pid: number): boolean {
  * was written, rather than one of yours that reused the pid since.
  */
 export function isRecordedServerLive(record: EditorServerRecord): boolean {
-	if (!isLiveNeovim(record.pid)) return false;
-	const started = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(record.pid)], {
-		encoding: "utf8",
-		env: { ...process.env, LC_ALL: "C" },
-	}).stdout?.trim();
-	const startedAt = started ? Date.parse(started) : Number.NaN;
-	// ps gives whole seconds.
-	return Number.isNaN(startedAt) || startedAt <= record.started + 1000;
+	return isLiveNeovim(record.pid) && startedBy(record.pid, record.started);
 }
 
 /** How long a live editor server may take to answer a claim, as when it is busy, before a command gives up on it. */
@@ -334,9 +322,28 @@ export function liveEditorServers(home: string = homedir()): EditorServerRecord[
 		for (const entry of entries.filter((name) => name.endsWith(".json"))) {
 			const record = readRecord(join(dir, entry));
 			if (record && isRecordedServerLive(record)) live.push(record);
-			// Its socket went with it, so nothing can race to start the next editor server at it.
-			else if (record) rmSync(join(dir, entry), { force: true });
+			else if (record) forgetDeadServer(dir, entry);
 		}
 	}
 	return live;
+}
+
+/**
+ * Removes the record of an editor server that is gone, holding its workspace's lock, under which a command replaces
+ * the record as it starts the next one; left to that command if it holds the lock.
+ */
+function forgetDeadServer(dir: string, entry: string): void {
+	const record = join(dir, entry);
+	let release: () => void;
+	try {
+		release = lockSync(dir, { lockfilePath: record.replace(/\.json$/, ".lock"), stale: 30_000 });
+	} catch {
+		return;
+	}
+	try {
+		const current = readRecord(record);
+		if (current && !isRecordedServerLive(current)) rmSync(record, { force: true });
+	} finally {
+		release();
+	}
 }

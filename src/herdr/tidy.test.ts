@@ -1,7 +1,9 @@
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PROCESS_TITLE } from "../setup/running.ts";
 import type { HerdrApi, HerdrPane, HerdrProcessInfo } from "./api.ts";
 import { type EditorPaneRecord, editorPaneRecords, recordEditorPane } from "./editor-pane-records.ts";
 import { bringBackEditors } from "./tidy.ts";
@@ -18,8 +20,11 @@ beforeEach(() => {
 
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-/** A herdr that has these panes, each running what it says, and records what is typed into them. */
-function fakeHerdr(panes: Record<string, { cwd: string; running: "shell" | "editor" }>) {
+/**
+ * A herdr that has these panes, each running a shell with nothing in it or another program in its foreground, and
+ * records what is typed into them.
+ */
+function fakeHerdr(panes: Record<string, { cwd: string; running: "shell" | "program" }>) {
 	const typed: { pane: string; text: string }[] = [];
 	const api = {
 		socket: SESSION,
@@ -40,11 +45,14 @@ function fakeHerdr(panes: Record<string, { cwd: string; running: "shell" | "edit
 	return { api: api as unknown as HerdrApi, typed };
 }
 
-const record = (pane: string, editorPane: boolean, cwd = folder): EditorPaneRecord => ({
+/** A castro editor that herdr's restart ended, which ran as the pane's own program or as a command in its shell. */
+const record = (pane: string, ownsPane: boolean, cwd = folder): EditorPaneRecord => ({
 	session: SESSION,
 	pane,
 	cwd,
-	editorPane,
+	ownsPane,
+	// Above macOS's highest pid, so it is gone.
+	pid: 2 ** 22,
 	at: 1,
 });
 
@@ -73,10 +81,25 @@ describe("bringBackEditors", () => {
 		expect(typed).toEqual([{ pane: "w1:p1", text: `cd '${other.replace("'", `'"'"'`)}' && /castro editor` }]);
 	});
 
-	it("keeps the record of an editor still running, as after herdr's live handoff, and forgets one herdr lost", async () => {
-		recordEditorPane(record("w1:p1", true), home);
+	it("leaves a pane whose castro editor still runs, as after herdr's live handoff, and keeps its record", async () => {
+		const castro = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			recordEditorPane({ ...record("w1:p1", true), pid: castro.pid ?? 0, at: Date.now() }, home);
+			// As the pane's own program, castro editor leads the pane's process group, so herdr shows it as the shell.
+			const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "shell" } });
+			await bringBackEditors(api, home, "/castro");
+			expect(typed).toEqual([]);
+			expect(editorPaneRecords(SESSION, home).map((kept) => kept.pane)).toEqual(["w1:p1"]);
+		} finally {
+			castro.kill();
+		}
+	});
+
+	it("types into no pane running another program, and forgets the records of panes herdr lost", async () => {
+		recordEditorPane(record("w1:p1", false), home);
 		recordEditorPane(record("w1:p9", true), home);
-		const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "editor" } });
+		const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "program" } });
 		await bringBackEditors(api, home, "/castro");
 		expect(typed).toEqual([]);
 		expect(editorPaneRecords(SESSION, home).map((kept) => kept.pane)).toEqual(["w1:p1"]);

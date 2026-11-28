@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import { EditorConnection, EditorRequestError } from "../editor/rpc.ts";
 import { isRecordedServerLive, liveEditorServers } from "../editor/server.ts";
 import { log } from "../log.ts";
+import { isRunningCastro } from "../setup/running.ts";
 import type { HerdrApi } from "./api.ts";
 import { type EditorPaneRecord, editorPaneRecords, forgetEditorPane } from "./editor-pane-records.ts";
 
@@ -66,9 +67,9 @@ async function forgetEndedEditors(api: HerdrApi, home: string, listedAt: number)
 
 /**
  * Runs castro editor again, through the launcher, in each pane it ran in before herdr restarted that came back as a
- * shell with nothing running in it: as the shell's own program in the plugin's editor pane, so the pane closes with
- * the editor as before, and as a command in a pane where you typed it. A pane whose editor still runs, as after
- * herdr's live handoff, keeps its record.
+ * shell with nothing running in it: as the shell's own program where it was the pane's own, as in the plugin's editor
+ * pane, so the pane closes with the editor as before, and as a command where it ran in a shell. A pane whose castro
+ * editor still runs, as after herdr's live handoff, keeps its record and is left alone.
  */
 export async function bringBackEditors(api: HerdrApi, home: string, launcher: string): Promise<void> {
 	for (const record of editorPaneRecords(api.socket, home)) {
@@ -81,12 +82,14 @@ export async function bringBackEditors(api: HerdrApi, home: string, launcher: st
 }
 
 async function bringBackEditor(api: HerdrApi, record: EditorPaneRecord, launcher: string, home: string) {
+	// Its foreground looks like a shell's when castro editor is the pane's own program, so only castro can tell.
+	if (isRunningCastro(record.pid, record.at)) return;
 	const pane = await api.pane(record.pane);
 	if (!pane) return forgetEditorPane(record, home);
 	const info = await api.processInfo(record.pane);
 	if (!info.shell_pid || info.foreground_process_group_id !== info.shell_pid) return;
 	const cd = sameFolder(pane.cwd, record.cwd) ? "" : `cd ${shellQuote(record.cwd)} && `;
-	const command = `${cd}${record.editorPane ? "exec " : ""}${shellQuote(launcher)} editor`;
+	const command = `${cd}${record.ownsPane ? "exec " : ""}${shellQuote(launcher)} editor`;
 	await api.request("pane.send_input", { pane_id: record.pane, text: command, keys: ["Enter"] });
 	// Unless the castro editor it runs has recorded the pane again already.
 	forgetEditorPane(record, home);

@@ -1,6 +1,6 @@
 // Castro's herdr plugin, installed as you would install Castro (the spec's "Processes"): the editor pane, links,
 // stopping editor servers no open herdr workspace uses, and bringing editors back after herdr restarts.
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
@@ -143,6 +143,23 @@ describe("Castro's herdr plugin", () => {
 		expect(liveEditorServers(herdr.home)).toHaveLength(1);
 	});
 
+	test("opens a new editor when the editor server the editor pane shows is stopping", async ({ herdr }) => {
+		const { workspace, folder } = await newWorkspace(herdr, "project");
+		await invoke(herdr, "open-editor");
+		const first = await editorPane(herdr, workspace);
+		const stopping = serverOf(herdr, folder);
+		// Stopping for a few seconds, as while Roslyn takes its time to stop.
+		await inEditor(
+			stopping.socket,
+			"vim.lsp.get_clients = function() return { { stop = function() end } } end require('castro.idle').stop('you asked')",
+		);
+		await invoke(herdr, "open-editor");
+		const second = await editorPane(herdr, workspace);
+		expect(second.pane_id).not.toBe(first.pane_id);
+		expect(second.focused).toBe(true);
+		expect(serverOf(herdr, folder).pid).not.toBe(stopping.pid);
+	});
+
 	test("brings the editor beside the pane you are in, opening one there or moving it", async ({ herdr }) => {
 		const { workspace, pane } = await newWorkspace(herdr, "project");
 		const [rootTab] = await tabs(herdr, workspace);
@@ -237,10 +254,13 @@ describe("Castro's herdr plugin", () => {
 		await waitFor("castro editor in the root pane", async () => editorIn(herdr, pane));
 		const server = serverOf(herdr, folder);
 
-		await herdr.stopServer();
-		await herdr.startServer();
-		for (const restarted of [pane, ownPane.pane_id]) {
-			await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+		// Twice, as each restart brings back the editors the last one brought back.
+		for (let restart = 0; restart < 2; restart++) {
+			await herdr.stopServer();
+			await herdr.startServer();
+			for (const restarted of [pane, ownPane.pane_id]) {
+				await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+			}
 		}
 		// The editor server outlived herdr, so each editor shows what it showed before.
 		expect(serverOf(herdr, folder).pid).toBe(server.pid);
@@ -255,5 +275,66 @@ describe("Castro's herdr plugin", () => {
 		await herdr.cli("pane", "send-text", pane, ":q\r");
 		await waitFor("The root pane's editor to quit", async () => ((await editorIn(herdr, pane)) ? undefined : true));
 		expect((await panes(herdr, workspace)).map((p) => p.pane_id)).toEqual([pane]);
+	});
+
+	test("is registered from the current version again when herdr starts, as a rollback while it was stopped needs", async ({
+		herdr,
+	}) => {
+		const versions = join(herdr.home, ".castro", "install", "versions");
+		const current = readFileSync(join(herdr.home, ".castro", "install", "current"), "utf8").trim();
+		const manifest = (build: string) => join(versions, build, "herdr-plugin", "herdr-plugin.toml");
+		const registered = async () =>
+			(await herdr.cli<{ plugins: { manifest_path: string }[] }>("plugin", "list", "--plugin", "castro", "--json"))
+				.plugins[0]?.manifest_path;
+		await herdr.stopServer();
+		// Another installed version, as the one a rollback left, has the plugin registered.
+		const other = `${current}.other`;
+		cpSync(join(versions, current), join(versions, other), { recursive: true, verbatimSymlinks: true });
+		await herdr.cliText("plugin", "link", manifest(other));
+		expect(await registered()).toBe(realpathSync(manifest(other)));
+
+		await herdr.startServer();
+		await waitFor("The plugin to be registered from the current version", async () =>
+			(await registered()) === realpathSync(manifest(current)) ? true : undefined,
+		);
+		expect(readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
+			`herdr: herdr has the plugin registered from Castro ${other}, not Castro ${current}; linked it from Castro ${current}.`,
+		);
+	});
+
+	test("leaves the editors alone after herdr's live handoff, which keeps them running", async ({ herdr }) => {
+		const { workspace, pane } = await newWorkspace(herdr, "project");
+		await invoke(herdr, "open-editor");
+		const ownPane = await editorPane(herdr, workspace);
+		await herdr.cli("pane", "run", pane, "castro editor");
+		const socket = await waitFor("castro editor in the root pane", async () => editorIn(herdr, pane));
+		const before = await inEditor<number>(socket, "return vim.b.changedtick");
+
+		const handedOff = Date.now();
+		await herdr.cliText("server", "live-handoff");
+		await waitFor("The startup hook to finish", async () => {
+			const { logs } = await herdr.cli<{ logs: { event?: string; status: string; started_unix_ms: number }[] }>(
+				"plugin",
+				"log",
+				"list",
+				"--plugin",
+				"castro",
+			);
+			const after = logs.filter((log) => log.event === "startup" && log.started_unix_ms >= handedOff);
+			return after.some((log) => log.status !== "running") ? true : undefined;
+		});
+		// Nothing was typed into either editor.
+		expect(await inEditor<number>(socket, "return vim.b.changedtick")).toBe(before);
+		expect(await inEditor<{ mode: string }>(socket, "return vim.api.nvim_get_mode()")).toEqual(
+			expect.objectContaining({ mode: "n" }),
+		);
+		for (const kept of [pane, ownPane.pane_id]) expect(await editorIn(herdr, kept)).toBe(socket);
+
+		// Their records are kept, so a restart after the handoff still brings them back.
+		await herdr.stopServer();
+		await herdr.startServer();
+		for (const restarted of [pane, ownPane.pane_id]) {
+			await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+		}
 	});
 });

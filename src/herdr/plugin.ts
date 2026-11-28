@@ -1,8 +1,9 @@
 // The herdr plugin's registration (the spec's "Processes"). herdr keeps a copy of a linked plugin's manifest, at the
 // path it had when it was linked, so whichever version of Castro becomes current, by castro update, castro update
 // --from or castro rollback, links the plugin again from its own folder, keeping it enabled or disabled as you left
-// it, and a version without one unlinks it. The same check runs in the background after an agent session starts, and
-// in castro doctor, so herdr installed after Castro gets the plugin too. Without herdr nothing is registered.
+// it, and a version without one unlinks it. The same check runs in the background after an agent session starts, in
+// castro doctor, and when herdr starts, so herdr installed after Castro gets the plugin too, and an unlink herdr
+// refused while it was not running happens once it runs. Without herdr nothing is registered.
 import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -150,7 +151,7 @@ export async function registerHerdrPlugin(layout: InstallLayout, cli: HerdrCli):
 			} catch (error) {
 				// herdr links plugins while it is not running, but unlinks them only while it is.
 				if (error instanceof HerdrCliError && error.code === "server_not_running") {
-					throw new Error("herdr unlinks a plugin only while it runs, so castro doctor does once herdr runs");
+					throw new Error("herdr unlinks a plugin only while it runs, so the plugin unlinks itself when herdr starts");
 				}
 				throw error;
 			}
@@ -172,8 +173,9 @@ export async function registerHerdrPlugin(layout: InstallLayout, cli: HerdrCli):
 }
 
 /**
- * castro doctor's check of the plugin, which an agent's start makes too: registerHerdrPlugin, holding the install lock
- * so it never links a version that a castro update or castro rollback is replacing, which registers the plugin itself.
+ * castro doctor's check of the plugin, which an agent's start and herdr's start make too: registerHerdrPlugin, holding
+ * the install lock so it never links a version that a castro update or castro rollback is replacing, which registers
+ * the plugin itself.
  */
 export async function checkHerdrPlugin(layout: InstallLayout, cli: HerdrCli): Promise<Finding> {
 	const finding = await unlessSwitching(layout, () => registerHerdrPlugin(layout, cli));

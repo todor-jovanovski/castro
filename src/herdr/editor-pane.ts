@@ -71,8 +71,9 @@ export async function showEditor({ api, context, runtime, beside, open }: ShowEd
 	if (!workspace) throw new Error("herdr named no folder to open the editor on");
 	const server = await ensureEditorServer(workspace, runtime, { session: api.socket, workspace: herdrWorkspace });
 	if (open) await openInEditorServer(server.socket, open.target, open.kind);
-	// The editor server it showed may have stopped since, taking that editor with it.
-	if (existing && existing.server.socket === server.socket) return showPane(api, existing.pane, context, beside);
+	// The editor server it showed may have stopped since, taking that editor with it, and its next one listens at the
+	// same socket.
+	if (existing && existing.server.pid === server.pid) return showPane(api, existing.pane, context, beside);
 	await openPane(api, context, workspace, beside);
 }
 
