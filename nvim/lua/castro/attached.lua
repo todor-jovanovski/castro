@@ -1,7 +1,7 @@
 -- Editors attach to the editor server, and closing one leaves the editor server and everything in it running
 -- (CONTEXT.md). Quitting the last window would stop the editor server, so in Castro's editor the quit commands
--- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose, and
--- :CastroStop! does even when that ends work of yours, as :qall! does.
+-- detach the editor instead whenever they would end it; :CastroStop stops the editor server on purpose, setting its
+-- unsaved changes aside, and :CastroStop! does even when that ends work of yours, discarding them as :qall! does.
 local M = {}
 
 --- Quits as asked, detaching the editor instead of stopping the editor server.
@@ -55,6 +55,7 @@ function M.setup()
   )
   vim.api.nvim_create_user_command("CastroStop", function(command)
     local idle = require("castro.idle")
+    local set_aside = require("castro.set_aside")
     local yours = idle.yours()
     -- What Castro is installing finishes in a moment, and is no one's to discard.
     local working = require("castro.tools").working()
@@ -65,8 +66,26 @@ function M.setup()
         vim.log.levels.WARN
       )
     end
-    idle.stop(yours and ("you asked, discarding " .. yours) or "you asked")
-  end, { bang = true, desc = "Stop this workspace's editor server; with !, even when that ends work of yours" })
+    if not command.bang then
+      local _, err = idle.stop("you asked")
+      if err then
+        vim.notify(
+          "The editor server keeps running: its unsaved changes could not be set aside (" .. err .. ").",
+          vim.log.levels.ERROR
+        )
+      end
+      return
+    end
+    local discarded = vim.tbl_map(
+      function(buffer) return "unsaved changes in " .. set_aside.describe(vim.api.nvim_buf_get_name(buffer)) end,
+      set_aside.buffers()
+    )
+    if yours then table.insert(discarded, 1, yours) end
+    idle.stop(#discarded > 0 and ("you asked, discarding " .. set_aside.list(discarded)) or "you asked", { discard = true })
+  end, {
+    bang = true,
+    desc = "Stop this workspace's editor server, setting unsaved changes aside; with !, discarding them and ending work of yours",
+  })
   for typed, kind in pairs(COMMANDS) do
     -- Only the command itself, typed alone at the start of the command line, becomes Castro's.
     vim.cmd(

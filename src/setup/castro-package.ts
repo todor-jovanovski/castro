@@ -1,6 +1,7 @@
 // What a built Castro package records about itself in its package.json, for installing it (ADR-0016, ADR-0017).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BUILD_ID_PATTERN } from "./install-layout.ts";
 import { isRuntimePin, NEOVIM, NODE, type RuntimePin } from "./runtimes.ts";
 
 /** A built Castro package, as `npm run build` lays it out in dist/castro. */
@@ -17,9 +18,6 @@ export interface CastroPackage {
 	/** Its Neovim plugin folder's id, which the plugin lockfile and the Neovim decide (ADR-0018). */
 	editorPlugins: string;
 }
-
-/** A build id names a folder and is read by the launcher's shell, so it keeps to the characters versions use. */
-export const BUILD_ID_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
 
 export function readCastroPackage(dir: string): CastroPackage {
 	const manifestPath = join(dir, "package.json");

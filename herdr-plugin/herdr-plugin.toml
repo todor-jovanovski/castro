@@ -1,0 +1,60 @@
+# Castro's herdr plugin (docs/SPEC.md, "Processes"). Every installed version of Castro holds one, and the version that
+# is current is the one herdr has linked, so its commands run that version's castro through ./castro.
+id = "castro"
+name = "Castro"
+# The build writes the build's id here.
+version = "development"
+min_herdr_version = "0.9.4"
+description = "The editor pane, Ctrl+clicked file links, and stopping editor servers no open workspace uses"
+platforms = ["macos"]
+
+[[actions]]
+id = "open-editor"
+title = "Open the editor"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "open-editor"]
+
+[[actions]]
+id = "open-editor-beside"
+title = "Bring the editor beside this pane"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "open-editor-beside"]
+
+[[actions]]
+id = "open-link"
+title = "Open a clicked file link in the editor"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "open-link"]
+
+[[link_handlers]]
+id = "castro-links"
+title = "Open Castro's file links in the editor"
+pattern = "^castro:"
+action = "open-link"
+
+[[link_handlers]]
+id = "file-links"
+title = "Open file links in the editor"
+pattern = "^file://"
+action = "open-link"
+
+# Panes run in the folder they are opened in, so this one finds ./castro through the plugin's folder.
+[[panes]]
+id = "editor"
+title = "editor"
+placement = "tab"
+command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\" editor"]
+
+# herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying
+# so: each of these tells every editor server which workspaces are open.
+[[events]]
+on = "workspace.closed"
+command = ["./castro", "__herdr", "tidy"]
+
+[[events]]
+on = "pane.exited"
+command = ["./castro", "__herdr", "tidy"]
+
+# Brings back the editors herdr's restart ended, and does the same.
+[[startup]]
+command = ["./castro", "__herdr", "startup"]

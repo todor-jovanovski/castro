@@ -1,7 +1,8 @@
 // Installing the built package as you would, on the real pinned Node (ADR-0004, ADR-0016).
 
-import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
@@ -31,6 +32,13 @@ function shellEnv(sandbox: CastroSandbox): Record<string, string> {
 		CASTRO_NODE_MIRROR: nodeMirror,
 		CASTRO_NEOVIM_MIRROR: neovimMirror,
 	};
+}
+
+/** The herdr the tests run, on the PATH they were started with. */
+function herdrProgram(): string {
+	const found = spawnSync("/bin/sh", ["-c", "command -v herdr"], { encoding: "utf8" }).stdout.trim();
+	if (!found) throw new Error("The tests need herdr on the PATH");
+	return found;
 }
 
 /** Installs the built package as you first would, by running it from its folder. */
@@ -128,6 +136,39 @@ describe.concurrent("castro update --from", () => {
 		} finally {
 			registry.close();
 		}
+	});
+
+	test("links herdr's plugin from the version that becomes current, which castro doctor puts back when it drifts", async ({
+		sandbox,
+	}) => {
+		const env = { ...shellEnv(sandbox), PATH: `${shellEnv(sandbox).PATH}:${dirname(herdrProgram())}` };
+		const installed = await install(sandbox, env);
+		expect(installed.stdout).toContain(`herdr has no plugin of Castro's registered; linked it from Castro ${build}.`);
+		const doctor = () => sandbox.exec("castro", ["doctor"], { env });
+		expect((await doctor()).stdout).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.\n`);
+
+		// As when you link a checkout's plugin to try it.
+		const checkout = join(sandbox.root, "checkout-plugin");
+		cpSync(join(castroPackage, "herdr-plugin"), checkout, { recursive: true });
+		const herdrEnv = { HOME: sandbox.home, PATH: env.PATH };
+		expect(spawnSync("herdr", ["plugin", "link", checkout], { env: herdrEnv }).status).toBe(0);
+		const fixed = await doctor();
+		expect(fixed.status).toBe(0);
+		expect(fixed.stdout).toBe(
+			`fixed  herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}, not Castro ${build}; linked it from Castro ${build}.\n`,
+		);
+		expect((await doctor()).stdout).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.\n`);
+		expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
+			`doctor: herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}`,
+		);
+	});
+
+	test("castro doctor says when herdr is not installed, which it needs nothing from", async ({ sandbox }) => {
+		const env = shellEnv(sandbox);
+		await install(sandbox, env);
+		const doctor = await sandbox.exec("castro", ["doctor"], { env });
+		expect(doctor.status).toBe(0);
+		expect(doctor.stdout).toBe("ok  herdr plugin: herdr is not installed, so Castro registers no herdr plugin.\n");
 	});
 
 	test("says Castro has no releases to update from yet, and where pi comes from", async ({ sandbox }) => {

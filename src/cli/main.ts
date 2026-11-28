@@ -31,9 +31,19 @@ switch (routeCommand(args)) {
 		await runEditor(args.slice(1));
 		break;
 	}
+	case "doctor": {
+		const { runDoctor } = await import("./doctor.ts");
+		await runDoctor(args.slice(1));
+		break;
+	}
 	case "editor-step": {
 		const { runEditorStep } = await import("./editor-step.ts");
 		await runEditorStep(args.slice(1));
+		break;
+	}
+	case "herdr-step": {
+		const { runHerdrStep } = await import("./herdr-step.ts");
+		await runHerdrStep(args.slice(1));
 		break;
 	}
 	case "pi":

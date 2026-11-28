@@ -8,6 +8,7 @@
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
+//   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
 // It builds in a staging folder and moves the result into place, so a failed or interrupted build leaves the last
 // good package, never half of one.
 import {
@@ -50,6 +51,7 @@ await withBuildLock(() => {
 		join(staging, "node_modules"),
 	);
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
+	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 
 	rmSync(packageDir, { recursive: true, force: true });
@@ -59,6 +61,16 @@ await withBuildLock(() => {
 		`Built ${relative(repoDir, packageDir)} (${castroBuild}) on pi ${piBuild.version}, Node ${node.version} and Neovim ${neovim.version}, with ${runtimePackages.join(", ")}`,
 	);
 });
+
+/** Copies the herdr plugin, with this build's id as its version, which herdr shows for the plugin it has linked. */
+function copyHerdrPlugin(to: string, castroBuild: string): void {
+	cpSync(join(repoDir, "herdr-plugin"), to, { recursive: true });
+	const manifest = join(to, "herdr-plugin.toml");
+	const text = readFileSync(manifest, "utf8");
+	const versioned = text.replace(/^version = ".*"$/m, `version = "${castroBuild}"`);
+	if (versioned === text) throw new Error("herdr-plugin/herdr-plugin.toml has no version line for the build to set");
+	writeFileSync(manifest, versioned);
+}
 
 /**
  * Copies pi's npm package without its unbundled modules, which the bundle replaces.

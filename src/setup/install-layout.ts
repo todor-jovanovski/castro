@@ -17,8 +17,12 @@
 //   ~/.castro/language-servers.json             the language servers you added
 // The launcher's contract with every version is `current`, versions/<build>/node/bin/node and
 // versions/<build>/bin/castro.js, so any version's launcher starts any other version.
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+/** A build id names a folder and is read by the launcher's shell, so it keeps to the characters versions use. */
+export const BUILD_ID_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
 
 export interface InstallLayout {
 	/** The home folder it is in. */
@@ -76,4 +80,24 @@ export function versionNode(layout: InstallLayout, build: string): string {
 /** The Neovim a version runs, through its `neovim` link. */
 export function versionNeovim(layout: InstallLayout, build: string): string {
 	return join(versionDir(layout, build), "neovim", "bin", "nvim");
+}
+
+export function readCurrent(layout: InstallLayout): string | undefined {
+	return readBuildFile(layout.currentFile);
+}
+
+export function readPrevious(layout: InstallLayout): string | undefined {
+	return readBuildFile(layout.previousFile);
+}
+
+function readBuildFile(path: string): string | undefined {
+	let build: string;
+	try {
+		build = readFileSync(path, "utf8").trim();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+	if (!BUILD_ID_PATTERN.test(build)) throw new Error(`${path} names no valid version: ${build}`);
+	return build;
 }

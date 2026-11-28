@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { styleText } from "node:util";
+import { herdrCli } from "../herdr/plugin.ts";
 import { readCastroPackage } from "../setup/castro-package.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { installVersion, rollback } from "../setup/installer.ts";
@@ -82,7 +83,7 @@ async function updateCastro(from: string | undefined, force: boolean): Promise<v
 		);
 	}
 	const pkg = readCastroPackage(resolve(from));
-	await installVersion(installLayout(), pkg, { force, log: (line) => console.log(line) });
+	await installVersion(installLayout(), pkg, { force, log: (line) => console.log(line), herdr: herdrCli() });
 }
 
 export async function runRollback(args: readonly string[]): Promise<void> {
@@ -96,7 +97,7 @@ export async function runRollback(args: readonly string[]): Promise<void> {
 		return;
 	}
 	try {
-		await rollback(installLayout(), { log: (line) => console.log(line) });
+		await rollback(installLayout(), { log: (line) => console.log(line), herdr: herdrCli() });
 	} catch (error) {
 		console.error(`castro rollback: ${(error as Error).message}`);
 		process.exitCode = 1;

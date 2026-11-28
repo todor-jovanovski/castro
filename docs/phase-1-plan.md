@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 to 4 are done, and milestone 5 is next.
+Status: every decision below is made; milestones 1 to 4 are done, and milestone 5 is built and waits for its manual check.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.

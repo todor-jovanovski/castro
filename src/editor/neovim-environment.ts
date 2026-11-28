@@ -36,6 +36,8 @@ export interface NeovimSettings {
 	workspace?: Workspace;
 	/** For an editor server: Castro's log. */
 	logFile?: string;
+	/** For an editor server: the folder its workspace's set-aside changes live in. */
+	setAsideDir?: string;
 	/** For an editor server: how long it stays up unused. */
 	idleStopMs?: number;
 	package?: string;

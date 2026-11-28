@@ -17,6 +17,7 @@ export default defineConfig({
 					name: "unit",
 					include: ["src/**/*.test.ts", "build/**/*.test.ts"],
 					setupFiles: ["test/support/unit-home.ts"],
+					globalSetup: ["test/support/herdr-registry-guard.ts"],
 				},
 			},
 			{
@@ -28,6 +29,7 @@ export default defineConfig({
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
 						"test/support/editor-plugins.ts",
+						"test/support/herdr-registry-guard.ts",
 					],
 					testTimeout: 60_000,
 				},
@@ -41,6 +43,7 @@ export default defineConfig({
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
 						"test/support/editor-plugins.ts",
+						"test/support/herdr-registry-guard.ts",
 					],
 					testTimeout: 30_000,
 				},

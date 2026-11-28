@@ -77,6 +77,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's Neovim keeps its own data, state and cache, such as undo history, in `~/.castro/nvim`, and never reads or writes your own Neovim's folders; the programs it starts get your environment as `castro` was started with it.
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
+- The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits or herdr no longer has the pane.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
@@ -150,6 +151,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - From the editor, one key sends the selection, an error or the current debugger frame into your next message.
 - File references in agent output are links: Ctrl+click opens the file at that line in your editor.
   It is the editor of the workspace you clicked in, whichever checkout holds the file, so a click never starts a second editor server and each herdr workspace keeps one editor; a file from another checkout gets only what this workspace's language servers make of it.
+  A link to a folder shows it in the editor's file explorer, and one to a file the editor cannot show, such as an image or a PDF, opens it in its default app.
+  The same `file://` links other programs print, such as `ls --hyperlink`'s, open the same way when they name this Mac.
   Castro makes every file link itself, both `path:line` references in the agent's text and the paths in tool headers, and gives them a `castro:` address that no app claims.
   A plain click on one therefore does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
   The links only change what is displayed: the session and the model's context keep the plain text.
@@ -287,12 +290,13 @@ Memory loads once at session start and does not change mid-session, so the provi
   `:CastroStop` sets unsaved changes aside and says what of yours keeps it running, if anything (a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them and the unsaved changes as `:qall!` does; both wait for a tool Castro is installing.
 - An editor server's current folder is its workspace's root, whichever folder `castro editor` ran in, so a relative path means the same file in every editor attached to it and to every agent.
 - Each editor server remembers the herdr workspaces that use it: a Castro command run in a herdr pane, such as `castro editor`, the editor pane, a link click or an agent's request, names its herdr session and workspace when it claims the editor server.
-- The herdr plugin stops an editor server once no herdr workspace that used it is open and no editor is attached.
+- The herdr plugin stops an editor server once no herdr workspace that used it is open and no editor is attached; one whose stop a debug session, a running terminal job or a tool being installed holds off keeps running, and its idle stop handles it later.
   herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying so, so the plugin compares what editor servers remember with the herdr session's open workspaces whenever a workspace closes, a pane's program exits and herdr starts.
   Each herdr session forgets only its own workspaces, and an editor server never used from herdr is never stopped by it.
 - An editor server that stops, on its own, through the herdr plugin or with `:CastroStop`, first sets its unsaved changes aside, those in buffers with no file included, so it holds no memory and no Castro version for them, and they survive a restart of the Mac.
-  The next editor server of that workspace restores them as unsaved changes and says so.
-  When a file changed on disk since its changes were set aside, as after a `git pull`, Castro never puts them over it silently: it says so and shows the two side by side.
+  One whose changes cannot be set aside, as on a full disk, keeps running and says why.
+  The next editor server of that workspace restores them as unsaved changes, with their undo history, and says so in the first editor that attaches.
+  When a file changed on disk since its changes were set aside, as after a `git pull`, or while they were unsaved, Castro never puts them over it silently: it says so and shows the file on disk beside them, in a tab of their own, until you save them.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
   An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
   It never stops while it holds a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later; unsaved changes do not keep it running, since they are set aside.
@@ -306,14 +310,17 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A herdr workspace shows its editor in one editor pane, which runs `castro editor` and so closes when you quit the editor.
   Castro finds it by what it runs, a Neovim attached to the workspace's editor server, wherever you moved it, so a `castro editor` you typed yourself counts too.
 - Opening the editor, from its action, its shortcut or a link click, focuses the editor pane, or opens one in a tab of its own named "editor" when there is none.
-  Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there.
+  Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there; one already in the tab you are in is focused where it is.
+  When a herdr workspace has no editor pane, the editor opens on the workspace of the folder the pane you are in runs in.
 - herdr keeps a copy of a linked plugin's manifest, at the path it had when it was linked, so `castro update`, `castro update --from` and `castro rollback` link the plugin again from the version that becomes current, keeping it enabled or disabled as you left it, and unlink it on a rollback to a version without one.
+  herdr links plugins whether or not it runs, but unlinks them only while it runs, so an unlink herdr refused is left to `castro doctor` and the check after an agent starts, which keep that version meanwhile.
   Its scripts run their own version's `castro`, the version whose plugin is registered is never pruned, and without herdr nothing is registered.
   After an agent session starts, Castro checks in the background that the plugin is registered from the current version, and links it again if not, as after herdr is installed after Castro.
 - `castro doctor` checks every place Castro reaches into another tool or keeps state that can drift, says what it found, and fixes it: the herdr plugin's registration, and, from the milestones that add them, the herdr and WezTerm keymap sections and the like.
   Every check Castro makes on its own, such as the plugin check after an agent starts, is one of `castro doctor`'s, so the two never disagree.
 - When herdr's server restarts, its panes come back as shells in their folders, and editor servers, being detached, keep running.
   Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, so the editor returns where you left it, showing what you left.
+  In the plugin's editor pane it runs as the shell's own program, so that pane still closes when you quit the editor; where you typed `castro editor` yourself, it runs as a command, and quitting leaves the shell.
 
 ## Repository and tooling
 
@@ -494,9 +501,33 @@ The fourth milestone, editor servers and the Neovim configuration, found more, o
 - snacks.nvim makes its picker the one `vim.ui.select` shows only when the first editor attaches.
 - roslyn.nvim forgets the selected solution whenever a Roslyn exits, as one does on switching, so Castro's choice overrides it.
 - `:q` in the last window of an editor attached with `--remote-ui` stops the editor server, so Castro's quit commands detach the editor instead.
-- Loading a file with `bufload`, as the agent will, while another Neovim has it open still stops at the swap file's prompt in 0.12.4, which holds every request; `:edit` does not, since Neovim's own handler opens such a file read-only.
+- Loading a file with `bufload`, as the agent will, while another Neovim has it open fails with the swap file's E325 unless 'shortmess' holds A; Castro's configuration sets it, and then the file loads beside the other's swap file, not read-only, even with an editor attached (checked in milestone 5); `:edit` opens such a file read-only through Neovim's own handler.
 - A git hook's `GIT_INDEX_FILE` and `GIT_DIR` reach every git command started under it, so Castro's workspace detection and the tests that commit drop the variables that point git at a repository.
 - Installing the plugins and compiling the 28 parsers of the configured languages takes about a minute and a half the first time; the Neovim tests take about 20 s once the tools are in `.build`.
+
+The fifth milestone, the herdr plugin, confirmed what herdr 0.9.4's documentation and source said, in throwaway herdr sessions, and found more ([herdr-plugin](../herdr-plugin/), [src/herdr](../src/herdr/), [test/e2e](../test/e2e/)).
+
+- A linked plugin's manifest is copied into herdr's registry, `plugins.json`, with its path resolved; linking the same id again replaces it, taking its enabled state from the link.
+  `herdr plugin link` and `plugin list` work while no herdr server runs, reading and writing the registry, but `plugin unlink`, `enable` and `disable` need a running server.
+- herdr's CLI fails outright, rather than working without a server, when the socket in a home folder would pass macOS's 104-byte limit, so tests that run it keep their home folders under `/tmp`.
+- A plugin's commands run in the plugin's folder, where a relative program with a slash is found; a plugin pane's command runs in the folder the pane opens in, so Castro's editor pane finds the plugin's folder through `HERDR_PLUGIN_ROOT`.
+- Every pane and plugin command gets the herdr server's socket in `HERDR_SOCKET_PATH`, which names its session and is the same after herdr restarts, so Castro names a herdr session by it; a plugin pane also gets `HERDR_PLUGIN_ID` and `HERDR_PLUGIN_ENTRYPOINT_ID`.
+- A tab a plugin pane opens is numbered, not named, so the plugin names it; `pane move` into the tab the pane is already in changes nothing, and moving a tab's only pane away closes the tab.
+- Focusing a pane by its id is in the socket API (`pane.focus`), not the CLI, which only focuses by direction, so the plugin's commands use the socket API: one JSON request per connection, answered with one line.
+- `workspace.closed` comes once the workspace is gone, with its id and label and no folder; closing a workspace emits no `pane.closed` for its panes, and a workspace whose last pane's program exits goes with only `pane.exited`.
+  No hook runs while the server stops.
+- herdr reuses the id of a workspace that is gone for the next one created, so an editor server can take a closed workspace for open when a new one gets its id before the plugin's hook lists them; that keeps it running only until its idle stop.
+- After a restart, panes come back as shells in their folders under the same ids and titles, the plugin's own panes included, and the startup hook runs once the session is restored, before any client attaches; a command sent to a restored shell then runs.
+- `pane process-info` gives each foreground process's arguments, except those of one that changed its title, such as castro's own Node, so the editor pane is found by its Neovim.
+- Ctrl+click on a `castro:` link in a pane opens the file in that workspace's editor from end to end, with the address intact.
+
+On Neovim 0.12.4, it found:
+
+- `:checktime` run from Lua or over RPC waits until Neovim next waits for a key, so Castro keeps for itself the time and size each buffer's file had when the buffer last read or wrote it, to tell a file that changed while its changes were unsaved.
+- `:wundo` and `:rundo` carry a buffer's undo history across editor servers, since `:rundo` takes it onto the very text it was written for.
+- `:drop +{line}` puts the jump on the jumplist from wherever it came; moving the cursor after `:drop` instead, with 'jumpoptions' holding view, also leaves the line the file opened at.
+- Keys sent with `nvim_input` are taken between requests, never within one, so leaving insert, visual or command-line mode takes a request of its own before the file opens.
+- A nil sent over RPC arrives in Lua as `vim.NIL`, which is truthy, so Castro's Lua takes it for nil wherever castro may send one.
 
 ### Phase 1: a skeleton for daily use
 

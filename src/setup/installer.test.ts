@@ -20,9 +20,10 @@ import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type LockedTool, toolFolderName } from "../editor/tools/lockfile.ts";
+import { checkHerdrPlugin } from "../herdr/plugin.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
-import { type InstallLayout, installLayout, versionDir } from "./install-layout.ts";
-import { installVersion, readCurrent, readPrevious, rollback } from "./installer.ts";
+import { type InstallLayout, installLayout, readCurrent, readPrevious, versionDir } from "./install-layout.ts";
+import { installVersion, rollback } from "./installer.ts";
 import { PROCESS_TITLE } from "./running.ts";
 import {
 	currentPlatform,
@@ -71,7 +72,8 @@ beforeAll(() => {
 afterAll(() => rmSync(releases, { recursive: true, force: true }));
 
 beforeEach(() => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "castro-installer-")));
+	// Short, since herdr's CLI fails outright when the socket in a home folder would pass macOS's 104 bytes.
+	root = realpathSync(mkdtempSync("/tmp/castro-installer-"));
 	home = join(root, "home");
 	mkdirSync(home);
 	layout = installLayout(home);
@@ -120,9 +122,17 @@ function fakePackage(
 	node: RuntimePin = pin,
 	editorPlugins = "0123456789abcdef",
 	tools: Record<string, LockedTool> = {},
+	{ herdrPlugin = true }: { herdrPlugin?: boolean } = {},
 ): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
+	if (herdrPlugin) {
+		mkdirSync(join(dir, "herdr-plugin"), { recursive: true });
+		writeFileSync(
+			join(dir, "herdr-plugin", "herdr-plugin.toml"),
+			`id = "castro"\nname = "Castro"\nversion = "${build}"\nmin_herdr_version = "0.9.4"\nplatforms = ["macos"]\n`,
+		);
+	}
 	mkdirSync(join(dir, "nvim"), { recursive: true });
 	writeFileSync(join(dir, "nvim", "nvim-pack-lock.json"), `{ "plugins": {} }\n`);
 	const registry = { tag: "2026-01-01-test", url: "https://example.com/registry.json.zip", sha256: "0".repeat(64) };
@@ -392,6 +402,110 @@ describe("installVersion", SPAWNS, () => {
 		symlinkSync(layout.launcher, layout.entryPoint);
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 		expect(runCastro("--version").stdout).toBe("castro 0.1.0+aaaaaaa\n");
+	});
+});
+
+describe("the herdr plugin", SPAWNS, () => {
+	// herdr's CLI links and lists plugins in the home folder's registry even while no herdr server runs.
+	const herdr = () => ({ bin: "herdr", env: { HOME: home, PATH: process.env.PATH } });
+	const herdrRun = (...args: string[]) => spawnSync("herdr", args, { encoding: "utf8", env: herdr().env });
+	const registered = () => {
+		const list = herdrRun("plugin", "list", "--plugin", "castro", "--json");
+		const [plugin] = (JSON.parse(list.stdout) as { result: { plugins: { manifest_path: string; enabled: boolean }[] } })
+			.result.plugins;
+		return plugin && { manifest: plugin.manifest_path, enabled: plugin.enabled };
+	};
+	const manifestOf = (build: string) =>
+		realpathSync(join(versionDir(layout, build), "herdr-plugin", "herdr-plugin.toml"));
+
+	/** A herdr server for the home folder, which unlinking a plugin needs. */
+	async function withHerdrServer(run: () => Promise<void>): Promise<void> {
+		const config = join(home, ".config", "herdr");
+		mkdirSync(config, { recursive: true });
+		writeFileSync(
+			join(config, "config.toml"),
+			"onboarding = false\n\n[update]\nversion_check = false\nmanifest_check = false\n",
+		);
+		const server = spawn("herdr", ["server"], { env: herdr().env, stdio: "ignore" });
+		try {
+			const deadline = Date.now() + 10_000;
+			while (herdrRun("workspace", "list").status !== 0) {
+				if (Date.now() > deadline) throw new Error("herdr's server did not start");
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			await run();
+		} finally {
+			herdrRun("server", "stop");
+			await new Promise((resolve) => (server.exitCode === null ? server.once("exit", resolve) : resolve(null)));
+		}
+	}
+
+	it("is linked from each version that becomes current, and stays disabled once you disable it", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options({ herdr: herdr() }));
+		expect(registered()).toEqual({ manifest: manifestOf("0.1.0+aaaaaaa"), enabled: true });
+		expect(lines).toContain("herdr has no plugin of Castro's registered; linked it from Castro 0.1.0+aaaaaaa.");
+
+		// As herdr plugin disable does, which needs a running herdr.
+		herdrRun("plugin", "link", manifestOf("0.1.0+aaaaaaa"), "--disabled");
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options({ herdr: herdr() }));
+		expect(registered()).toEqual({ manifest: manifestOf("0.1.0+bbbbbbb"), enabled: false });
+
+		await rollback(layout, options({ herdr: herdr() }));
+		expect(registered()).toEqual({ manifest: manifestOf("0.1.0+aaaaaaa"), enabled: false });
+		expect(lines).toContain(
+			"herdr has the plugin registered from Castro 0.1.0+bbbbbbb, not Castro 0.1.0+aaaaaaa; linked it from Castro 0.1.0+aaaaaaa, disabled as you left it.",
+		);
+	});
+
+	it("is unlinked on a rollback to a version without one, once herdr runs", async () => {
+		const withoutPlugin = fakePackage("0.1.0+aaaaaaa", pin, undefined, {}, { herdrPlugin: false });
+		await installVersion(layout, withoutPlugin, options({ herdr: herdr() }));
+		expect(registered()).toBeUndefined();
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options({ herdr: herdr() }));
+		expect(registered()?.manifest).toBe(manifestOf("0.1.0+bbbbbbb"));
+
+		await rollback(layout, options({ herdr: herdr() }));
+		const problem =
+			"Castro 0.1.0+aaaaaaa has no herdr plugin, but herdr has the plugin registered from Castro 0.1.0+bbbbbbb";
+		expect(lines).toContain(
+			`${problem}, and fixing it failed: herdr unlinks a plugin only while it runs, so castro doctor does once herdr runs`,
+		);
+		await withHerdrServer(async () => {
+			expect((await checkHerdrPlugin(layout, herdr())).message).toBe(`${problem}; unlinked it.`);
+		});
+		expect(registered()).toBeUndefined();
+	});
+
+	it("keeps the version herdr has the plugin of registered, which runs its scripts", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options({ herdr: herdr() }));
+		// A herdr that lists plugins but fails to link them, so the plugin stays registered from the first version.
+		const failing = join(root, "failing-herdr");
+		writeFileSync(
+			failing,
+			`#!/bin/sh\nif [ "$2" = link ]; then echo '{"error":{"code":"x","message":"no link today"}}' >&2; exit 1; fi\nexec herdr "$@"\n`,
+		);
+		chmodSync(failing, 0o755);
+		const failingHerdr = { bin: failing, env: herdr().env };
+		for (const build of ["0.1.0+bbbbbbb", "0.1.0+ccccccc", "0.1.0+ddddddd"]) {
+			await installVersion(layout, fakePackage(build), options({ herdr: failingHerdr }));
+		}
+		expect(readdirSync(layout.versionsDir).sort()).toEqual(["0.1.0+aaaaaaa", "0.1.0+ccccccc", "0.1.0+ddddddd"]);
+		expect(lines).toContain(
+			"herdr has the plugin registered from Castro 0.1.0+aaaaaaa, not Castro 0.1.0+ddddddd, and fixing it failed: no link today",
+		);
+
+		await installVersion(layout, fakePackage("0.1.0+eeeeeee"), options({ herdr: herdr() }));
+		expect(readdirSync(layout.versionsDir).sort()).toEqual(["0.1.0+ddddddd", "0.1.0+eeeeeee"]);
+	});
+
+	it("is not registered without herdr", async () => {
+		await installVersion(
+			layout,
+			fakePackage("0.1.0+aaaaaaa"),
+			options({ herdr: { bin: join(root, "no-herdr"), env: herdr().env } }),
+		);
+		expect(registered()).toBeUndefined();
+		expect(readCurrent(layout)).toBe("0.1.0+aaaaaaa");
 	});
 });
 

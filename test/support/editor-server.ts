@@ -1,10 +1,12 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
+import { setAsideDir } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
+import { logFile } from "../../src/log.ts";
 
 export interface TestEditorServerOptions {
 	/** Castro's Neovim. */
@@ -58,6 +60,7 @@ export class TestEditorServer {
 		// test's editor server gets a folder of its own, short enough for macOS's socket paths, and a daemon that exits
 		// with its last editor server.
 		const temporary = realpathSync(mkdtempSync("/tmp/castro-t-"));
+		const workspace = workspaceOf(join(home, options.cwd ?? ""), home);
 		const env = neovimEnvironment(
 			{
 				PATH: process.env.PATH,
@@ -72,7 +75,9 @@ export class TestEditorServer {
 				castro: options.castro,
 				toolsDir: options.toolsDir,
 				languageServers: join(home, ".castro", "language-servers.json"),
-				workspace: workspaceOf(join(home, options.cwd ?? ""), home),
+				workspace,
+				logFile: logFile(home),
+				setAsideDir: setAsideDir(workspace.root, home),
 			},
 		);
 		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {
@@ -107,14 +112,30 @@ export class TestEditorServer {
 
 	/** Stops Neovim, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
+		// What it has castro do, such as installing a tool, outlives it, and would write into the folders removed below.
+		const steps = this.#process.pid === undefined ? [] : childrenOf(this.#process.pid);
 		if (this.#process.exitCode === null && this.#process.signalCode === null) {
 			if (!this.#process.killed) this.#process.kill("SIGTERM");
 			const timer = setTimeout(() => this.#process.kill("SIGKILL"), 5000);
 			await this.exited;
 			clearTimeout(timer);
 		}
+		for (const pid of steps) {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {}
+		}
 		// Language servers the editor server started can still be writing as they exit.
 		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
+}
+
+/** The processes a process started that still run. */
+function childrenOf(pid: number): number[] {
+	const listed = spawnSync("/usr/bin/pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout ?? "";
+	return listed
+		.split("\n")
+		.map(Number)
+		.filter((child) => Number.isSafeInteger(child) && child > 0);
 }

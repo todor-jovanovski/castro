@@ -14,6 +14,7 @@ Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experim
 - [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 is built, in order.
 - [src](src/): the `castro` command and Castro's code inside pi.
 - [nvim](nvim/): Castro's Neovim configuration.
+- [herdr-plugin](herdr-plugin/): Castro's herdr plugin, whose commands call `castro`.
 - [build](build/): the build, with pi's build script and Castro's patch to it.
 - [test](test/): the pi integration, Neovim and end-to-end tests, and their harnesses; unit tests sit next to their code.
 - [experiments](experiments/): the throwaway Phase 0 experiments.

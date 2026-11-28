@@ -1,7 +1,8 @@
 // Editor servers (ADR-0002, ADR-0011): the first command that needs a workspace's editor server starts it, detached,
 // listening at a socket derived from the workspace, under a lock so two commands never start two; a command that
 // finds it dead starts a new one. Each keeps a record beside its socket, which commands check before trusting the
-// socket, and which pruning reads to keep the version an editor server runs.
+// socket, and which pruning reads to keep the version an editor server runs. A command run in a herdr pane names the
+// herdr workspace it claims the editor server for, which the herdr plugin stops it by (src/herdr/tidy.ts).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -60,17 +61,33 @@ export interface EditorServerRuntime {
 	env: NodeJS.ProcessEnv;
 }
 
+/** The herdr workspace a command uses an editor server for, in the herdr session whose socket it names. */
+export interface HerdrUse {
+	session: string;
+	workspace: string;
+}
+
 export const DEFAULT_IDLE_STOP_MS = 3 * 60 * 60 * 1000;
 
 /** macOS's limit on a socket's path, less its terminating zero. */
 const MAX_SOCKET_PATH = 103;
+
+/** What names a workspace's editor server's files: the first 16 hex digits of the SHA-256 of the workspace's root. */
+function editorServerId(root: string): string {
+	return createHash("sha256").update(root).digest("hex").slice(0, 16);
+}
+
+/** Where a workspace's set-aside changes live, named like its editor server's socket, until the next one restores them. */
+export function setAsideDir(root: string, home: string = homedir()): string {
+	return join(home, ".castro", "set-aside", editorServerId(root));
+}
 
 /** Where a workspace's editor server listens and keeps its record and its log. */
 export function editorServerPaths(
 	root: string,
 	home: string = homedir(),
 ): { socket: string; record: string; log: string; lock: string } {
-	const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
+	const id = editorServerId(root);
 	let dir = join(home, ".castro", "editor-servers");
 	if (join(dir, `${id}.sock`).length > MAX_SOCKET_PATH) dir = `/tmp/castro-${userInfo().uid}`;
 	return {
@@ -131,6 +148,7 @@ const CLAIM_TIMEOUT_MS = 30_000;
 async function claimExisting(
 	root: string,
 	home: string,
+	use: HerdrUse | undefined,
 	timeoutMs = CLAIM_TIMEOUT_MS,
 ): Promise<EditorServerRecord | undefined | "stopping"> {
 	const paths = editorServerPaths(root, home);
@@ -156,7 +174,7 @@ async function claimExisting(
 		connection = await Promise.race([EditorConnection.connect(paths.socket).catch(() => undefined), timeout]);
 		if (!connection) return undefined;
 		const answer = await Promise.race([
-			connection.request<string>("nvim_exec_lua", ["return require('castro.idle').claim()", []]),
+			connection.request<string>("nvim_exec_lua", ["return require('castro.idle').claim(...)", use ? [use] : []]),
 			timeout,
 		]);
 		return answer === "ok" ? record : "stopping";
@@ -167,15 +185,16 @@ async function claimExisting(
 }
 
 /**
- * The workspace's editor server, claimed for use: the running one, or one started now. A dead one, or one stopping
- * itself, is replaced.
+ * The workspace's editor server, claimed for use, for the herdr workspace named if any: the running one, or one
+ * started now. A dead one, or one stopping itself, is replaced.
  */
 export async function ensureEditorServer(
 	workspace: Workspace,
 	runtime: EditorServerRuntime,
+	use?: HerdrUse,
 ): Promise<EditorServerRecord> {
 	const { home } = runtime;
-	const existing = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
+	const existing = await claimExisting(workspace.root, home, use, runtime.claimTimeoutMs);
 	if (existing && existing !== "stopping") return existing;
 
 	const paths = editorServerPaths(workspace.root, home);
@@ -191,7 +210,7 @@ export async function ensureEditorServer(
 	});
 	try {
 		// Started by the command that held the lock before this one.
-		const claimed = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
+		const claimed = await claimExisting(workspace.root, home, use, runtime.claimTimeoutMs);
 		if (claimed && claimed !== "stopping") return claimed;
 		await waitForExit(readRecord(paths.record));
 		const previous = readRecord(paths.record);
@@ -201,7 +220,7 @@ export async function ensureEditorServer(
 		rmSync(paths.record, { force: true });
 		rmSync(paths.socket, { force: true });
 		const record = await start(workspace, runtime, paths);
-		const claim = await claimExisting(workspace.root, home, runtime.claimTimeoutMs);
+		const claim = await claimExisting(workspace.root, home, use, runtime.claimTimeoutMs);
 		if (!claim || claim === "stopping")
 			throw new Error(`The editor server for ${workspace.root} stopped as it started`);
 		return record;
@@ -246,6 +265,7 @@ async function start(
 			languageServers: runtime.languageServers,
 			workspace,
 			logFile: logFile(runtime.home),
+			setAsideDir: setAsideDir(workspace.root, runtime.home),
 			idleStopMs: runtime.idleStopMs ?? DEFAULT_IDLE_STOP_MS,
 		},
 	);

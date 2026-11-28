@@ -45,8 +45,11 @@ end
 -- An editor server, and the editors attached to it.
 require("castro.options")
 plugins.load(castro.plugins)
+require("castro.log").setup(castro)
 require("castro.tools").setup(castro)
+require("castro.set_aside").setup(castro)
 require("castro.idle").setup(castro)
+require("castro.herdr").setup()
 require("castro.attached").setup()
 require("castro.treesitter").setup(castro.plugins)
 require("castro.treesitter").highlight()
@@ -54,3 +57,5 @@ require("castro.editing").setup()
 require("castro.csharp").setup(castro)
 require("castro.languages").setup()
 require("castro.added_servers").setup(castro)
+-- Last, so the buffers it restores get everything above, such as their language servers.
+require("castro.set_aside").restore()

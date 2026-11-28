@@ -1,16 +1,11 @@
 // herdr reporting with castro installed as you would have it (spec: findings for experiment 4).
-import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
 import { TestHerdr } from "../support/herdr.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
-
-const castroPackage = inject("castroPackage");
-const nodeMirror = inject("nodeMirror");
-const neovimMirror = inject("neovimMirror");
+import { installCastro } from "./fixtures.ts";
 
 interface PaneInfo {
 	agent?: string;
@@ -29,7 +24,7 @@ const test = base.extend<{ herdr: TestHerdr }>({
 		);
 		const herdr = await TestHerdr.start({ CASTRO_TEST_SCRIPT: script, PI_OFFLINE: "1", PI_TELEMETRY: "0" });
 		try {
-			installCastro(herdr);
+			installCastroWithScriptedModel(herdr);
 			await use(herdr);
 		} finally {
 			await herdr.stop();
@@ -39,12 +34,8 @@ const test = base.extend<{ herdr: TestHerdr }>({
 });
 
 /** Installs castro into herdr's home, as you would, with the scripted test model. */
-function installCastro(herdr: TestHerdr): void {
-	seedEditorPlugins(herdr.home, castroPackage);
-	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
-		env: { HOME: herdr.home, PATH: herdr.env.PATH, CASTRO_NODE_MIRROR: nodeMirror, CASTRO_NEOVIM_MIRROR: neovimMirror },
-		stdio: "pipe",
-	});
+function installCastroWithScriptedModel(herdr: TestHerdr): void {
+	installCastro(herdr);
 	const agentDir = join(herdr.home, ".castro", "agent");
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	copyFileSync(TEST_EXTENSION, join(agentDir, "extensions", "castro-test.ts"));
@@ -146,5 +137,31 @@ describe("castro in a herdr pane", () => {
 		const log = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
 		expect(log).toMatch(/herdr: reported idle in w\d+:p\d+\n/);
 		expect(log).toMatch(/herdr: released the pane in w\d+:p\d+\n/);
+	});
+
+	test("links herdr's plugin again once an agent starts, as after herdr is installed after Castro", async ({
+		herdr,
+	}) => {
+		await herdr.cli("plugin", "unlink", "castro");
+		const pane = await newPane(herdr);
+		await herdr.cli("pane", "run", pane, CASTRO);
+		await waitFor(herdr, pane, "idle");
+		const { build } = (
+			JSON.parse(readFileSync(join(inject("castroPackage"), "package.json"), "utf8")) as { castro: { build: string } }
+		).castro;
+		const registered = async () =>
+			(await herdr.cli<{ plugins: { manifest_path: string }[] }>("plugin", "list", "--json")).plugins;
+		const deadline = Date.now() + 15_000;
+		while ((await registered()).length === 0) {
+			if (Date.now() > deadline) throw new Error("castro never linked its herdr plugin again");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		const plugins = await registered();
+		expect(plugins.map((plugin) => plugin.manifest_path)).toEqual([
+			join(herdr.home, ".castro", "install", "versions", build, "herdr-plugin", "herdr-plugin.toml"),
+		]);
+		expect(readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
+			`herdr: herdr has no plugin of Castro's registered; linked it from Castro ${build}.\n`,
+		);
 	});
 });

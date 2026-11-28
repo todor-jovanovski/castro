@@ -1,5 +1,6 @@
 // Installs built Castro packages as versions side by side, switches between them, and keeps the launcher and its
-// link on the PATH in place (ADR-0004, ADR-0016, ADR-0017). The layout is described in install-layout.ts.
+// link on the PATH in place (ADR-0004, ADR-0016, ADR-0017), and herdr's plugin registered from the current version
+// (src/herdr/plugin.ts). The layout is described in install-layout.ts.
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -10,7 +11,6 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
-	readFileSync,
 	readlinkSync,
 	renameSync,
 	rmSync,
@@ -18,14 +18,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
-import { lock } from "proper-lockfile";
 import { installEditorPlugins } from "../editor/plugins.ts";
 import { liveEditorServers } from "../editor/server.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
 import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
+import { type HerdrCli, registeredVersion, registerHerdrPlugin } from "../herdr/plugin.ts";
 import { log as logToFile } from "../log.ts";
-import { BUILD_ID_PATTERN, type CastroPackage, readCastroPackage } from "./castro-package.ts";
-import { type InstallLayout, versionDir, versionNode } from "./install-layout.ts";
+import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
+import { type InstallLayout, readCurrent, readPrevious, versionDir, versionNode } from "./install-layout.ts";
+import { withInstallLock } from "./install-lock.ts";
 import { runningVersions } from "./running.ts";
 import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
 
@@ -33,6 +34,8 @@ export interface InstallerOptions {
 	log: (line: string) => void;
 	node?: Omit<EnsureRuntimeOptions, "log">;
 	neovim?: Omit<EnsureRuntimeOptions, "log">;
+	/** The herdr to register the version that becomes current's plugin with; none is registered without it. */
+	herdr?: HerdrCli;
 	/** The PATH to check the launcher's link against; the caller's own by default. */
 	path?: string;
 }
@@ -64,7 +67,7 @@ export async function installVersion(
 		cleanStaging(layout);
 		const previous = readCurrent(layout);
 		makeCurrent(layout, pkg.build, previous === pkg.build ? readPrevious(layout) : previous);
-		finishSwitch(layout, options);
+		await finishSwitch(layout, options);
 		const rollback = readPrevious(layout);
 		logToFile(
 			"update",
@@ -133,7 +136,7 @@ export async function rollback(layout: InstallLayout, options: InstallerOptions)
 		const problem = versionProblem(layout, previous);
 		if (problem) throw new Error(`Castro ${previous}, the version to roll back to, does not start: ${problem}`);
 		makeCurrent(layout, previous, current);
-		finishSwitch(layout, options);
+		await finishSwitch(layout, options);
 		logToFile("update", `rolled back from ${current ?? "nothing"} to ${previous}`);
 		options.log(
 			current
@@ -141,34 +144,6 @@ export async function rollback(layout: InstallLayout, options: InstallerOptions)
 				: `Castro ${previous} is now the current version.`,
 		);
 	});
-}
-
-export function readCurrent(layout: InstallLayout): string | undefined {
-	return readBuildFile(layout.currentFile);
-}
-
-export function readPrevious(layout: InstallLayout): string | undefined {
-	return readBuildFile(layout.previousFile);
-}
-
-async function withInstallLock(layout: InstallLayout, fn: () => Promise<void>): Promise<void> {
-	mkdirSync(layout.root, { recursive: true });
-	let release: () => Promise<void>;
-	try {
-		// proper-lockfile keeps a lock fresh from the event loop, which the copy, extraction and checks block for
-		// seconds; another update must not take a lock that is only that old.
-		release = await lock(layout.root, { lockfilePath: layout.lockFile, stale: 120_000 });
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
-			throw new Error("Another castro update or castro rollback is running; try again once it has finished.");
-		}
-		throw error;
-	}
-	try {
-		await fn();
-	} finally {
-		await release();
-	}
 }
 
 /** What an interrupted install left behind. The caller holds the install lock. */
@@ -196,10 +171,15 @@ function makeCurrent(layout: InstallLayout, current: string, previous: string | 
 }
 
 /** What every switch of the current version ends with. The caller holds the install lock. */
-function finishSwitch(layout: InstallLayout, options: InstallerOptions): void {
+async function finishSwitch(layout: InstallLayout, options: InstallerOptions): Promise<void> {
 	writeLauncher(layout);
 	linkEntryPoint(layout, options);
-	prune(layout);
+	if (options.herdr) {
+		const finding = await registerHerdrPlugin(layout, options.herdr);
+		logToFile("update", finding.message);
+		if (finding.fixed || !finding.ok) options.log(finding.message);
+	}
+	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)));
 }
 
 function writeLauncher(layout: InstallLayout): void {
@@ -245,14 +225,15 @@ function linkTarget(path: string): string | undefined {
 }
 
 /**
- * Removes the versions that are neither current, the one to roll back to, nor run by a live agent or editor server,
- * then every Node, Neovim, plugin folder and tool no remaining version uses. A version that cannot be removed now is
- * tried again on the next switch.
+ * Removes the versions that are neither current, the one to roll back to, the one herdr runs the plugin of, nor run by
+ * a live agent or editor server, then every Node, Neovim, plugin folder and tool no remaining version uses. A version
+ * that cannot be removed now is tried again on the next switch.
  */
-function prune(layout: InstallLayout): void {
+function prune(layout: InstallLayout, herdrPluginVersion: string | undefined): void {
 	const keep = new Set([
 		readCurrent(layout),
 		readPrevious(layout),
+		herdrPluginVersion,
 		...runningVersions(layout),
 		// An editor server loads Neovim's runtime files, plugins and tools from its version long after it starts.
 		...liveEditorServers(layout.home).map((record) => record.castro),
@@ -303,18 +284,6 @@ function listDir(dir: string): string[] {
 	} catch {
 		return [];
 	}
-}
-
-function readBuildFile(path: string): string | undefined {
-	let build: string;
-	try {
-		build = readFileSync(path, "utf8").trim();
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
-	}
-	if (!BUILD_ID_PATTERN.test(build)) throw new Error(`${path} names no valid version: ${build}`);
-	return build;
 }
 
 function writeAtomically(path: string, content: string): void {

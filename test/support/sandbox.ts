@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { TerminalSession } from "./terminal.ts";
@@ -30,12 +29,12 @@ export class CastroSandbox {
 	readonly #launcher: string;
 
 	/**
-	 * With a short root, the sandbox lives under /tmp, so sockets in its home folder, such as an editor server's, fit
-	 * macOS's 104-byte limit on their paths.
+	 * The sandbox lives under /tmp, as a home folder's path is short, so sockets in its home folder, such as an editor
+	 * server's and herdr's, fit macOS's 104-byte limit on their paths; herdr's CLI fails outright on a longer one.
 	 */
-	constructor(castroPackage: string, { shortRoot = false }: { shortRoot?: boolean } = {}) {
+	constructor(castroPackage: string) {
 		this.#launcher = join(castroPackage, "bin", "castro.js");
-		this.root = realpathSync(mkdtempSync(shortRoot ? "/tmp/castro-s-" : join(tmpdir(), "castro-sandbox-")));
+		this.root = realpathSync(mkdtempSync("/tmp/castro-s-"));
 		this.home = join(this.root, "home");
 		this.cwd = join(this.root, "work");
 		this.agentDir = join(this.home, ".castro", "agent");

@@ -1,0 +1,5 @@
+#!/bin/sh
+# This version's castro, on this version's Node, for the herdr plugin's commands (herdr-plugin.toml). It lives in the
+# version's herdr-plugin folder, beside the version's bin and node.
+castro_version=$(cd "${0%/*}/.." && pwd -P) || exit 1
+exec "$castro_version/node/bin/node" "$castro_version/bin/castro.js" "$@"

@@ -7,6 +7,8 @@
 - `bin/npm`: npm on the Node an installed version runs on, which pi's package installs use.
 - `pi/`: pi's npm package with its unbundled modules left out, a `piConfig` that names it `castro`, and `dist/bundle`, which holds pi and Castro built by pi's own build script.
 - `node_modules/`: the packages the bundle loads at runtime, copied from pi's installed packages.
+- `nvim/`: Castro's Neovim configuration.
+- `herdr-plugin/`: Castro's herdr plugin, its manifest naming the build's id as its version, which every installed version holds and the current one has linked in herdr.
 
 A build's id is Castro's version and the commit it was built from, such as `0.1.0+3306900`, with `.dirty.` and the time added when the working tree has uncommitted changes, so every such build installs beside the others.
 
