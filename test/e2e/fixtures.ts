@@ -41,8 +41,14 @@ export const castroTest = base.extend<{ herdr: TestHerdr }>({
 			installCastro(herdr);
 			await use(herdr);
 		} finally {
+			// Found before herdr.stop() removes the home folder that holds their records.
+			const servers = liveEditorServers(herdr.home);
 			await herdr.stop();
-			for (const record of liveEditorServers(herdr.home)) process.kill(record.pid, "SIGKILL");
+			for (const record of servers) {
+				try {
+					process.kill(record.pid, "SIGKILL");
+				} catch {}
+			}
 		}
 	},
 });

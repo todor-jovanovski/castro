@@ -1,27 +1,86 @@
 // The herdr plugin's hooks (the spec's "Processes"). herdr names only the id of a workspace that closed, and closes one
 // whose last pane's program exited without saying so, so whenever a workspace closes, a pane's program exits and herdr
-// starts, every editor server is told which workspaces of this herdr session are open; one that no open herdr
-// workspace uses, with no editor attached, stops (nvim/lua/castro/herdr.lua). When herdr starts, castro editor also
-// runs again in each pane it ran in before herdr restarted, so the editor returns where you left it.
-import { realpathSync } from "node:fs";
+// starts, every editor server is told which workspaces of this herdr session are open, and which of them show an
+// editor of it, as one you moved there does; one that no open herdr workspace uses, with no editor attached, stops
+// (nvim/lua/castro/herdr.lua). When herdr starts, castro editor also runs again in each pane it ran in before herdr
+// restarted, so the editor returns where you left it.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { lock } from "proper-lockfile";
 import { EditorConnection, EditorRequestError } from "../editor/rpc.ts";
 import { isRecordedServerLive, liveEditorServers } from "../editor/server.ts";
 import { log } from "../log.ts";
 import { isRunningCastro } from "../setup/running.ts";
-import type { HerdrApi } from "./api.ts";
-import { type EditorPaneRecord, editorPaneRecords, forgetEditorPane } from "./editor-pane-records.ts";
+import type { HerdrApi, HerdrPane } from "./api.ts";
+import { editorsShown } from "./editor-pane.ts";
+import {
+	type EditorPaneRecord,
+	editorPaneRecords,
+	forgetEditorPane,
+	forgetGoneSessions,
+} from "./editor-pane-records.ts";
 
 /** How long an editor server may take to answer before the hook leaves it to its own idle stop. */
 const ANSWER_TIMEOUT_MS = 10_000;
 
-/** Tells every editor server which workspaces of the herdr session are open, and forgets editors herdr ended. */
+/**
+ * Tells every editor server which workspaces of the herdr session are open, and forgets editors herdr ended. One pass
+ * runs at a time in a herdr session: a hook that finds one running asks it for another pass and exits, so hooks never
+ * pile up behind an editor server too busy to answer and take the plugin commands herdr runs at once (32) from your
+ * actions and links.
+ */
 export async function tidyEditorServers(api: HerdrApi, home: string): Promise<void> {
+	const files = tidyFiles(api.socket, home);
+	mkdirSync(files.dir, { recursive: true });
+	writeFileSync(files.asked, "");
+	// One that asked after the pass below took the last ask, and found this one still holding the lock, is run here.
+	while (existsSync(files.asked)) {
+		const release = await lock(files.key, { lockfilePath: files.lock, realpath: false, stale: 20_000 }).catch(
+			(error: NodeJS.ErrnoException) => {
+				if (error.code === "ELOCKED") return undefined;
+				throw error;
+			},
+		);
+		// The pass running takes this ask.
+		if (!release) return;
+		try {
+			while (takeAsk(files.asked)) await tidyPass(api, home);
+		} finally {
+			await release();
+		}
+	}
+}
+
+/** Where a herdr session's tidy passes ask for and take turns, in ~/.castro/herdr/tidy. */
+function tidyFiles(session: string, home: string) {
+	const dir = join(home, ".castro", "herdr", "tidy");
+	const id = createHash("sha256").update(session).digest("hex").slice(0, 16);
+	return { dir, key: join(dir, id), lock: join(dir, `${id}.lock`), asked: join(dir, `${id}.asked`) };
+}
+
+function takeAsk(asked: string): boolean {
+	try {
+		rmSync(asked);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function tidyPass(api: HerdrApi, home: string): Promise<void> {
 	const listedAt = Date.now();
 	const open = (await api.workspaces()).map((workspace) => workspace.workspace_id);
+	const panes = await api.panes();
+	const showing = new Map<string, Set<string>>();
+	for (const { pane, socket } of await editorsShown(api, panes)) {
+		showing.set(socket, (showing.get(socket) ?? new Set()).add(pane.workspace_id));
+	}
 	await Promise.all(
 		liveEditorServers(home).map(async (record) => {
 			try {
-				const outcome = await forget(record.socket, api.socket, open, listedAt);
+				const shown = [...(showing.get(record.socket) ?? [])];
+				const outcome = await forget(record.socket, [api.socket, open, listedAt, shown]);
 				if (outcome === "stopping") log("herdr", `stopped the editor server for ${record.workspace}`, home);
 			} catch (error) {
 				// An editor server of a version before the herdr plugin was never used from herdr.
@@ -33,19 +92,17 @@ export async function tidyEditorServers(api: HerdrApi, home: string): Promise<vo
 			}
 		}),
 	);
-	await forgetEndedEditors(api, home, listedAt);
+	forgetEndedEditors(api.socket, home, panes, listedAt);
+	forgetGoneSessions(home);
 }
 
-async function forget(socket: string, session: string, open: string[], listedAt: number): Promise<string> {
+async function forget(socket: string, args: unknown[]): Promise<string> {
 	const connecting = EditorConnection.connect(socket);
 	let connection: EditorConnection | undefined;
 	try {
 		connection = await withTimeout(connecting, ANSWER_TIMEOUT_MS);
 		return await withTimeout(
-			connection.request<string>("nvim_exec_lua", [
-				"return require('castro.herdr').forget(...)",
-				[session, open, listedAt],
-			]),
+			connection.request<string>("nvim_exec_lua", ["return require('castro.herdr').forget(...)", args]),
 			ANSWER_TIMEOUT_MS,
 		);
 	} finally {
@@ -56,12 +113,10 @@ async function forget(socket: string, session: string, open: string[], listedAt:
 }
 
 /** Forgets the records of editors in panes herdr no longer has, recorded before it listed its panes. */
-async function forgetEndedEditors(api: HerdrApi, home: string, listedAt: number): Promise<void> {
-	const records = editorPaneRecords(api.socket, home);
-	if (records.length === 0) return;
-	const panes = new Set((await api.panes()).map((pane) => pane.pane_id));
-	for (const record of records) {
-		if (!panes.has(record.pane) && record.at < listedAt) forgetEditorPane(record, home);
+function forgetEndedEditors(session: string, home: string, panes: readonly HerdrPane[], listedAt: number): void {
+	const listed = new Set(panes.map((pane) => pane.pane_id));
+	for (const record of editorPaneRecords(session, home)) {
+		if (!listed.has(record.pane) && record.at < listedAt) forgetEditorPane(record, home);
 	}
 }
 

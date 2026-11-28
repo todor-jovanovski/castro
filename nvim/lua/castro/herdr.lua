@@ -1,9 +1,9 @@
 -- Each editor server remembers the herdr workspaces that use it (the spec's "Processes"): a Castro command run in a
--- herdr pane names its herdr session and workspace when it claims the editor server. herdr names only the id of a
--- workspace that closed, and closes one whose last pane's program exited without saying so, so the herdr plugin tells
--- every editor server which workspaces of its session are open whenever one may have closed, and the editor server
--- stops once no herdr workspace that used it is open and no editor is attached. One never used from herdr is never
--- stopped this way.
+-- herdr pane names its herdr session and workspace when it claims the editor server, and a workspace with a pane
+-- showing an editor of it, as one you moved there, uses it too. herdr names only the id of a workspace that closed, and
+-- closes one whose last pane's program exited without saying so, so the herdr plugin tells every editor server which
+-- workspaces of its session are open whenever one may have closed, and the editor server stops once no herdr
+-- workspace that used it is open and no editor is attached. One never used from herdr is never stopped this way.
 local log = require("castro.log")
 
 local M = {}
@@ -45,13 +45,32 @@ function M.check()
   return stopped and "stopping" or ("its unsaved changes could not be set aside: " .. err)
 end
 
+--- Forgets the herdr sessions that are gone: a session's socket is in its folder, which herdr session delete removes,
+--- and which stays while the session's server is stopped.
+local function forget_gone_sessions()
+  for session in pairs(used) do
+    if vim.fn.isdirectory(vim.fs.dirname(session)) == 0 then
+      used[session] = nil
+      log.write(string.format("herdr session %s is gone, so none of its workspaces uses this editor server", session))
+    end
+  end
+end
+
 --- Forgets the workspaces of a herdr session that are not open, as listed at a time; a workspace that claimed the
---- editor server since then is kept, since the list cannot have known of it. Then checks whether to stop.
+--- editor server since then is kept, since the list cannot have known of it. The open workspaces that show an editor
+--- of it use it too, as one you moved an editor pane to does. Then checks whether to stop.
 ---@param session string
 ---@param open string[] the session's open workspaces
 ---@param listed_at integer when they were listed, in milliseconds since the epoch
+---@param showing string[]? those of them with a pane that shows an editor attached to this editor server
 ---@return string what check() said
-function M.forget(session, open, listed_at)
+function M.forget(session, open, listed_at, showing)
+  if showing and showing ~= vim.NIL then
+    for _, workspace in ipairs(showing) do
+      M.remember(session, workspace)
+    end
+  end
+  forget_gone_sessions()
   local remembered = used[session]
   if remembered then
     local is_open = {}

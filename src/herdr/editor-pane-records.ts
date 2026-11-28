@@ -3,11 +3,11 @@
 // ~/.castro/herdr/editor-panes, one file per pane, and forgets it when its editor quits; the herdr plugin's startup
 // hook runs castro editor again in each recorded pane that came back as a shell, and leaves those whose castro editor
 // still runs, as after herdr's live handoff. A record whose editor herdr ended, as when its pane closed, is forgotten
-// once herdr no longer lists its pane.
+// once herdr no longer lists its pane, and the records of a herdr session that was deleted with it.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface EditorPaneRecord {
 	/** The herdr server's socket, which names its session. */
@@ -49,6 +49,20 @@ export function forgetEditorPane(record: EditorPaneRecord, home: string = homedi
 
 /** The panes of a herdr session that castro editor ran in, as recorded. */
 export function editorPaneRecords(session: string, home: string = homedir()): EditorPaneRecord[] {
+	return allRecords(home).filter((record) => record.session === session);
+}
+
+/**
+ * Forgets the records of herdr sessions that are gone: a session's socket is in its folder, which herdr session delete
+ * removes, and which stays while the session's server is stopped.
+ */
+export function forgetGoneSessions(home: string = homedir()): void {
+	for (const record of allRecords(home)) {
+		if (!existsSync(dirname(record.session))) forgetEditorPane(record, home);
+	}
+}
+
+function allRecords(home: string): EditorPaneRecord[] {
 	const dir = editorPaneRecordsDir(home);
 	let entries: string[];
 	try {
@@ -56,10 +70,7 @@ export function editorPaneRecords(session: string, home: string = homedir()): Ed
 	} catch {
 		return [];
 	}
-	return entries
-		.filter((entry) => entry.endsWith(".json"))
-		.flatMap((entry) => readRecord(join(dir, entry)) ?? [])
-		.filter((record) => record.session === session);
+	return entries.filter((entry) => entry.endsWith(".json")).flatMap((entry) => readRecord(join(dir, entry)) ?? []);
 }
 
 function readRecord(file: string): EditorPaneRecord | undefined {

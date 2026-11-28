@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROCESS_TITLE } from "../setup/running.ts";
 import type { HerdrApi, HerdrPane, HerdrProcessInfo } from "./api.ts";
 import { type EditorPaneRecord, editorPaneRecords, recordEditorPane } from "./editor-pane-records.ts";
-import { bringBackEditors } from "./tidy.ts";
+import { bringBackEditors, tidyEditorServers } from "./tidy.ts";
 
 const SESSION = "/herdr/sessions/work/herdr.sock";
 let home: string;
@@ -111,5 +111,48 @@ describe("bringBackEditors", () => {
 		await bringBackEditors(api, home, "/castro");
 		expect(typed).toEqual([]);
 		expect(editorPaneRecords("/herdr/herdr.sock", home)).toHaveLength(1);
+	});
+});
+
+describe("tidyEditorServers", () => {
+	/** A herdr with no workspaces, whose listing of them takes a moment, counting the passes made and how many at once. */
+	function slowHerdr(session = SESSION) {
+		const counts = { passes: 0, running: 0, most: 0 };
+		const api = {
+			socket: session,
+			workspaces: async () => {
+				counts.passes++;
+				counts.most = Math.max(counts.most, ++counts.running);
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				counts.running--;
+				return [];
+			},
+			panes: async () => [],
+		};
+		return { api: api as unknown as HerdrApi, counts };
+	}
+
+	it("runs one pass at a time in a herdr session, and another for the hooks that ran meanwhile", async () => {
+		const { api, counts } = slowHerdr();
+		const first = tidyEditorServers(api, home);
+		while (counts.running === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+		// Hooks that find a pass running ask for another and return at once.
+		await Promise.all([tidyEditorServers(api, home), tidyEditorServers(api, home)]);
+		expect(counts.running).toBe(1);
+		await first;
+		expect(counts).toEqual({ passes: 2, running: 0, most: 1 });
+	});
+
+	it("forgets the editors recorded in herdr sessions that were deleted", async () => {
+		const kept = join(home, "herdr", "sessions", "kept", "herdr.sock");
+		mkdirSync(join(kept, ".."), { recursive: true });
+		recordEditorPane({ ...record("w1:p1", false), session: kept }, home);
+		recordEditorPane(
+			{ ...record("w1:p1", false), session: join(home, "herdr", "sessions", "deleted", "herdr.sock") },
+			home,
+		);
+		await tidyEditorServers(slowHerdr().api, home);
+		expect(editorPaneRecords(kept, home)).toHaveLength(1);
+		expect(editorPaneRecords(join(home, "herdr", "sessions", "deleted", "herdr.sock"), home)).toEqual([]);
 	});
 });

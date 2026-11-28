@@ -29,25 +29,34 @@ export interface EditorPane {
 	server: EditorServerRecord;
 }
 
+/** The panes that show an editor, with the socket of the editor server it is attached to. */
+export async function editorsShown(
+	api: HerdrApi,
+	panes: readonly HerdrPane[],
+): Promise<{ pane: HerdrPane; socket: string }[]> {
+	const found = await Promise.all(
+		panes.map(async (pane) => {
+			const info = await api.processInfo(pane.pane_id).catch(() => undefined);
+			for (const process of info?.foreground_processes ?? []) {
+				const socket = editorSocketOf(process.argv ?? []);
+				if (socket) return { pane, socket };
+			}
+			return undefined;
+		}),
+	);
+	return found.filter((shown) => shown !== undefined);
+}
+
 /** The panes of a herdr workspace that show an editor attached to a live editor server. */
 export async function editorPanes(
 	api: HerdrApi,
 	workspace: string,
 	servers: readonly EditorServerRecord[],
 ): Promise<EditorPane[]> {
-	const panes = await api.panes(workspace);
-	const found = await Promise.all(
-		panes.map(async (pane): Promise<EditorPane | undefined> => {
-			const info = await api.processInfo(pane.pane_id).catch(() => undefined);
-			for (const process of info?.foreground_processes ?? []) {
-				const socket = editorSocketOf(process.argv ?? []);
-				const server = socket && servers.find((record) => record.socket === socket);
-				if (server) return { pane, server };
-			}
-			return undefined;
-		}),
-	);
-	return found.filter((pane) => pane !== undefined);
+	return (await editorsShown(api, await api.panes(workspace))).flatMap(({ pane, socket }) => {
+		const server = servers.find((record) => record.socket === socket);
+		return server ? [{ pane, server }] : [];
+	});
 }
 
 export interface ShowEditorOptions {

@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { setAsideDir } from "../../src/editor/server.ts";
@@ -56,9 +56,9 @@ export class TestEditorServer {
 		mkdirSync(home);
 		options.prepareHome?.(home);
 		const socketPath = join(root, "nvim.sock");
-		// Roslyn's daemon is shared by every editor server that finds its socket in the same temporary folder, so each
-		// test's editor server gets a folder of its own, short enough for macOS's socket paths, and a daemon that exits
-		// with its last editor server.
+		// A temporary folder of its own, short enough for macOS's socket paths, and a Roslyn daemon of its own, which exits
+		// with it and which stop() waits for. Roslyn finds its daemon through a socket in /tmp, whatever TMPDIR says, named
+		// from its install path unless ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME names it; the daemon removes it as it exits.
 		const temporary = realpathSync(mkdtempSync("/tmp/castro-t-"));
 		const workspace = workspaceOf(join(home, options.cwd ?? ""), home);
 		const env = neovimEnvironment(
@@ -67,6 +67,7 @@ export class TestEditorServer {
 				HOME: home,
 				TMPDIR: `${temporary}/`,
 				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
+				ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME: `${basename(temporary)}-roslyn`,
 				...options.env,
 			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
@@ -125,10 +126,46 @@ export class TestEditorServer {
 				process.kill(pid, "SIGKILL");
 			} catch {}
 		}
+		// Roslyn's daemon outlives its editor server by a moment, writing into the temporary folder as it ends.
+		await endProcessesUsing(this.#temporary);
 		// Language servers the editor server started can still be writing as they exit.
 		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
+}
+
+/**
+ * Waits for the processes that use a temporary folder to end, killing those left after a while: every .NET program,
+ * such as Roslyn's daemon and the dotnet restore it runs, keeps a diagnostic socket in the temporary folder it started
+ * with.
+ */
+async function endProcessesUsing(folder: string): Promise<void> {
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		const users = processesWithSocketsIn(folder);
+		if (users.length === 0) return;
+		if (Date.now() > deadline) {
+			for (const pid of users) {
+				try {
+					process.kill(pid, "SIGKILL");
+				} catch {}
+			}
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+}
+
+/** The processes with a Unix socket in a folder. */
+function processesWithSocketsIn(folder: string): number[] {
+	const listed = spawnSync("/usr/sbin/lsof", ["-a", "-U", "-F", "pn"], { encoding: "utf8" }).stdout ?? "";
+	const found = new Set<number>();
+	let pid = 0;
+	for (const line of listed.split("\n")) {
+		if (line.startsWith("p")) pid = Number(line.slice(1));
+		else if (line.startsWith(`n${folder}/`)) found.add(pid);
+	}
+	return [...found];
 }
 
 /** The processes a process started that still run. */

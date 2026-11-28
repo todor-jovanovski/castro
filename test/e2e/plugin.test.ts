@@ -72,6 +72,21 @@ async function finished(herdr: TestHerdr, logId: string): Promise<void> {
 	if (log.status !== "succeeded") throw new Error(`The plugin's command ${log.status}: ${log.stderr}`);
 }
 
+/** Waits for the plugin's hooks for an event, run since a time, to finish. */
+async function hooksRan(herdr: TestHerdr, event: string, since: number): Promise<void> {
+	await waitFor(`The plugin's ${event} hooks`, async () => {
+		const { logs } = await herdr.cli<{ logs: { event?: string; status: string; started_unix_ms: number }[] }>(
+			"plugin",
+			"log",
+			"list",
+			"--plugin",
+			"castro",
+		);
+		const ran = logs.filter((log) => log.event === event && log.started_unix_ms >= since);
+		return ran.length > 0 && ran.every((log) => log.status !== "running") ? true : undefined;
+	});
+}
+
 /** The editor server an editor in a pane is attached to, if it shows one. */
 async function editorIn(herdr: TestHerdr, pane: string): Promise<string | undefined> {
 	const info = await herdr
@@ -246,6 +261,30 @@ describe("Castro's herdr plugin", () => {
 		expect(isRecordedServerLive(serverOf(herdr, kept.folder))).toBe(true);
 	});
 
+	test("keeps an editor server for the workspace you moved its editor pane to", async ({ herdr }) => {
+		const first = await newWorkspace(herdr, "first");
+		await invoke(herdr, "open-editor");
+		const editor = await editorPane(herdr, first.workspace);
+		const server = serverOf(herdr, first.folder);
+		const second = await newWorkspace(herdr, "second");
+		await herdr.cli("pane", "move", editor.pane_id, "--workspace", second.workspace, "--new-tab");
+		const moved = await editorPane(herdr, second.workspace);
+
+		const closed = Date.now();
+		await herdr.cli("workspace", "close", first.workspace);
+		await hooksRan(herdr, "workspace.closed", closed);
+		// The workspace it moved to still uses the editor server once its editor quits.
+		const quit = Date.now();
+		await herdr.cli("pane", "send-text", moved.pane_id, ":q\r");
+		await hooksRan(herdr, "pane.exited", quit);
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+		expect(isRecordedServerLive(server)).toBe(true);
+
+		// And stops with that workspace.
+		await herdr.cli("workspace", "close", second.workspace);
+		await waitFor("The editor server to stop", async () => (isRecordedServerLive(server) ? undefined : true));
+	});
+
 	test("runs castro editor again in the panes that held an editor before herdr restarted", async ({ herdr }) => {
 		const { workspace, pane, folder } = await newWorkspace(herdr, "project");
 		await invoke(herdr, "open-editor");
@@ -312,17 +351,7 @@ describe("Castro's herdr plugin", () => {
 
 		const handedOff = Date.now();
 		await herdr.cliText("server", "live-handoff");
-		await waitFor("The startup hook to finish", async () => {
-			const { logs } = await herdr.cli<{ logs: { event?: string; status: string; started_unix_ms: number }[] }>(
-				"plugin",
-				"log",
-				"list",
-				"--plugin",
-				"castro",
-			);
-			const after = logs.filter((log) => log.event === "startup" && log.started_unix_ms >= handedOff);
-			return after.some((log) => log.status !== "running") ? true : undefined;
-		});
+		await hooksRan(herdr, "startup", handedOff);
 		// Nothing was typed into either editor.
 		expect(await inEditor<number>(socket, "return vim.b.changedtick")).toBe(before);
 		expect(await inEditor<{ mode: string }>(socket, "return vim.api.nvim_get_mode()")).toEqual(

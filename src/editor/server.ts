@@ -187,9 +187,8 @@ export async function ensureEditorServer(
 
 	const paths = editorServerPaths(workspace.root, home);
 	ensureServerDir(dirname(paths.socket));
-	const release = await lock(dirname(paths.socket), {
-		lockfilePath: paths.lock,
-		stale: 30_000,
+	const release = await lock(paths.socket, {
+		...workspaceLock(paths),
 		// Another command may be starting it; wait for that rather than start another.
 		retries: { retries: 300, minTimeout: 100, maxTimeout: 200 },
 	}).catch((error: NodeJS.ErrnoException) => {
@@ -215,6 +214,14 @@ export async function ensureEditorServer(
 	} finally {
 		await release();
 	}
+}
+
+/**
+ * The lock a workspace's editor server is started under, taken on its socket, which need not exist: proper-lockfile
+ * keeps the locks a process holds by what they lock, so each workspace's must lock something of its own.
+ */
+function workspaceLock(paths: { lock: string }) {
+	return { lockfilePath: paths.lock, realpath: false, stale: 30_000 };
 }
 
 /** Waits for an editor server that is stopping itself to exit, so its socket is free. */
@@ -334,9 +341,10 @@ export function liveEditorServers(home: string = homedir()): EditorServerRecord[
  */
 function forgetDeadServer(dir: string, entry: string): void {
 	const record = join(dir, entry);
+	const paths = { socket: record.replace(/\.json$/, ".sock"), lock: record.replace(/\.json$/, ".lock") };
 	let release: () => void;
 	try {
-		release = lockSync(dir, { lockfilePath: record.replace(/\.json$/, ".lock"), stale: 30_000 });
+		release = lockSync(paths.socket, workspaceLock(paths));
 	} catch {
 		return;
 	}

@@ -10,7 +10,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import {
@@ -74,6 +74,13 @@ async function waitUntil(condition: () => boolean, ms = 20_000): Promise<boolean
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 	return true;
+}
+
+/** A herdr session's socket, in the session's folder, which herdr keeps until the session is deleted. */
+function herdrSession(home: string, name: string): string {
+	const folder = join(home, "herdr", "sessions", name);
+	mkdirSync(folder, { recursive: true });
+	return join(folder, "herdr.sock");
 }
 
 async function connect(record: EditorServerRecord) {
@@ -455,20 +462,22 @@ describe("editor servers", () => {
 	test("stop once no herdr workspace that used them is open and no editor is attached", async ({ sandbox }) => {
 		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
 		const runtime = sandbox.runtime();
-		const session = "/herdr/sessions/work/herdr.sock";
+		const session = herdrSession(sandbox.home, "work");
+		const other = herdrSession(sandbox.home, "default");
 		const record = await ensureEditorServer(workspace, runtime, { session, workspace: "w1" });
 		await ensureEditorServer(workspace, runtime, { session, workspace: "w2" });
-		await ensureEditorServer(workspace, runtime, { session: "/herdr/herdr.sock", workspace: "w1" });
+		await ensureEditorServer(workspace, runtime, { session: other, workspace: "w1" });
 		const editor = await connect(record);
 		await editor.request("nvim_ui_attach", [80, 24, { ext_linegrid: true }]);
 		const agent = await connect(record);
 		// As the herdr plugin's hooks tell it, with the workspaces each herdr session has open, listed a moment after the
-		// claims above, since a claim in the same millisecond may have come after the list.
-		const forget = async (from: string, open: string[], listedAt?: number) => {
+		// claims above, since a claim in the same millisecond may have come after the list, and those of them that show
+		// an editor of it.
+		const forget = async (from: string, open: string[], listedAt?: number, showing: string[] = []) => {
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			return agent.request<string>("nvim_exec_lua", [
 				"return require('castro.herdr').forget(...)",
-				[from, open, listedAt ?? Date.now()],
+				[from, open, listedAt ?? Date.now(), showing],
 			]);
 		};
 
@@ -480,7 +489,14 @@ describe("editor servers", () => {
 		await ensureEditorServer(workspace, runtime, { session, workspace: "w3" });
 		expect(await forget(session, [], listedAt)).toBe("used by an open herdr workspace");
 		expect(await forget(session, [])).toBe("used by an open herdr workspace");
-		expect(await forget("/herdr/herdr.sock", [])).toBe("an editor is attached");
+		// A workspace showing an editor of it uses it, as one you moved an editor pane to does.
+		expect(await forget(session, ["w4"], undefined, ["w4"])).toBe("used by an open herdr workspace");
+		expect(await forget(other, [])).toBe("used by an open herdr workspace");
+		expect(await forget(session, ["w4"])).toBe("used by an open herdr workspace");
+		// A herdr session that was deleted, with its folder, uses it no more.
+		rmSync(dirname(session), { recursive: true });
+		expect(await forget(other, [])).toBe("an editor is attached");
+		expect(castroLog(sandbox.home)).toContain(`herdr session ${session} is gone`);
 		expect(isRecordedServerLive(record)).toBe(true);
 
 		// The editor that kept it running leaves, as when herdr closes its pane with the workspace.
@@ -498,14 +514,12 @@ describe("editor servers", () => {
 		const runtime = sandbox.runtime();
 		const record = await ensureEditorServer(workspace, runtime);
 		const agent = await connect(record);
+		const session = herdrSession(sandbox.home, "default");
 		const forget = () =>
-			agent.request<string>("nvim_exec_lua", [
-				"return require('castro.herdr').forget(...)",
-				["/herdr/herdr.sock", [], Date.now()],
-			]);
+			agent.request<string>("nvim_exec_lua", ["return require('castro.herdr').forget(...)", [session, [], Date.now()]]);
 		expect(await forget()).toBe("never used from herdr");
 
-		await ensureEditorServer(workspace, runtime, { session: "/herdr/herdr.sock", workspace: "w1" });
+		await ensureEditorServer(workspace, runtime, { session, workspace: "w1" });
 		await agent.request("nvim_command", ["hide terminal sleep 60"]);
 		expect(await forget()).toBe("a running terminal job");
 		expect(isRecordedServerLive(record)).toBe(true);

@@ -77,7 +77,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's Neovim keeps its own data, state and cache, such as undo history, in `~/.castro/nvim`, and never reads or writes your own Neovim's folders; the programs it starts get your environment as `castro` was started with it.
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
-- The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits or herdr no longer has the pane.
+- The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits, herdr no longer has the pane or its herdr session is deleted.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
@@ -289,10 +289,11 @@ Memory loads once at session start and does not change mid-session, so the provi
   In the editor, quitting the last window detaches the editor and leaves the editor server running, and `:CastroStop` stops the editor server on purpose.
   `:CastroStop` sets unsaved changes aside and says what of yours keeps it running, if anything (a running terminal job or a debug session), and `:CastroStop!` stops it anyway, discarding them and the unsaved changes as `:qall!` does; both wait for a tool Castro is installing.
 - An editor server's current folder is its workspace's root, whichever folder `castro editor` ran in, so a relative path means the same file in every editor attached to it and to every agent.
-- Each editor server remembers the herdr workspaces that use it: a Castro command run in a herdr pane, such as `castro editor`, the editor pane, a link click or an agent's request, names its herdr session and workspace when it claims the editor server.
+- Each editor server remembers the herdr workspaces that use it: a Castro command run in a herdr pane, such as `castro editor`, the editor pane, a link click or an agent's request, names its herdr session and workspace when it claims the editor server, and an open workspace with a pane that shows an editor of it, as one you moved an editor pane to, uses it too.
 - The herdr plugin stops an editor server once no herdr workspace that used it is open and no editor is attached; one whose stop a debug session, a running terminal job or a tool being installed holds off keeps running, and its idle stop handles it later.
   herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying so, so the plugin compares what editor servers remember with the herdr session's open workspaces whenever a workspace closes, a pane's program exits and herdr starts.
-  Each herdr session forgets only its own workspaces, and an editor server never used from herdr is never stopped by it.
+  It makes one comparison at a time in each herdr session, and a hook that finds one running has it compare again and ends at once, so hooks never pile up behind a busy editor server in the plugin commands herdr runs at once.
+  Each herdr session forgets only its own workspaces, a herdr session that was deleted uses none, and an editor server never used from herdr is never stopped by it.
 - An editor server that stops, on its own, through the herdr plugin or with `:CastroStop`, first sets its unsaved changes aside, those in buffers with no file included, so it holds no memory and no Castro version for them, and they survive a restart of the Mac.
   One whose changes cannot be set aside, as on a full disk, keeps running and says why.
   The next editor server of that workspace restores them as unsaved changes, with their undo history, and says so in the first editor that attaches.
@@ -496,8 +497,8 @@ The fourth milestone, editor servers and the Neovim configuration, found more, o
 - nvim-treesitter's `main` branch, the only one for Neovim 0.12, compiles every parser with the tree-sitter CLI and a C compiler, downloads parser sources without checking them, and links each parser's queries by absolute path, which breaks when a staged folder is moved into place.
 - blink.cmp uses a fuzzy-matching library placed where it looks, without its version file, and then never downloads one.
 - NuGet packages keep no Unix permissions, and Roslyn's language server starts a second program of its own for its daemon, which must be made executable too.
-- Roslyn's daemon is found through a socket in the temporary folder, named from the server's install path, so each installed Roslyn version has a daemon of its own.
-  Tests give each editor server its own temporary folder and a daemon that exits with its last client, so a daemon from an earlier test is never reused.
+- Roslyn's daemon is found through a socket in `/tmp`, whatever `TMPDIR` says, named from the server's install path, so each installed Roslyn version has a daemon of its own; `ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME` names it instead, but not with a `/`, since it names a mutex too.
+  Tests give each editor server its own daemon, which exits with it, and wait for it to exit, since it writes into the temporary folder it started with as it ends (checked in milestone 5).
 - vtsls answers a definition request with the import that brings the name in until it has loaded the project, so the agent's editor tools (milestone 7) can get a partial answer early.
 - 24 of nvim-lspconfig's configurations start their server from a function rather than a command, so Castro runs the servers you add from their mason root by redirecting `vim.lsp.rpc.start` while that function runs.
 - snacks.nvim makes its picker the one `vim.ui.select` shows only when the first editor attaches.
@@ -525,7 +526,8 @@ The fifth milestone, the herdr plugin, confirmed what herdr 0.9.4's documentatio
 - herdr does not keep a plugin's pane as one across a restart: it comes back as a plain shell, without the plugin's environment, so Castro asks herdr whether `castro editor` is the pane's own program (`shell_pid` in `pane process-info`) rather than read it from that environment.
 - A program a pane runs as its own, as `castro editor` in the editor pane, leads the pane's foreground process group, so `pane process-info` shows it as the pane's shell with nothing in it.
   `herdr server live-handoff` keeps the panes' programs running and runs the startup hook again, so only castro's record of its own process tells an editor still running from a shell herdr restored.
-- herdr runs at most 32 plugin commands at once and fails the rest, its hooks included.
+- herdr runs at most 32 plugin commands at once and fails the rest, its hooks included, so the plugin's hooks make one pass at a time in each herdr session.
+- proper-lockfile keeps the locks a process holds by what they lock, not by their lock file, so two locks on one folder with lock files of their own overwrite each other in one process; each workspace's editor server lock locks its socket's path instead of their shared folder.
 
 On Neovim 0.12.4, it found:
 
