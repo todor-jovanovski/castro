@@ -113,8 +113,9 @@ export class TestEditorServer {
 
 	/** Stops Neovim, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
-		// What it has castro do, such as installing a tool, outlives it, and would write into the folders removed below.
-		const steps = this.#process.pid === undefined ? [] : childrenOf(this.#process.pid);
+		// What it has castro do, such as installing a tool with npm, outlives it, and would write into the folders removed
+		// below.
+		const steps = this.#process.pid === undefined ? [] : descendantsOf(this.#process.pid);
 		if (this.#process.exitCode === null && this.#process.signalCode === null) {
 			if (!this.#process.killed) this.#process.kill("SIGTERM");
 			const timer = setTimeout(() => this.#process.kill("SIGKILL"), 5000);
@@ -168,11 +169,12 @@ function processesWithSocketsIn(folder: string): number[] {
 	return [...found];
 }
 
-/** The processes a process started that still run. */
-function childrenOf(pid: number): number[] {
+/** The processes a process started that still run, and those they started in turn. */
+function descendantsOf(pid: number): number[] {
 	const listed = spawnSync("/usr/bin/pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout ?? "";
 	return listed
 		.split("\n")
 		.map(Number)
-		.filter((child) => Number.isSafeInteger(child) && child > 0);
+		.filter((child) => Number.isSafeInteger(child) && child > 0)
+		.flatMap((child) => [child, ...descendantsOf(child)]);
 }
