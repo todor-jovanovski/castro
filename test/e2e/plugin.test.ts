@@ -175,7 +175,9 @@ describe("Castro's herdr plugin", () => {
 		expect(serverOf(herdr, folder).pid).not.toBe(stopping.pid);
 	});
 
-	test("brings the editor beside the pane you are in, opening one there or moving it", async ({ herdr }) => {
+	test("brings the editor beside the pane you are in, opening one there or moving it, and sends it back", async ({
+		herdr,
+	}) => {
 		const { workspace, pane } = await newWorkspace(herdr, "project");
 		const [rootTab] = await tabs(herdr, workspace);
 		await invoke(herdr, "open-editor-beside");
@@ -195,6 +197,38 @@ describe("Castro's herdr plugin", () => {
 		expect(moved.tab_id).toBe(rootTab?.tab_id);
 		expect((await tabs(herdr, workspace)).map((tab) => tab.tab_id)).toEqual([rootTab?.tab_id]);
 		expect((await panes(herdr, workspace)).map((p) => p.pane_id).sort()).toEqual([pane, moved.pane_id].sort());
+
+		// Beside you already, it goes back to a tab of its own, and you stay in your pane.
+		await herdr.cli("pane", "focus", "--pane", moved.pane_id, "--direction", "left");
+		await invoke(herdr, "open-editor-beside");
+		const sentBack = await editorPane(herdr, workspace);
+		expect(sentBack.pane_id).toBe(moved.pane_id);
+		expect(sentBack.tab_id).not.toBe(rootTab?.tab_id);
+		expect(await tabs(herdr, workspace)).toEqual([
+			expect.objectContaining({ tab_id: rootTab?.tab_id, focused: true }),
+			expect.objectContaining({ tab_id: sentBack.tab_id, label: "editor", focused: false }),
+		]);
+		expect((await panes(herdr, workspace)).find((p) => p.focused)?.pane_id).toBe(pane);
+
+		// Sent back from the editor itself, it takes you with it.
+		await invoke(herdr, "open-editor-beside");
+		expect((await editorPane(herdr, workspace)).tab_id).toBe(rootTab?.tab_id);
+		await invoke(herdr, "open-editor-beside");
+		const followed = await editorPane(herdr, workspace);
+		expect(followed.tab_id).not.toBe(rootTab?.tab_id);
+		expect(followed.focused).toBe(true);
+		expect(await tabs(herdr, workspace)).toContainEqual(
+			expect.objectContaining({ tab_id: followed.tab_id, label: "editor", focused: true }),
+		);
+
+		// Alone in its tab, it stays there.
+		await invoke(herdr, "open-editor-beside");
+		expect(await editorPane(herdr, workspace)).toMatchObject({
+			pane_id: followed.pane_id,
+			tab_id: followed.tab_id,
+			focused: true,
+		});
+		expect(await tabs(herdr, workspace)).toHaveLength(2);
 	});
 
 	test("opens a Ctrl+clicked file link at its line in the editor of the workspace it was clicked in", async ({

@@ -16,7 +16,7 @@ command = ["./castro", "__herdr", "open-editor"]
 
 [[actions]]
 id = "open-editor-beside"
-title = "Bring the editor beside this pane"
+title = "Bring the editor beside this pane, or send it back to its tab"
 contexts = ["pane"]
 command = ["./castro", "__herdr", "open-editor-beside"]
 

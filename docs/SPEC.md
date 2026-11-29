@@ -227,7 +227,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Keybindings
 
 - The keymap is one file with three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in, open a file by name, search everywhere, switch account and toggle unfocused.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, switch account and toggle unfocused.
     They become herdr bindings that call Castro.
   - editor shortcuts are IDE actions in Neovim.
   - agent shortcuts belong to the Castro agent.
@@ -315,8 +315,8 @@ Memory loads once at session start and does not change mid-session, so the provi
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
 - A herdr workspace shows its editor in one editor pane, which runs `castro editor` and so closes when you quit the editor.
   Castro finds it by what it runs, a Neovim attached to the workspace's editor server, wherever you moved it, so a `castro editor` you typed yourself counts too.
-- Opening the editor, from its action, its shortcut or a link click, focuses the editor pane, or opens one in a tab of its own named "editor" when there is none.
-  Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there; one already in the tab you are in is focused where it is.
+- Opening the editor, from its action, its shortcut or a link click, focuses the editor pane where it is, so it never breaks up a split, or opens one in a tab of its own named "editor" when there is none.
+  Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there; one already beside you goes back to a tab of its own named "editor", taking you with it only if you were in it, and one alone in the tab you are in stays there.
   When a herdr workspace has no editor pane, the editor opens on the workspace of the folder the pane you are in runs in.
 - herdr keeps a copy of a linked plugin's manifest, at the path it had when it was linked, so `castro update`, `castro update --from` and `castro rollback` link the plugin again from the version that becomes current, keeping it enabled or disabled as you left it, and unlink it on a rollback to a version without one.
   herdr links plugins whether or not it runs, but unlinks them only while it runs, so an unlink herdr refused is left to the plugin's startup hook, which makes the same check when herdr next starts, and that version is kept meanwhile; the version rolled back to may have neither `castro doctor` nor the check after an agent starts.

@@ -1,8 +1,9 @@
 // The editor pane (the spec's "Processes"): a herdr workspace shows its editor in one pane, found by what it runs, a
 // Neovim attached to one of Castro's editor servers, wherever you moved it, so a castro editor you typed yourself
 // counts too. Opening the editor focuses that pane, or opens one in a tab of its own named "editor"; opening it beside
-// moves it into a split beside the pane you are in, or opens one there. A link click opens the file in the editor of
-// the herdr workspace it was clicked in, whichever checkout holds the file, so it never starts a second editor server.
+// moves it into a split beside the pane you are in, or opens one there, and sends one already beside you back to a tab
+// of its own. A link click opens the file in the editor of the herdr workspace it was clicked in, whichever checkout
+// holds the file, so it never starts a second editor server.
 import { type OpenTarget, openInEditorServer } from "../editor/open.ts";
 import {
 	type EditorServerRecord,
@@ -47,13 +48,13 @@ export async function editorsShown(
 	return found.filter((shown) => shown !== undefined);
 }
 
-/** The panes of a herdr workspace that show an editor attached to a live editor server. */
-export async function editorPanes(
+/** The panes of a herdr workspace, given as its panes, that show an editor attached to a live editor server. */
+async function editorPanes(
 	api: HerdrApi,
-	workspace: string,
+	panes: readonly HerdrPane[],
 	servers: readonly EditorServerRecord[],
 ): Promise<EditorPane[]> {
-	return (await editorsShown(api, await api.panes(workspace))).flatMap(({ pane, socket }) => {
+	return (await editorsShown(api, panes)).flatMap(({ pane, socket }) => {
 		const server = servers.find((record) => record.socket === socket);
 		return server ? [{ pane, server }] : [];
 	});
@@ -63,7 +64,7 @@ export interface ShowEditorOptions {
 	api: HerdrApi;
 	context: HerdrPluginContext;
 	runtime: EditorServerRuntime;
-	/** Beside the pane you are in, rather than in the editor's own tab. */
+	/** Beside the pane you are in, or back in a tab of its own if it is beside you already, rather than where it is. */
 	beside: boolean;
 	/** What to open in it first. */
 	open?: { target: OpenTarget; kind: "text" | "folder" };
@@ -74,15 +75,16 @@ export async function showEditor({ api, context, runtime, beside, open }: ShowEd
 	const herdrWorkspace = context.workspace_id;
 	if (!herdrWorkspace) throw new Error("herdr named no workspace to open the editor in");
 	const here = folderWorkspace(context.focused_pane_cwd ?? context.workspace_cwd, runtime.home);
-	const panes = await editorPanes(api, herdrWorkspace, liveEditorServers(runtime.home));
-	const existing = panes.find(({ server }) => server.workspace === here?.root) ?? panes[0];
+	const panes = await api.panes(herdrWorkspace);
+	const editors = await editorPanes(api, panes, liveEditorServers(runtime.home));
+	const existing = editors.find(({ server }) => server.workspace === here?.root) ?? editors[0];
 	const workspace = existing ? workspaceOf(existing.server.workspace, runtime.home) : here;
 	if (!workspace) throw new Error("herdr named no folder to open the editor on");
 	const server = await ensureEditorServer(workspace, runtime, { session: api.socket, workspace: herdrWorkspace });
 	if (open) await openInEditorServer(server.socket, open.target, open.kind);
 	// The editor server it showed may have stopped since, taking that editor with it, and its next one listens at the
 	// same socket.
-	if (existing && existing.server.pid === server.pid) return showPane(api, existing.pane, context, beside);
+	if (existing && existing.server.pid === server.pid) return showPane(api, existing.pane, panes, context, beside);
 	await openPane(api, context, workspace, beside);
 }
 
@@ -96,10 +98,26 @@ function folderWorkspace(folder: string | undefined, home: string): Workspace | 
 	}
 }
 
-async function showPane(api: HerdrApi, pane: HerdrPane, context: HerdrPluginContext, beside: boolean): Promise<void> {
+async function showPane(
+	api: HerdrApi,
+	pane: HerdrPane,
+	panes: readonly HerdrPane[],
+	context: HerdrPluginContext,
+	beside: boolean,
+): Promise<void> {
 	const here = context.focused_pane_id;
-	if (!beside || !here || !context.tab_id || pane.tab_id === context.tab_id) {
+	const sharesItsTab = panes.some((other) => other.tab_id === pane.tab_id && other.pane_id !== pane.pane_id);
+	if (!beside || !here || !context.tab_id || (pane.tab_id === context.tab_id && !sharesItsTab)) {
 		await api.request("pane.focus", { pane_id: pane.pane_id });
+		return;
+	}
+	if (pane.tab_id === context.tab_id) {
+		// Already beside you, it goes back to a tab of its own, and you stay where you are unless you were in it.
+		await api.request("pane.move", {
+			pane_id: pane.pane_id,
+			destination: { type: "new_tab", workspace_id: pane.workspace_id, label: EDITOR_TAB },
+			focus: here === pane.pane_id,
+		});
 		return;
 	}
 	await api.request("pane.move", {
