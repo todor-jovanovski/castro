@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 to 4 are done, and milestone 5 is built and waits for its manual check.
+Status: every decision below is made; milestones 1 to 5 are done, and milestone 6 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -75,6 +75,11 @@ The check added `:CastroStop!`, and fixed an emptied buffer with no file holding
 - The startup tidy-up, which runs `castro editor` again in the panes that held an editor before herdr restarted.
 - Registering the plugin from the version that becomes current on every update and rollback, its background check after an agent starts, and `castro doctor`.
 - The decisions are in the spec's "Processes" and "Agent and editor" sections; what herdr 0.9.4 does was read from its documentation and source, and the tests confirm it in a throwaway herdr session.
+
+Done: everything above, with its tests at every level and the [findings](SPEC.md#findings).
+You installed the plugin into your herdr, and in a throwaway herdr session opened the editor in its tab and beside a pane, opened Ctrl+clicked `castro:` and `file://` links, saw autosave save, undo and refuse to overwrite a file changed on disk, had unsaved changes set aside by `:CastroStop` and restored, and saw the editor server stop when its workspace closed.
+The editor coming back after herdr restarts and live handoff, and the beside action sending the editor back, were left to their end-to-end tests.
+The review added autosave, and the check added sending the editor back to its tab from the beside action.
 
 ### 6. The keymap
 
