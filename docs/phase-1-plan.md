@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 5 are done, and milestone 6 is built and waits on its manual check.
+Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 6 are done, and milestone 7 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -92,11 +92,13 @@ The review added autosave, and the check added sending the editor back to its ta
 - It comes before the agent's editor features, so they get their keys from the keymap rather than from bindings written for the moment.
 - The decisions are in the spec's "Keybindings" and "Processes" sections.
 
-Built, with its tests at every level and the [findings](SPEC.md#findings); the manual check is next.
+Done: everything above, with its tests at every level and the [findings](SPEC.md#findings).
+You installed it, let `castro keys` add Castro's line to your WezTerm configuration and its section to herdr's, and in herdr switched between the editor and the agent and brought the editor beside you and back by their shortcuts, as Castro's log shows; a probe of what WezTerm sends showed Ctrl+Option chords with a letter, and with Shift, arriving as the Kitty keyboard protocol reports them.
 The build added the details the spec now has: global shortcuts checked against Neovim's and pi's own keys, a starter key that anything takes left out, writes that do not ask leaving a taken key of yours out, macOS's shortcuts read from your settings, pi's own keys among those WezTerm gives up, Castro's ripgrep and fd first on the editor server's `PATH`, and panes the plugin opens focused in every herdr client, which fixed opening the editor in a tab of its own from milestone 5.
 The review before the check kept your own WezTerm bindings of pi's keys, which Castro's file had replaced, made comment and reformat work on a selection in Select and blockwise Visual mode, added the agent's notice when its check writes herdr's section again, and had `castro doctor` notice a changed pi `keybindings.json`.
-The check found Cmd+W lost outside the editor, since WezTerm gives it up in every pane, herdr's included, which with Cmd's other clashes at the edges of macOS and WezTerm moved the keymap to Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
-WezTerm keeps its Cmd keys again, Cmd+W included, and the check starts over with the new keys.
+The check found Cmd+W lost outside the editor, since WezTerm gives it up in every pane, herdr's included, which with Cmd's other clashes at the edges of macOS and WezTerm moved the keymap to Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)), so WezTerm keeps its Cmd keys, Cmd+W included.
+The move took back and forward to Ctrl+Option+Left and Right, since a terminal without the Kitty keyboard protocol sends Ctrl+Option+[ as two Escs, had Castro's Neovim map each key as itself only, and, once the check found that WezTerm on macOS loses Esc with Cmd or Ctrl, took the switch between the editor and the agent and the beside action off Esc, to Ctrl+Option+A and Ctrl+Option+Shift+E, with those Esc chords counted as taken.
+The check also had the beside action's log line say what it did.
 
 ### 7. The agent and the editor
 

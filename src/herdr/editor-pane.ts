@@ -72,8 +72,8 @@ export interface ShowEditorOptions {
 	action?: string;
 }
 
-/** Shows the herdr workspace's editor, as its actions and the link handler do. */
-export async function showEditor({ api, context, runtime, beside, open, action }: ShowEditorOptions): Promise<void> {
+/** Shows the herdr workspace's editor, as its actions and the link handler do, and says how, for Castro's log. */
+export async function showEditor({ api, context, runtime, beside, open, action }: ShowEditorOptions): Promise<string> {
 	const herdrWorkspace = context.workspace_id;
 	if (!herdrWorkspace) throw new Error("herdr named no workspace to open the editor in");
 	const here = folderWorkspace(context.focused_pane_cwd ?? context.workspace_cwd, runtime.home);
@@ -88,7 +88,7 @@ export async function showEditor({ api, context, runtime, beside, open, action }
 	// The editor server it showed may have stopped since, taking that editor with it, and its next one listens at the
 	// same socket.
 	if (existing && existing.server.pid === server.pid) return showPane(api, existing.pane, panes, context, beside);
-	await openPane(api, context, workspace, beside);
+	return openPane(api, context, workspace, beside);
 }
 
 /** The workspace a folder belongs to, if herdr named one that is still there. */
@@ -107,12 +107,12 @@ async function showPane(
 	panes: readonly HerdrPane[],
 	context: HerdrPluginContext,
 	beside: boolean,
-): Promise<void> {
+): Promise<string> {
 	const here = context.focused_pane_id;
 	const sharesItsTab = panes.some((other) => other.tab_id === pane.tab_id && other.pane_id !== pane.pane_id);
 	if (!beside || !here || !context.tab_id || (pane.tab_id === context.tab_id && !sharesItsTab)) {
 		await api.request("pane.focus", { pane_id: pane.pane_id });
-		return;
+		return `went to the editor in ${pane.pane_id}`;
 	}
 	if (pane.tab_id === context.tab_id) {
 		// Already beside you, it goes back to a tab of its own, and you stay where you are unless you were in it.
@@ -121,13 +121,14 @@ async function showPane(
 			destination: { type: "new_tab", workspace_id: pane.workspace_id, label: EDITOR_TAB },
 			focus: here === pane.pane_id,
 		});
-		return;
+		return `sent the editor in ${pane.pane_id} back to a tab of its own`;
 	}
 	await api.request("pane.move", {
 		pane_id: pane.pane_id,
 		destination: { type: "tab", tab_id: context.tab_id, target_pane_id: here, split: "right" },
 		focus: true,
 	});
+	return `brought the editor in ${pane.pane_id} beside ${here}`;
 }
 
 async function openPane(
@@ -135,7 +136,7 @@ async function openPane(
 	context: HerdrPluginContext,
 	workspace: Workspace,
 	beside: boolean,
-): Promise<void> {
+): Promise<string> {
 	const common = {
 		plugin_id: HERDR_PLUGIN_ID,
 		entrypoint: EDITOR_PANE_ENTRYPOINT,
@@ -150,7 +151,7 @@ async function openPane(
 			direction: "right",
 		});
 		await focusOpened(api, opened.plugin_pane.pane);
-		return;
+		return `opened an editor on ${workspace.root} beside ${context.focused_pane_id}`;
 	}
 	const opened = await api.request<{ plugin_pane: { pane: HerdrPane } }>("plugin.pane.open", {
 		...common,
@@ -159,6 +160,7 @@ async function openPane(
 	});
 	await api.request("tab.rename", { tab_id: opened.plugin_pane.pane.tab_id, label: EDITOR_TAB });
 	await focusOpened(api, opened.plugin_pane.pane);
+	return `opened an editor on ${workspace.root}, in a tab of its own`;
 }
 
 /**

@@ -34,10 +34,11 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 		switch (step) {
 			case "open-editor":
 			case "open-editor-beside":
-				await reportFailure(api, () =>
-					showEditor({ api, context, runtime: thisCastroRuntime(), beside: step === "open-editor-beside" }),
+				did(
+					await reportFailure(api, () =>
+						showEditor({ api, context, runtime: thisCastroRuntime(), beside: step === "open-editor-beside" }),
+					),
 				);
-				did("showed the editor");
 				break;
 			case "switch-editor-agent":
 				did(await reportFailure(api, () => switchEditorAgent({ api, context, runtime: thisCastroRuntime() })));

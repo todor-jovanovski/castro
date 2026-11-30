@@ -115,6 +115,17 @@ describe("Castro's herdr plugin", () => {
 			focused: true,
 		});
 		expect(await tabs(herdr, workspace)).toHaveLength(2);
+
+		// Castro's log says which it did each time.
+		const log = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
+		for (const outcome of [
+			"opened an editor on \\S+ beside ",
+			"brought the editor in \\S+ beside ",
+			"sent the editor in \\S+ back to a tab of its own",
+			"went to the editor in ",
+		]) {
+			expect(log).toMatch(new RegExp(`herdr: open-editor-beside from \\S+, by [^:]+: ${outcome}`));
+		}
 	});
 
 	test("opens a Ctrl+clicked file link at its line in the editor of the workspace it was clicked in", async ({
