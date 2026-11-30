@@ -142,6 +142,17 @@ describe("weztermTakenKeys", { timeout: 30_000 }, () => {
 		expect(found.notes).toEqual([]);
 	});
 
+	it("says so, rather than fail, when WezTerm cannot list its keys", async () => {
+		const cli = join(root, "wezterm");
+		writeFileSync(cli, "#!/bin/sh\necho 'wezterm: broken' >&2\nexit 1\n");
+		chmodSync(cli, 0o755);
+		const found = await weztermTakenKeys({ cli, configFile: join(root, "wezterm.lua") }, {});
+		expect(found.notes).toEqual([
+			"WezTerm could not list its own keys, so Castro could not check yours: wezterm: broken",
+		]);
+		expect(found.taken.map((taken) => keyId(taken.key))).toEqual(["cmd+c", "cmd+v", "cmd+q", "cmd+h", "cmd+m"]);
+	});
+
 	it("says so when a leader cannot be read without Castro's line", async () => {
 		const configFile = join(root, "wezterm.lua");
 		writeFileSync(configFile, "");

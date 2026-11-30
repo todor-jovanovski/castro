@@ -155,7 +155,12 @@ interface HerdrSession {
 
 /** Has every running herdr server reload its configuration, and says which could not. */
 export async function reloadHerdrServers(cli: HerdrCli): Promise<{ reloaded: number; failed: string[] }> {
-	const sessions = await listSessions(cli);
+	let sessions: HerdrSession[];
+	try {
+		sessions = await listSessions(cli);
+	} catch (error) {
+		return { reloaded: 0, failed: [`its sessions, which herdr could not list: ${(error as Error).message}`] };
+	}
 	let reloaded = 0;
 	const failed: string[] = [];
 	await Promise.all(

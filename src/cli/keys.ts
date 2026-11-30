@@ -63,8 +63,9 @@ export async function runKeys(args: readonly string[]): Promise<void> {
 		}
 		await write(runtime, args[0] === "--yes");
 	} catch (error) {
-		if (!(error instanceof KeymapFileError)) throw error;
-		console.error(error.message);
+		const message = (error as Error).message;
+		if (!(error instanceof KeymapFileError)) log("keys", `castro keys ${args.join(" ")} failed: ${message}`);
+		console.error(error instanceof KeymapFileError ? message : `castro keys: ${message}`);
 		process.exitCode = 1;
 	}
 }
@@ -135,15 +136,21 @@ function placesQuestion(runtime: KeysRuntime): string | undefined {
  * Castro may add its places, which it then writes with the keymap.
  */
 export async function offerPlaces(): Promise<void> {
-	const runtime = thisKeysRuntime(callersEnvironment(process.env));
-	const question = placesQuestion(runtime);
-	if (!question) return;
-	const agreed = await askPlaces(runtime, question, "No; castro keys asks again");
-	updateKeysState(runtime.paths, (state) => ({ ...state, places: agreed ? "agreed" : "declined" }));
-	if (!agreed) return;
-	const written = await writeKeys(runtime, { refuse: false });
-	log("keys", `wrote the keys once you agreed: ${[...written.details, ...written.summary].join(" ")}`);
-	for (const line of written.summary) console.log(line);
+	try {
+		const runtime = thisKeysRuntime(callersEnvironment(process.env));
+		const question = placesQuestion(runtime);
+		if (!question) return;
+		const agreed = await askPlaces(runtime, question, "No; castro keys asks again");
+		updateKeysState(runtime.paths, (state) => ({ ...state, places: agreed ? "agreed" : "declined" }));
+		if (!agreed) return;
+		const written = await writeKeys(runtime, { refuse: false });
+		log("keys", `wrote the keys once you agreed: ${[...written.details, ...written.summary].join(" ")}`);
+		for (const line of written.summary) console.log(line);
+	} catch (error) {
+		// The agent starts whatever happens here; castro keys tries again, and says more.
+		log("keys", `the question about Castro's places failed: ${(error as Error).message}`);
+		console.error(`Castro's keys could not be written (${(error as Error).message}); castro keys tries again.`);
+	}
 }
 
 function refuse(refusals: readonly Refusal[], paths: KeysPaths): void {

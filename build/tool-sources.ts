@@ -3,7 +3,7 @@
 import type { ArchiveFile, ToolCommand } from "../src/editor/tools/lockfile.ts";
 import type { Platform } from "../src/setup/runtimes.ts";
 
-/** A tool published as GitHub release assets. */
+/** A tool published as GitHub release assets, whose names and roots may hold the release's tag as {tag}. */
 interface GitHubSource {
 	kind: "github";
 	repository: string;
@@ -59,6 +59,41 @@ export const TOOL_SOURCES: Record<string, ToolSource> = {
 			"darwin-x64": { name: "ruff-x86_64-apple-darwin.tar.gz", format: "tar.gz", root: "ruff-x86_64-apple-darwin" },
 		},
 		commands: { ruff: { path: "ruff" } },
+	},
+	// The editor's file and text searches, snacks.nvim's files and grep (nvim/lua/castro/search.lua).
+	ripgrep: {
+		kind: "github",
+		repository: "BurntSushi/ripgrep",
+		assets: {
+			"darwin-arm64": {
+				name: "ripgrep-{tag}-aarch64-apple-darwin.tar.gz",
+				format: "tar.gz",
+				root: "ripgrep-{tag}-aarch64-apple-darwin",
+			},
+			"darwin-x64": {
+				name: "ripgrep-{tag}-x86_64-apple-darwin.tar.gz",
+				format: "tar.gz",
+				root: "ripgrep-{tag}-x86_64-apple-darwin",
+			},
+		},
+		commands: { rg: { path: "rg" } },
+	},
+	fd: {
+		kind: "github",
+		repository: "sharkdp/fd",
+		assets: {
+			"darwin-arm64": {
+				name: "fd-{tag}-aarch64-apple-darwin.tar.gz",
+				format: "tar.gz",
+				root: "fd-{tag}-aarch64-apple-darwin",
+			},
+			"darwin-x64": {
+				name: "fd-{tag}-x86_64-apple-darwin.tar.gz",
+				format: "tar.gz",
+				root: "fd-{tag}-x86_64-apple-darwin",
+			},
+		},
+		commands: { fd: { path: "fd" } },
 	},
 	"tree-sitter-cli": {
 		kind: "github",

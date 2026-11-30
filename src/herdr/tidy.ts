@@ -20,6 +20,7 @@ import {
 	forgetEditorPane,
 	forgetGoneSessions,
 } from "./editor-pane-records.ts";
+import { forgetClosedWorkspaces } from "./last-agents.ts";
 
 /** How long an editor server may take to answer before the hook leaves it to its own idle stop. */
 const ANSWER_TIMEOUT_MS = 10_000;
@@ -94,6 +95,7 @@ async function tidyPass(api: HerdrApi, home: string): Promise<void> {
 	);
 	forgetEndedEditors(api.socket, home, panes, listedAt);
 	forgetGoneSessions(home);
+	forgetClosedWorkspaces(api.socket, open, listedAt, home);
 }
 
 async function forget(socket: string, args: unknown[]): Promise<string> {

@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 to 5 are done, and milestone 6 is next.
+Status: every decision below is made; milestones 1 to 5 are done, and milestone 6 is built and waits on its manual check.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -92,6 +92,9 @@ The review added autosave, and the check added sending the editor back to its ta
 - It comes before the agent's editor features, so they get their keys from the keymap rather than from bindings written for the moment.
 - The decisions are in the spec's "Keybindings" and "Processes" sections.
 
+Built, with its tests at every level and the [findings](SPEC.md#findings); the manual check is next.
+The build added the details the spec now has: global shortcuts checked against Neovim's and pi's own keys, a starter key that anything takes left out, writes that do not ask leaving a taken key of yours out, macOS's shortcuts read from your settings, pi's own keys among those WezTerm gives up, Castro's ripgrep and fd first on the editor server's `PATH`, and panes the plugin opens focused in every herdr client, which fixed opening the editor in a tab of its own from milestone 5.
+
 ### 7. The agent and the editor
 
 - `castro.request`, rewritten from experiment 3, on the msgpack-RPC client from milestone 2, with requests a tool can abandon when its call is cancelled, since a busy editor server answers late or never.
@@ -182,7 +185,7 @@ Editor shortcuts work in every Neovim mode:
 | Go to line | Cmd+L | same |
 | Find action | Cmd+Shift+A | same |
 | Close tab | Cmd+W | same |
-| Switcher | Ctrl+Tab | same |
+| Switcher | Ctrl+Tab, over Vim's `g<Tab>` | same |
 | File explorer | Cmd+1 | same |
 | Problems | Cmd+6 | same |
 | Git | Cmd+9 | same |
@@ -202,4 +205,5 @@ In Phase 1 these use the plugins Castro has:
 The agent keeps pi's own shortcuts, none of which use Cmd.
 
 Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm's own tabs keep Cmd+Shift+[, Cmd+Shift+] and its tab bar, and herdr's tabs keep their own keys.
+pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

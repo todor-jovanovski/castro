@@ -1,10 +1,13 @@
 import { constants, cpSync, existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { inject } from "vitest";
+import { readToolLockfile, toolFolderName } from "../../src/editor/tools/lockfile.ts";
+import { SEARCH_TOOLS } from "./search-tools.ts";
 
 /**
  * Puts the plugin folder of the package being installed into a home folder's ~/.castro, as an earlier install would
- * have, so castro update does not download the plugins again.
+ * have, so castro update does not download the plugins again, and the tools the editor's searches run, so a search
+ * does not download them.
  */
 export function seedEditorPlugins(home: string, castroPackage: string): void {
 	const { editorPlugins } = (
@@ -15,6 +18,15 @@ export function seedEditorPlugins(home: string, castroPackage: string): void {
 		throw new Error("The built package's plugin lockfile differs from the repository's; run npm run build");
 	}
 	const target = join(home, ".castro", "install", "nvim-plugins", editorPlugins);
-	if (existsSync(target)) return;
-	cpSync(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE });
+	if (!existsSync(target)) cpSync(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE });
+	const tools = readToolLockfile(castroPackage);
+	for (const name of SEARCH_TOOLS) {
+		const tool = tools.tools[name];
+		if (!tool) throw new Error(`The built package's tool lockfile has no ${name}`);
+		const folder = toolFolderName(name, tool);
+		const seeded = join(home, ".castro", "tools", folder);
+		if (!existsSync(seeded)) {
+			cpSync(join(inject("toolsDir"), folder), seeded, { recursive: true, mode: constants.COPYFILE_FICLONE });
+		}
+	}
 }

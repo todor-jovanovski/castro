@@ -5,7 +5,7 @@ name = "Castro"
 # The build writes the build's id here.
 version = "development"
 min_herdr_version = "0.9.4"
-description = "The editor pane, Ctrl+clicked file links, and stopping editor servers no open workspace uses"
+description = "The editor and agent panes, Castro's global shortcuts, Ctrl+clicked file links, and stopping editor servers no open workspace uses"
 platforms = ["macos"]
 
 [[actions]]
@@ -19,6 +19,31 @@ id = "open-editor-beside"
 title = "Bring the editor beside this pane, or send it back to its tab"
 contexts = ["pane"]
 command = ["./castro", "__herdr", "open-editor-beside"]
+
+# The global shortcuts' actions, which herdr bindings in Castro's section of herdr's configuration call by these ids.
+[[actions]]
+id = "switch-editor-agent"
+title = "Switch between this workspace's editor and agent"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "switch-editor-agent"]
+
+[[actions]]
+id = "go-to-file"
+title = "Go to file"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "go-to-file"]
+
+[[actions]]
+id = "search-everywhere"
+title = "Search everywhere: files, symbols and actions"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "search-everywhere"]
+
+[[actions]]
+id = "find-in-files"
+title = "Find in files"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "find-in-files"]
 
 [[actions]]
 id = "open-link"
@@ -44,6 +69,13 @@ id = "editor"
 title = "editor"
 placement = "tab"
 command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\" editor"]
+
+# The agent the switch opens when a workspace has none, which closes when you quit it.
+[[panes]]
+id = "agent"
+title = "agent"
+placement = "tab"
+command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\""]
 
 # herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying
 # so: each of these tells every editor server which workspaces are open.

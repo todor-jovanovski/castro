@@ -65,17 +65,40 @@ local function comment()
   vim.cmd("normal " .. vim.v.count1 .. "gcc")
 end
 
+--- Castro's actions with their keys, as Find action and Search everywhere list them.
+local function action_items()
+  return vim.tbl_map(
+    function(action)
+      return {
+        text = action.description .. " " .. action.name,
+        label = action.description,
+        keys = table.concat(action.shortcuts, ", "),
+        action = action.name,
+      }
+    end,
+    require("castro.keymap").actions()
+  )
+end
+
+local function format_item(item)
+  return { { item.label }, { item.keys ~= "" and ("  " .. item.keys) or "", "SnacksPickerComment" } }
+end
+
+--- Runs the action or Neovim command picked, once the picker is gone; a command that takes arguments goes on the
+--- command line, to type them.
+local function confirm_item(picker, item)
+  picker:close()
+  if not item then return end
+  vim.schedule(function()
+    if item.action then return M.run(item.action) end
+    if item.nargs == "0" then return vim.cmd(item.command) end
+    vim.api.nvim_feedkeys(":" .. item.command .. " ", "n", false)
+  end)
+end
+
 --- Castro's actions with their keys, then Neovim's commands, as Rider's Find Action lists its actions.
 local function find_action()
-  local items = {}
-  for _, action in ipairs(require("castro.keymap").actions()) do
-    table.insert(items, {
-      text = action.description .. " " .. action.name,
-      label = action.description,
-      keys = table.concat(action.shortcuts, ", "),
-      action = action.name,
-    })
-  end
+  local items = action_items()
   local user = vim.api.nvim_get_commands({ builtin = false })
   for _, name in ipairs(vim.fn.getcompletion("", "command")) do
     table.insert(items, { text = name, label = ":" .. name, keys = "", command = name, nargs = user[name] and user[name].nargs })
@@ -83,23 +106,29 @@ local function find_action()
   snacks().picker.pick({
     title = "Find action",
     items = items,
-    format = function(item)
-      return { { item.label }, { item.keys ~= "" and ("  " .. item.keys) or "", "SnacksPickerComment" } }
-    end,
+    format = format_item,
     layout = { preset = "select" },
-    confirm = function(picker, item)
-      picker:close()
-      if not item then return end
-      vim.schedule(function()
-        if item.action then return M.run(item.action) end
-        if item.nargs == "0" then return vim.cmd(item.command) end
-        vim.api.nvim_feedkeys(":" .. item.command .. " ", "n", false)
-      end)
-    end,
+    confirm = confirm_item,
   })
 end
 
 local TYPES = { "Class", "Interface", "Struct", "Enum" }
+
+--- Runs a search once Castro's fd and ripgrep are there to run it.
+---@param fn fun()
+local function search(fn) require("castro.search").with_tools(fn) end
+
+--- Files, symbols and actions in one picker, as Rider's Search Everywhere lists them.
+local function search_everywhere()
+  snacks().picker.pick({
+    title = "Search everywhere",
+    multi = {
+      "files",
+      "lsp_workspace_symbols",
+      { source = "castro_actions", finder = action_items, format = format_item, confirm = confirm_item },
+    },
+  })
+end
 
 ---@type table<string, castro.Action>
 local actions = {
@@ -128,22 +157,25 @@ local actions = {
   problems = { run = function() snacks().picker.diagnostics() end },
   git = { run = function() snacks().picker.git_status() end },
   ["switch-solution"] = { run = function() require("castro.csharp").choose() end },
-  -- The searches the global section's shortcuts open here, from any pane.
-  ["go-to-file"] = { run = function() snacks().picker.files() end },
-  ["find-in-files"] = { run = function() snacks().picker.grep() end },
-  ["search-everywhere"] = {
-    run = function() snacks().picker.pick({ title = "Search everywhere", multi = { "files", "lsp_workspace_symbols" } }) end,
-  },
+  -- The searches the global section's shortcuts open here, from any pane, with Castro's own fd and ripgrep.
+  ["go-to-file"] = { run = function() search(function() snacks().picker.files() end) end },
+  ["find-in-files"] = { run = function() search(function() snacks().picker.grep() end) end },
+  ["search-everywhere"] = { run = function() search(search_everywhere) end },
 }
 
 --- Whether this version of Castro has an action, which a key file written by another version may not.
 ---@param name string
 function M.has(name) return actions[name] ~= nil end
 
---- Runs an action, leaving the mode it was pressed in first unless the action works there.
+--- Runs an action, leaving the mode it was pressed in first unless the action works there. An action works on the
+--- editor, so a picker you are in closes first, as Rider's next search replaces the last; one you are not in, such as
+--- the file explorer, stays.
 ---@param name string
 function M.run(name)
   local action = assert(actions[name], "Castro has no action " .. name)
+  for _, picker in ipairs(snacks().picker.get()) do
+    if picker:is_focused() then picker:close() end
+  end
   local mode = vim.api.nvim_get_mode().mode
   if mode == "n" or (mode:match("^i") and action.insert) or (mode:match("^[vV\22sS\19]") and action.selection) then
     return action.run()

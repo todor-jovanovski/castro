@@ -21,6 +21,8 @@ export interface HerdrPane {
 	cwd?: string;
 	focused?: boolean;
 	label?: string;
+	/** The agent herdr knows runs in the pane, by the name it reports, such as castro. */
+	agent?: string;
 }
 
 export interface HerdrWorkspace {

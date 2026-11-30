@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
+import { runEditorAction } from "../../src/editor/open.ts";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
 import { NO_CHANGES, parseKeymapFile } from "../../src/keymap/keymap-file.ts";
 import { keyId } from "../../src/keymap/keys.ts";
@@ -278,6 +279,55 @@ describe("the editor's actions", () => {
 			);
 		expect(await until(items, (listed) => listed.length > 0)).toEqual(
 			expect.arrayContaining(["Go to declaration cmd+b", "Find action cmd+shift+a", ":CastroStop "]),
+		);
+	});
+});
+
+describe("the global shortcuts' searches", () => {
+	/** The items of the picker open in the editor server, once it lists some. */
+	const pickerItems = (editor: EditorConnection) =>
+		until(
+			() =>
+				lua<{ source: string; items: string[] }>(
+					editor,
+					`local picker = require("snacks").picker.get()[1]
+					if not picker then return { source = "", items = {} } end
+					return { source = picker.opts.source or "", items = vim.tbl_map(function(item) return item.file or item.text or "" end, picker:items()) }`,
+				),
+			(open) => open.items.length > 0,
+		);
+
+	test("open their pickers in the editor server, with Castro's own fd and ripgrep", async ({
+		editorServer,
+		editor,
+	}) => {
+		mkdirSync(join(editorServer.home, "src"));
+		writeFileSync(join(editorServer.home, "src", "found.ts"), "export const needle = 1;\n");
+		await runEditorAction(editorServer.socketPath, "go-to-file");
+		expect(await pickerItems(editor)).toEqual({ source: "files", items: expect.arrayContaining(["src/found.ts"]) });
+		const path = await lua<string>(editor, "return vim.env.PATH");
+		expect(path.split(":").slice(0, 2).sort()).toEqual([
+			expect.stringMatching(/\/fd@[^/]+$/),
+			expect.stringMatching(/\/ripgrep@[^/]+$/),
+		]);
+
+		await editor.request("nvim_input", ["<Esc><Esc>"]);
+		await until(
+			() => lua<number>(editor, "return #require('snacks').picker.get()"),
+			(open) => open === 0,
+		);
+		await runEditorAction(editorServer.socketPath, "find-in-files");
+		await until(
+			() => lua<string>(editor, "return vim.bo.filetype"),
+			(filetype) => filetype === "snacks_picker_input",
+		);
+		await editor.request("nvim_input", ["needle"]);
+		expect((await pickerItems(editor)).items).toEqual(expect.arrayContaining([expect.stringMatching(/found\.ts$/)]));
+	});
+
+	test("refuses an action the editor server's version does not have", async ({ editorServer }) => {
+		await expect(runEditorAction(editorServer.socketPath, "no-such-action")).rejects.toThrow(
+			/runs a version of Castro without the action no-such-action/,
 		);
 	});
 });

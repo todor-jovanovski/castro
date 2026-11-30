@@ -14,9 +14,10 @@ export interface HerdrPlace {
 	ownsPane: boolean;
 }
 
-/** The plugin's id and its editor pane's entrypoint, as its manifest names them. */
+/** The plugin's id and its panes' entrypoints, as its manifest names them. */
 export const HERDR_PLUGIN_ID = "castro";
 export const EDITOR_PANE_ENTRYPOINT = "editor";
+export const AGENT_PANE_ENTRYPOINT = "agent";
 
 /**
  * The herdr pane this process runs in, if it runs in one. A pane keeps the ids it started with after moving to

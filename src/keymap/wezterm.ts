@@ -179,10 +179,16 @@ export async function weztermTakenKeys(wezterm: Wezterm, env: NodeJS.ProcessEnv)
 		);
 		return { taken, defaults: [], notes };
 	}
+	let defaults: ShownKey[];
+	try {
+		defaults = parseShowKeys(await run(wezterm.cli, ["-n", "show-keys", "--lua"], env));
+	} catch (error) {
+		notes.push(`WezTerm could not list its own keys, so Castro could not check yours: ${(error as Error).message}`);
+		return { taken, defaults: [], notes };
+	}
+	if (!existsSync(wezterm.configFile)) return { taken, defaults, notes };
 	const work = mkdtempSync(join(tmpdir(), "castro-wezterm-"));
 	try {
-		const defaults = parseShowKeys(await run(wezterm.cli, ["-n", "show-keys", "--lua"], env));
-		if (!existsSync(wezterm.configFile)) return { taken, defaults, notes };
 		const report = join(work, "report.json");
 		let effective: ShownKey[];
 		try {

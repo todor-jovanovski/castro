@@ -10,8 +10,10 @@ import { repoDir, workDir } from "../../build/paths.ts";
 import { castroNeovim, castroNode } from "../../build/runtime-cache.ts";
 import { pinnedNeovim } from "../../build/runtimes.ts";
 import { editorPluginsId, installEditorPlugins } from "../../src/editor/plugins.ts";
-import { readToolLockfile } from "../../src/editor/tools/lockfile.ts";
+import { ensureTool } from "../../src/editor/tools/install.ts";
+import { type LockedTool, readToolLockfile } from "../../src/editor/tools/lockfile.ts";
 import { pruneTools } from "../../src/editor/tools/prune.ts";
+import { SEARCH_TOOLS } from "./search-tools.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
@@ -35,6 +37,9 @@ export default async function setup(project: TestProject): Promise<void> {
 		const installer = { neovim, node: await castroNode(), configHome, toolsDir };
 		await withBuildLock(async () => {
 			await installEditorPlugins(installer, target, dir);
+			// The editor's searches install these the first time; tests that search find them here.
+			const tools = readToolLockfile(configHome);
+			for (const name of SEARCH_TOOLS) await ensureTool(installer, name, tools.tools[name] as LockedTool);
 			// What earlier lockfiles installed.
 			for (const entry of readdirSync(dir)) {
 				if (!entry.startsWith(".") && join(dir, entry) !== target) rmSync(join(dir, entry), { recursive: true });

@@ -112,6 +112,27 @@ export async function openInEditorServer(socket: string, target: OpenTarget, kin
 	}
 }
 
+/**
+ * Runs one of Castro's actions in the editor server at a socket, as a global shortcut's search opens its picker there,
+ * leaving the mode it is in as the action needs to.
+ */
+export async function runEditorAction(socket: string, action: string): Promise<void> {
+	const connection = await EditorConnection.connect(socket);
+	try {
+		const ran = await connection.request("nvim_exec_lua", [
+			"local ok, actions = pcall(require, 'castro.actions') if not ok or not actions.has(...) then return false end actions.run(...) return true",
+			[action],
+		]);
+		if (ran !== true) {
+			throw new Error(
+				`This workspace's editor server runs a version of Castro without the action ${action}; :CastroStop in the editor, and the next one runs the current version`,
+			);
+		}
+	} finally {
+		await connection.close();
+	}
+}
+
 async function leaveToNormalMode(connection: EditorConnection): Promise<void> {
 	const isNormal = async () => {
 		const { mode } = await connection.request<{ mode: string }>("nvim_get_mode");

@@ -43,7 +43,10 @@ function M.ensure(name, callback)
   if not lockfile.tools[name] then return callback(nil, "Castro's tool lockfile pins no " .. name) end
   if waiting[name] then return table.insert(waiting[name], callback) end
   waiting[name] = { callback }
-  vim.notify("Installing " .. name .. " " .. lockfile.tools[name].version, vim.log.levels.INFO)
+  -- castro answers at once for a tool it installed before, which is no news.
+  vim.defer_fn(function()
+    if waiting[name] then vim.notify("Installing " .. name .. " " .. lockfile.tools[name].version, vim.log.levels.INFO) end
+  end, 500)
   M.run_castro({ "ensure-tools", name }, function(result, err)
     if result then folders[name] = result[name] end
     local callbacks = waiting[name]

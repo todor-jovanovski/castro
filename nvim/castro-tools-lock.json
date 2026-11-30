@@ -309,6 +309,52 @@
 				}
 			}
 		},
+		"ripgrep": {
+			"source": "archive",
+			"version": "16.0.0",
+			"commands": {
+				"rg": {
+					"path": "rg"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-apple-darwin.tar.gz",
+					"sha256": "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1",
+					"format": "tar.gz",
+					"root": "ripgrep-16.0.0-aarch64-apple-darwin"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz",
+					"sha256": "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa",
+					"format": "tar.gz",
+					"root": "ripgrep-16.0.0-x86_64-apple-darwin"
+				}
+			}
+		},
+		"fd": {
+			"source": "archive",
+			"version": "10.5.2",
+			"commands": {
+				"fd": {
+					"path": "fd"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-aarch64-apple-darwin.tar.gz",
+					"sha256": "81bf98a16d3d7230e4a9123fcede243d71ea31a577113476ed43f1cdf4773162",
+					"format": "tar.gz",
+					"root": "fd-v10.5.2-aarch64-apple-darwin"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-apple-darwin.tar.gz",
+					"sha256": "0f02e6000a8c896cd254cf4dccc7da1e604e77a32c6783609eed5e4cb07785e3",
+					"format": "tar.gz",
+					"root": "fd-v10.5.2-x86_64-apple-darwin"
+				}
+			}
+		},
 		"tree-sitter-cli": {
 			"source": "archive",
 			"version": "0.27.2",

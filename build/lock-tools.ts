@@ -7,6 +7,8 @@
 // Files whose URL is unchanged keep their recorded hash, so a run downloads only what changed. GitHub's own digests
 // stand for its release assets; everything else is downloaded and hashed here. Run npm run lock-plugins first, since
 // parsers and plugin files follow the plugin lockfile.
+// npm run lock-tools -- <tool>... locks only the tools named, at their newest release, and keeps the rest as they are,
+// as when a tool is added.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,10 +33,16 @@ const previous = readPrevious();
 const knownHashes = new Map<string, string>();
 for (const file of previousFiles(previous)) knownHashes.set(file.url, file.sha256);
 
+const only = process.argv.slice(2);
+const unknown = only.filter((name) => !(name in TOOL_SOURCES));
+if (unknown.length > 0) throw new Error(`build/tool-sources.ts has no ${unknown.join(", ")}`);
+if (only.length > 0 && !previous) throw new Error("There is no tool lockfile to lock some of its tools in");
+
 const node = await castroNode();
 const tools: Record<string, LockedTool> = {};
 for (const [name, source] of Object.entries(TOOL_SOURCES)) {
-	tools[name] = await lockTool(name, source);
+	const kept = previous?.tools[name];
+	tools[name] = only.length > 0 && !only.includes(name) && kept ? kept : await lockTool(name, source);
 	console.log(`${name} ${tools[name].version}`);
 }
 const pluginRevisions = (
@@ -42,12 +50,15 @@ const pluginRevisions = (
 		plugins: Record<string, { rev: string; src: string }>;
 	}
 ).plugins;
-const lockfile: ToolLockfile = {
-	registry: await lockRegistry(),
-	tools,
-	parsers: await lockParsers(),
-	pluginFiles: await lockPluginFiles(),
-};
+const lockfile: ToolLockfile =
+	only.length > 0 && previous
+		? { ...previous, tools }
+		: {
+				registry: await lockRegistry(),
+				tools,
+				parsers: await lockParsers(),
+				pluginFiles: await lockPluginFiles(),
+			};
 writeFileSync(toolLockfilePath(repoDir), `${JSON.stringify(lockfile, null, "\t")}\n`);
 console.log("nvim/castro-tools-lock.json is up to date; git diff shows what changed.");
 
@@ -71,9 +82,10 @@ async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 	if (source.kind === "github") {
 		const release = await githubRelease(source.repository, "latest");
 		const files = {} as ArchiveTool["files"];
+		const tagged = (text: string) => text.replaceAll("{tag}", release.tag_name);
 		for (const platform of PLATFORMS) {
-			const { name: asset, ...rest } = source.assets[platform];
-			files[platform] = { ...releaseAsset(release, asset), ...rest };
+			const { name: asset, root, ...rest } = source.assets[platform];
+			files[platform] = { ...releaseAsset(release, tagged(asset)), ...rest, root: tagged(root) };
 		}
 		return { source: "archive", version: release.tag_name.replace(/^v/, ""), commands: source.commands, files };
 	}

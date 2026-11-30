@@ -138,8 +138,16 @@ async function gather(runtime: KeysRuntime): Promise<Gathered> {
 		notes.push(`herdr's configuration ${herdrConfig} is not TOML Castro can read: ${(error as Error).message}`);
 	}
 	let neovim: TakenKey[] = [];
-	if (runtime.neovim) neovim = await neovimTakenKeys(runtime.neovim, runtime.env);
-	else notes.push("Castro's own Neovim is not installed, so the keys Neovim uses were not checked.");
+	if (!runtime.neovim) notes.push("Castro's own Neovim is not installed, so the keys Neovim uses were not checked.");
+	else {
+		try {
+			neovim = await neovimTakenKeys(runtime.neovim, runtime.env);
+		} catch (error) {
+			notes.push(
+				`The keys Neovim uses were not checked, since Castro's Neovim could not list them: ${(error as Error).message}`,
+			);
+		}
+	}
 	return {
 		layers: { macos: (runtime.macos ?? macosTakenKeys)(), terminal: weztermKeys?.taken ?? [], herdr, neovim },
 		wezterm,
@@ -476,6 +484,9 @@ export async function checkHerdrKeys(runtime: KeysRuntime): Promise<Finding> {
 	}
 	return withKeysLock(paths, async () => {
 		const file = herdrConfigPath(runtime.env, paths.home);
+		if (!existsSync(file) && !findExecutable(runtime.herdr.bin, runtime.herdr.env.PATH)) {
+			return { ok: true, fixed: false, message: "herdr is not installed, so Castro has no section to keep there." };
+		}
 		const expected = readFileSync(paths.herdrSection, "utf8") || undefined;
 		const config = existsSync(file) ? readFileSync(file, "utf8") : "";
 		if (currentSection(config) === expected) {

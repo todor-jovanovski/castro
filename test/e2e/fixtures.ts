@@ -36,11 +36,14 @@ export function installCastro(herdr: TestHerdr): void {
 	});
 }
 
-/** A herdr with castro installed, and its plugin, whose editor servers are stopped with it. */
+/**
+ * A herdr with castro installed, and its plugin, whose editor servers are stopped with it; an agent the plugin starts
+ * there reaches no network.
+ */
 export const castroTest = base.extend<{ herdr: TestHerdr }>({
 	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
 	herdr: async ({}, use) => {
-		const herdr = await TestHerdr.start();
+		const herdr = await TestHerdr.start({ PI_OFFLINE: "1", PI_TELEMETRY: "0" });
 		try {
 			installCastro(herdr);
 			await use(herdr);

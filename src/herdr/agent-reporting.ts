@@ -26,7 +26,8 @@ export type Report =
 export type HerdrRunner = (bin: string, args: string[]) => Promise<string | undefined>;
 
 const SOURCE = "castro";
-const AGENT = "castro";
+/** The agent Castro reports itself as, which herdr lists for its panes. */
+export const CASTRO_AGENT = "castro";
 const REPORT_TIMEOUT_MS = 2_000;
 // What herdr accepts as a resume command, which it runs without a shell.
 const MAX_RESUME_ARGS = 64;
@@ -100,7 +101,7 @@ export class HerdrChannel {
 }
 
 export function herdrArgs(paneId: string, report: Report, seq: number): string[] {
-	const common = ["--source", SOURCE, "--agent", AGENT, "--seq", String(seq)];
+	const common = ["--source", SOURCE, "--agent", CASTRO_AGENT, "--seq", String(seq)];
 	if (report.kind === "release") return ["pane", "release-agent", paneId, ...common];
 
 	const args = ["pane", "report-agent", paneId, ...common, "--state", report.state];

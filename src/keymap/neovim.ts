@@ -86,9 +86,10 @@ export async function reloadEditorServers(home: string): Promise<{ reloaded: num
 			const timeout = new Promise<never>((_, reject) => {
 				timer = setTimeout(() => reject(new Error(`no answer in ${RELOAD_TIMEOUT_MS / 1000} s`)), RELOAD_TIMEOUT_MS);
 			});
+			const connecting = EditorConnection.connect(server.socket);
 			let connection: EditorConnection | undefined;
 			try {
-				connection = await Promise.race([EditorConnection.connect(server.socket), timeout]);
+				connection = await Promise.race([connecting, timeout]);
 				const answer = await Promise.race([
 					connection.request("nvim_exec_lua", [
 						"local ok, keymap = pcall(require, 'castro.keymap') if ok then return keymap.load() end return false",
@@ -101,7 +102,9 @@ export async function reloadEditorServers(home: string): Promise<{ reloaded: num
 				failed.push(`${server.workspace}: ${(error as Error).message}`);
 			} finally {
 				clearTimeout(timer);
-				await connection?.close();
+				// A connection made after giving up on it is closed as it arrives.
+				if (connection) await connection.close();
+				else connecting.then((late) => late.close()).catch(() => {});
 			}
 		}),
 	);

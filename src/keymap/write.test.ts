@@ -154,6 +154,23 @@ describe("writeKeys", SPAWNS, () => {
 	});
 });
 
+describe("writeKeys when a tool fails", SPAWNS, () => {
+	it("writes the keys all the same, and says what failed", async () => {
+		agree();
+		writeFileSync(runtime.herdr.bin, "#!/bin/sh\necho 'herdr: broken' >&2\nexit 1\n");
+		const written = await writeKeys(
+			{ ...runtime, neovim: { neovim: join(root, "no-neovim"), configHome: root, plugins: root, editorHome: root } },
+			{ refuse: true },
+		);
+		expect(written.written).toBe(true);
+		expect(currentSection(readFileSync(herdrConfig, "utf8"))).toBeDefined();
+		expect(written.summary).toContainEqual(
+			expect.stringMatching(/^herdr could not reload its configuration in its sessions/),
+		);
+		expect(written.summary).toContainEqual(expect.stringMatching(/^The keys Neovim uses were not checked/));
+	});
+});
+
 describe("removePlaces", SPAWNS, () => {
 	it("takes Castro's line and section out, and remembers that you said no", async () => {
 		agree();
@@ -177,6 +194,19 @@ describe("checkHerdrKeys", SPAWNS, () => {
 		expect(finding).toMatchObject({ ok: true, fixed: true });
 		expect(finding.message).toMatch(/castro keys --remove drops it for good/);
 		expect(currentSection(readFileSync(herdrConfig, "utf8"))).toBe(readFileSync(runtime.paths.herdrSection, "utf8"));
+	});
+
+	it("creates no herdr configuration once herdr is gone", async () => {
+		agree();
+		await writeKeys(runtime, { refuse: true });
+		rmSync(herdrConfig);
+		rmSync(runtime.herdr.bin);
+		expect(await checkHerdrKeys(runtime)).toEqual({
+			ok: true,
+			fixed: false,
+			message: "herdr is not installed, so Castro has no section to keep there.",
+		});
+		expect(existsSync(herdrConfig)).toBe(false);
 	});
 
 	it("leaves herdr's configuration alone until you agree", async () => {

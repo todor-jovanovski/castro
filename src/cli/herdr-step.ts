@@ -2,6 +2,7 @@
 // each in a process of its own, with what herdr tells a plugin's command in its environment. Not meant for people.
 import { kindOf, openWithDefaultApp } from "../editor/open.ts";
 import { thisCastroRuntime } from "../editor/runtime.ts";
+import { switchEditorAgent } from "../herdr/agent-pane.ts";
 import { HerdrApi, type HerdrPluginContext } from "../herdr/api.ts";
 import { showEditor } from "../herdr/editor-pane.ts";
 import { linkTarget } from "../herdr/links.ts";
@@ -29,6 +30,16 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 			case "open-editor-beside":
 				await reportFailure(api, () =>
 					showEditor({ api, context, runtime: thisCastroRuntime(), beside: step === "open-editor-beside" }),
+				);
+				break;
+			case "switch-editor-agent":
+				await reportFailure(api, () => switchEditorAgent({ api, context, runtime: thisCastroRuntime() }));
+				break;
+			case "go-to-file":
+			case "search-everywhere":
+			case "find-in-files":
+				await reportFailure(api, () =>
+					showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, action: step }),
 				);
 				break;
 			case "open-link":
