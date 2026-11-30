@@ -38,11 +38,12 @@ export interface CastroNeovim {
 	/** The folder holding the configuration as nvim/: the installed version. */
 	configHome: string;
 	plugins: string;
-	/** Where Castro's Neovim keeps its data, ~/.castro/nvim. */
-	editorHome: string;
 }
 
-/** The keys Neovim and Castro's plugins use in any mode, as Castro's own Neovim lists them. */
+/**
+ * The keys Neovim and Castro's plugins use in any mode, as Castro's own Neovim lists them, with data, state and cache
+ * of its own, so it never writes the ShaDa file running editor servers share.
+ */
 export async function neovimTakenKeys(castro: CastroNeovim, env: NodeJS.ProcessEnv): Promise<TakenKey[]> {
 	const work = mkdtempSync(join(tmpdir(), "castro-keys-"));
 	try {
@@ -51,7 +52,7 @@ export async function neovimTakenKeys(castro: CastroNeovim, env: NodeJS.ProcessE
 			castro.neovim,
 			neovimEnvironment(
 				env,
-				{ configHome: castro.configHome, plugins: castro.plugins, editorHome: castro.editorHome },
+				{ configHome: castro.configHome, plugins: castro.plugins, editorHome: join(work, "editor") },
 				"list-keys",
 				{ output },
 			),

@@ -2,7 +2,7 @@
 // Castro's section in herdr's configuration, and the keys themselves sent to a herdr client as a terminal with the
 // Kitty keyboard protocol sends them, through herdr to its bindings and to the editor in a pane.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { lastAgentsDir } from "../../src/herdr/last-agents.ts";
@@ -110,6 +110,10 @@ describe("Castro's keys through herdr", () => {
 			// Cmd+Esc, a herdr binding of Castro's, opens the agent where there is none.
 			client.write(kitty(27, { cmd: true }));
 			await agentPane(herdr, workspace);
+			const log = () => readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
+			await waitFor("The switch's log line", async () =>
+				/herdr: switch-editor-agent from \S+, by keybinding: opened an agent in /.test(log()) ? true : undefined,
+			);
 
 			// Cmd+Shift+O opens the file picker in the editor, where the file is opened.
 			client.write(kitty(111, { cmd: true, shift: true }));
@@ -131,6 +135,8 @@ describe("Castro's keys through herdr", () => {
 			await waitFor("The line to be uncommented", async () =>
 				(await firstLine()) === "local a = 1" ? true : undefined,
 			);
+			expect(log()).toMatch(/herdr: go-to-file from \S+, by keybinding: opened its picker in the editor/);
+			expect(log()).toMatch(/editor: mapped \d+ keys of the keymap's editor section/);
 		} finally {
 			client.dispose();
 		}

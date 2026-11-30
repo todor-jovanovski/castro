@@ -19,14 +19,16 @@ export interface SwitchOptions {
 	runtime: EditorServerRuntime;
 }
 
-export async function switchEditorAgent({ api, context, runtime }: SwitchOptions): Promise<void> {
+/** Switches between the editor and the agent, and says where it went. */
+export async function switchEditorAgent({ api, context, runtime }: SwitchOptions): Promise<string> {
 	const workspace = context.workspace_id;
 	if (!workspace) throw new Error("herdr named no workspace to switch in");
 	const panes = await api.panes(workspace);
 	const here = panes.find((pane) => pane.pane_id === context.focused_pane_id);
 	if (here?.agent) {
 		recordLastAgent({ session: api.socket, workspace, pane: here.pane_id, at: Date.now() }, runtime.home);
-		return showEditor({ api, context, runtime, beside: false });
+		await showEditor({ api, context, runtime, beside: false });
+		return `went to the editor from the agent in ${here.pane_id}`;
 	}
 	const agents = panes.filter((pane) => pane.agent);
 	const last = lastAgent(api.socket, workspace, runtime.home);
@@ -34,7 +36,7 @@ export async function switchEditorAgent({ api, context, runtime }: SwitchOptions
 		agents.find((pane) => pane.pane_id === last) ?? agents.find((pane) => pane.agent === CASTRO_AGENT) ?? agents[0];
 	if (agent) {
 		await api.request("pane.focus", { pane_id: agent.pane_id });
-		return;
+		return `went to the agent in ${agent.pane_id}, ${agent.pane_id === last ? "the one it last left" : agent.agent}`;
 	}
 	const folder = context.focused_pane_cwd ?? context.workspace_cwd;
 	const root = folderWorkspace(folder, runtime.home)?.root ?? folder;
@@ -49,4 +51,5 @@ export async function switchEditorAgent({ api, context, runtime }: SwitchOptions
 	});
 	await api.request("tab.rename", { tab_id: opened.plugin_pane.pane.tab_id, label: AGENT_TAB });
 	await focusOpened(api, opened.plugin_pane.pane);
+	return `opened an agent in ${root}, in a tab of its own`;
 }

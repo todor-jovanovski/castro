@@ -57,6 +57,7 @@ function M.load()
       log.write("the key file names an action this version of Castro does not have, " .. action.name)
     end
   end
+  log.write(string.format("mapped %d keys of the keymap's editor section, from %s", #mapped, file or "nowhere"))
   return #mapped
 end
 

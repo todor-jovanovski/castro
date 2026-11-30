@@ -117,7 +117,8 @@ export class TestHerdr {
 	/** Stops the server and its panes, killing it if it has not exited a few seconds after being asked to. */
 	async stop(): Promise<void> {
 		await this.stopServer();
-		rmSync(this.root, { recursive: true, force: true });
+		// An agent in a pane herdr ended may still be writing its last files for a moment.
+		rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 
 	/** Stops the server, as a restart of herdr would, leaving its session to restore. */

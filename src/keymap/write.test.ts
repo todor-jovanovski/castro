@@ -159,7 +159,7 @@ describe("writeKeys when a tool fails", SPAWNS, () => {
 		agree();
 		writeFileSync(runtime.herdr.bin, "#!/bin/sh\necho 'herdr: broken' >&2\nexit 1\n");
 		const written = await writeKeys(
-			{ ...runtime, neovim: { neovim: join(root, "no-neovim"), configHome: root, plugins: root, editorHome: root } },
+			{ ...runtime, neovim: { neovim: join(root, "no-neovim"), configHome: root, plugins: root } },
 			{ refuse: true },
 		);
 		expect(written.written).toBe(true);

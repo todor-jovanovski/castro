@@ -1,7 +1,7 @@
 // The keymap's editor section in Castro's Neovim (nvim/lua/castro/keymap.lua, actions.lua): the keys castro keys
 // writes, mapped in every mode, the actions they run from whatever mode they are pressed in, and the keys Castro's own
 // Neovim lists for castro keys to check shortcuts against.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
@@ -69,12 +69,11 @@ async function openLines(editor: EditorConnection, home: string, name: string, c
 
 describe("the keys Castro's Neovim uses", () => {
 	test("are listed for castro keys, and the starter keymap takes none of them but those it takes on purpose", async () => {
-		const editorHome = mkdtempSync(join(tmpdir(), "castro-list-keys-"));
+		const home = mkdtempSync(join(tmpdir(), "castro-list-keys-"));
 		try {
-			const taken = await neovimTakenKeys(
-				{ ...castroNeovim, editorHome },
-				{ PATH: process.env.PATH, HOME: editorHome, TMPDIR: tmpdir() },
-			);
+			const taken = await neovimTakenKeys(castroNeovim, { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir() });
+			// It keeps no state where editor servers keep theirs.
+			expect(existsSync(join(home, ".castro"))).toBe(false);
 			const ids = new Set(taken.map((taken) => keyId(taken.key)));
 			// Vim's own, Neovim's default mappings, and the plugins' own where they apply.
 			for (const key of ["ctrl+r", "ctrl+w", "ctrl+o", "ctrl+i", "ctrl+tab", "ctrl+s", "alt+d", "ctrl+space"]) {
@@ -91,7 +90,7 @@ describe("the keys Castro's Neovim uses", () => {
 				by: expect.stringMatching(/CTRL-<Tab> in normal mode/),
 			});
 		} finally {
-			rmSync(editorHome, { recursive: true, force: true });
+			rmSync(home, { recursive: true, force: true });
 		}
 	});
 });

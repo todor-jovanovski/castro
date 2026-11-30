@@ -25,15 +25,22 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 		if (!socket) throw new Error("it runs only from herdr, which names its socket in HERDR_SOCKET_PATH");
 		const api = new HerdrApi(socket);
 		const context = pluginContext(env);
+		// What an action did, from where, by a shortcut or not, for Castro's log.
+		const did = (outcome: string) =>
+			log(
+				"herdr",
+				`${step} from ${context.focused_pane_id ?? "no pane"}, by ${context.invocation_source ?? "herdr"}: ${outcome}`,
+			);
 		switch (step) {
 			case "open-editor":
 			case "open-editor-beside":
 				await reportFailure(api, () =>
 					showEditor({ api, context, runtime: thisCastroRuntime(), beside: step === "open-editor-beside" }),
 				);
+				did("showed the editor");
 				break;
 			case "switch-editor-agent":
-				await reportFailure(api, () => switchEditorAgent({ api, context, runtime: thisCastroRuntime() }));
+				did(await reportFailure(api, () => switchEditorAgent({ api, context, runtime: thisCastroRuntime() })));
 				break;
 			case "go-to-file":
 			case "search-everywhere":
@@ -41,6 +48,7 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 				await reportFailure(api, () =>
 					showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, action: step }),
 				);
+				did("opened its picker in the editor");
 				break;
 			case "open-link":
 				await reportFailure(api, () => openLink(api, context, env.HERDR_PLUGIN_CLICKED_URL ?? context.clicked_url));
@@ -113,9 +121,9 @@ async function openLink(api: HerdrApi, context: HerdrPluginContext, link: string
 }
 
 /** Runs what you asked for, and shows why it failed in herdr, since nothing else shows an action's output. */
-async function reportFailure(api: HerdrApi, action: () => Promise<void>): Promise<void> {
+async function reportFailure<T>(api: HerdrApi, action: () => Promise<T>): Promise<T> {
 	try {
-		await action();
+		return await action();
 	} catch (error) {
 		await api.request("notification.show", { title: "Castro", body: (error as Error).message }).catch(() => undefined);
 		throw error;
