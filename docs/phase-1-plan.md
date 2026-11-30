@@ -83,9 +83,14 @@ The review added autosave, and the check added sending the editor back to its ta
 
 ### 6. The keymap
 
-- The keymap file and its starter set, and `castro keys`, which writes WezTerm's, herdr's, Neovim's and pi's keybindings and refuses a key taken in another layer.
-- WezTerm and herdr configuration is touched in one marked place each, as the spec's Keybindings section describes, with a backup, removal, and the startup check for herdr's section.
+- The starter keymap below, your keymap file of changes over it, and `castro keys`, which writes WezTerm's, herdr's, Neovim's and pi's keybindings, refuses a key of yours taken in another layer and leaves out a starter key one of yours takes.
+- Castro's own key settings written by every install, update and rollback too, and reloaded in running herdr servers and editor servers.
+- WezTerm and herdr configuration touched in one marked place each once you agree, asked once at the first interactive agent start, with a backup, `castro keys --remove`, and the check of herdr's section when herdr or an agent starts and in `castro doctor`, which writes it again.
+- The terminal as one writer among several, with WezTerm's first, and a plain message in a terminal Castro cannot configure yet.
+- The plugin actions the global shortcuts call: switching between the editor and the agent, and the searches, which open their picker in the workspace's editor.
+- ripgrep and fd in Castro's tool lockfile, since the editor's file and text searches need them.
 - It comes before the agent's editor features, so they get their keys from the keymap rather than from bindings written for the moment.
+- The decisions are in the spec's "Keybindings" and "Processes" sections.
 
 ### 7. The agent and the editor
 
@@ -150,6 +155,7 @@ Global shortcuts, as herdr bindings, work in every pane:
 | Action | Key | Rider |
 |---|---|---|
 | Switch between this workspace's editor and agent, opening either if it is missing | Cmd+Esc | none; Claude Code's IDE plugins use Cmd+Esc to reach the agent |
+| Bring the editor beside the pane you are in, or send it back to its tab | Cmd+Shift+Esc | none |
 | Go to file | Cmd+Shift+O | same |
 | Search everywhere: files, symbols and actions | Cmd+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
 | Find in files | Cmd+Shift+F | same |
@@ -183,7 +189,17 @@ Editor shortcuts work in every Neovim mode:
 | Send the selection, or the error under the cursor, to the agent | Cmd+Option+K | none; Claude Code's IDE plugins use Cmd+Option+K to share a selection |
 | Switch C# solution | Cmd+Shift+S | none |
 
+In Phase 1 these use the plugins Castro has:
+
+- Go to type is workspace symbols that are types, as Rider's Go to class, and Recent files lists only this workspace's.
+- File structure shows the file's language server symbols as a tree, or Tree-sitter's without one.
+- Next error goes to errors first, then warnings when the file has none, as Rider's F2 does.
+- Find action lists Castro's actions with their keys, then Neovim's commands.
+- Close tab closes the current buffer and keeps its window, since Castro's Neovim has no tab bar.
+- Git is snacks' git status picker until diffview comes with review in Phase 3.
+- Sending the selection and toggling unfocused get their keys in milestone 7, with what they do.
+
 The agent keeps pi's own shortcuts, none of which use Cmd.
 
-Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), so WezTerm's own tabs are reached from its menu or tab bar, while herdr's tabs keep their own keys.
+Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm's own tabs keep Cmd+Shift+[, Cmd+Shift+] and its tab bar, and herdr's tabs keep their own keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

@@ -78,10 +78,12 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
 - The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits, herdr no longer has the pane or its herdr session is deleted.
+- The agent each herdr workspace's switch between the editor and the agent last left is recorded in `~/.castro/herdr/last-agents`, one file per herdr workspace, until herdr no longer has the workspace or its herdr session is deleted.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
-- User-edited configuration is TOML: the keymap, the account lists and run files.
+- User-edited configuration is TOML: the keymap file, the account lists and run files.
+- Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
 - Memory meant for people to read is Markdown: task state, handoffs and lessons.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
@@ -226,21 +228,44 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ## Keybindings
 
-- The keymap is one file with three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
+- The keymap has three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
   - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, switch account and toggle unfocused.
     They become herdr bindings that call Castro.
+    Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
   - agent shortcuts belong to the Castro agent.
+- Each version of Castro ships its starter keymap, and your keymap file, `~/.castro/keymap.toml`, holds only your changes to it: other keys for an action, or none, which unbinds it.
+  Updates bring keys for new actions without touching your file, and `castro keys --list` shows the whole keymap by section, each action with its keys, marking those that are yours and the starter keys left out, with what took them.
+  When the file is missing, `castro keys` creates it with only comments: how keys are written, an example for each section and where to find the actions' names; Castro never changes it after that.
+- Keys are written one way for every tool, such as `cmd+shift+o`, with the modifiers `cmd`, `ctrl`, `alt` (or `option`) and `shift`, and `castro keys` writes each in the tool's own notation, so Cmd+Shift+F becomes Neovim's `<D-F>` without you knowing it.
+  Castro's actions have stable names in each section, the agent section also takes pi's own action ids, and an unknown action or key makes `castro keys` refuse, naming the closest one.
+- Editor shortcuts work in every Neovim mode, so a key that Neovim or one of Castro's plugins uses in any mode is taken, unless its entry takes it from Vim on purpose with `over-vim = true`; Castro's own Neovim lists those keys for `castro keys`.
+  Vim-style key sequences, such as `<space>ff`, are not part of the keymap.
 - `castro keys` writes the WezTerm, herdr, Neovim and pi configurations from the keymap, and refuses a key that is already taken in another layer.
-  - Neovim's configuration and pi's keybindings are Castro's own, so it writes them whole.
-  - WezTerm and herdr configuration is yours, so Castro touches it in one marked place each: one line in `~/.wezterm.lua` that loads a file Castro generates, added once you agree, and a marked section at the end of herdr's `config.toml`, which herdr cannot include from elsewhere.
-    The rest of both files is never changed, a backup is kept before Castro's first change to each, and `castro keys --remove` takes both out again.
-  - Clashes are checked against WezTerm's effective keys (`wezterm show-keys`), herdr's defaults and your herdr configuration, and the other layers.
-  - Castro checks at startup that its herdr section is still there, since `herdr config reset-keys` removes it, and offers to restore it; `castro doctor` restores it too.
-- The default keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
+  It says what it wrote, the starter keys it left out and the keys your terminal will not pass on; without a terminal to ask in, it writes only Castro's own files until you agree, which `--yes` does without asking.
+  - Neovim's keys, pi's keybindings and the file the WezTerm line loads are Castro's own, so it writes them whole, and so does every install, `castro update` and `castro rollback`, since the starter keymap changes with the version.
+    Editing them by hand is lost, since your changes belong in your keymap file; a pi `keybindings.json` that Castro did not write is kept as a backup the first time.
+  - WezTerm and herdr configuration is yours, so Castro touches it in one marked place each: one line in WezTerm's config file that loads a file Castro generates, and a marked section at the end of herdr's `config.toml`, which herdr cannot include from elsewhere.
+    Both are added only once you agree, which the first interactive agent start asks once, before its session, as the import offer does, and `castro keys` asks too; from then on updates, rollbacks and `castro keys` keep the herdr section current without asking.
+    The rest of both files is never changed, a backup is kept before Castro's first change to each, and `castro keys --remove` takes both out again and remembers that you said no, so only running `castro keys` asks again.
+    Castro's own Neovim and pi keys stay, since unbinding a key is your keymap file's job.
+  - WezTerm's config file is the one WezTerm names in `WEZTERM_CONFIG_FILE` to the programs in its panes, or else the first its own search finds, `~/.config/wezterm/wezterm.lua` before `~/.wezterm.lua`; with none, Castro creates `~/.wezterm.lua` with its line in a minimal configuration.
+    The line goes just before the file's last top-level `return` of the configuration's variable, after all your settings, and does nothing if Castro's file is missing; a file shaped otherwise, such as one returning a table it builds in place, gets no guess: Castro shows the line and where it goes, and finds it once you add it.
+    Castro's file turns on the Kitty keyboard protocol, adds to your `config.keys` the removal of WezTerm's own key for each key the keymap uses, and has WezTerm watch it, since WezTerm watches only its config file and the files it loads with `require`.
+  - After writing, Castro reloads the configuration of every running herdr server and the keys of every running editor server; WezTerm reloads the file it loads on its own, and agents take new keys on `/reload` or their next start.
+  - A key passes through macOS, then WezTerm, then herdr, then the program in the pane, and one that a layer uses never reaches the layers after it, so editor and agent shortcuts clash with global ones but never with each other.
+    Clashes are checked against the keys your WezTerm configuration adds (`wezterm show-keys`), herdr's direct keys, its own and those your herdr configuration adds, the keys macOS takes before any app, and the other layers.
+    WezTerm's own key for a key the keymap uses is removed, except those that follow the Mac's conventions (Cmd+C, Cmd+V, Cmd+Q, Cmd+H, Cmd+M), which count as taken.
+  - A key from your keymap file that is taken makes `castro keys` refuse: it writes nothing and says what took each key and how to fix it.
+    A starter key that a key of yours takes, in your keymap file or your WezTerm or herdr configuration, is left out and named by `castro keys` and `castro doctor`, so your keys always win, also over a key a later version adds.
+  - When herdr starts, after an agent starts and in `castro doctor`, Castro checks that its herdr section is there and current, since `herdr config reset-keys` removes it and a rollback can leave it out of date.
+    Since you agreed to it, and only `castro keys --remove` takes that back, a missing or stale section is written again and herdr's configuration reloaded, which the agent's notice and Castro's log say, naming `castro keys --remove` as the way to drop it for good.
+- The starter keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
   It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one Cmd chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
-- Cmd shortcuts need the Kitty keyboard protocol turned on in WezTerm, which `castro keys` does.
+- Cmd shortcuts need the Kitty keyboard protocol turned on in the terminal, which `castro keys` does.
+- Castro is meant to work in any terminal that can pass its keys on, so the terminal is one writer among several: WezTerm's comes first, and each other terminal gets its own once its Cmd and Option chords are proven to reach herdr, Neovim and pi.
+  In a terminal Castro cannot configure yet, `castro keys` and `castro doctor` say so, and which keys will not arrive; the rest of the keymap is written as usual.
 - Cmd+click becomes Ctrl+click, and Rider's Shift Shift becomes a regular shortcut, because terminals cannot pass either on.
 
 ## Neovim configuration
@@ -309,7 +334,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
-  - actions that open the editor, in its tab or beside the pane you are in, the runs tab, the usage dashboard and the account picker
+  - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, and open the runs tab, the usage dashboard and the account picker
   - the editor pane
   - the link handler that opens a Ctrl+clicked file reference in the editor
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
@@ -318,6 +343,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Opening the editor, from its action, its shortcut or a link click, focuses the editor pane where it is, so it never breaks up a split, or opens one in a tab of its own named "editor" when there is none.
   Opening it beside, from its own action and shortcut, moves the editor pane into a split beside the pane you are in, or opens one there; one already beside you goes back to a tab of its own named "editor", taking you with it only if you were in it, and one alone in the tab you are in stays there.
   When a herdr workspace has no editor pane, the editor opens on the workspace of the folder the pane you are in runs in.
+- Switching between the editor and the agent, from its action and shortcut, goes from an agent's pane to the editor, as opening it does, and from any other pane to the herdr workspace's agent: the one the switch last left there, if it is still open, or else the first herdr lists, Castro's agents before other agents herdr knows.
+  With no agent in the herdr workspace, it opens one in a tab of its own named "agent", running `castro` as the pane's own program at the root of the workspace of the pane you are in, so quitting the agent closes the pane.
 - herdr keeps a copy of a linked plugin's manifest, at the path it had when it was linked, so `castro update`, `castro update --from` and `castro rollback` link the plugin again from the version that becomes current, keeping it enabled or disabled as you left it, and unlink it on a rollback to a version without one.
   herdr links plugins whether or not it runs, but unlinks them only while it runs, so an unlink herdr refused is left to the plugin's startup hook, which makes the same check when herdr next starts, and that version is kept meanwhile; the version rolled back to may have neither `castro doctor` nor the check after an agent starts.
   Its scripts run their own version's `castro`, the version whose plugin is registered is never pruned, and without herdr nothing is registered.
@@ -370,7 +397,7 @@ Short, throwaway experiments; each records its finding in this specification or 
 Their code lives in `experiments/` until Phase 1 replaces it.
 
 1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
-   If they do not, the default keymap moves to Ctrl+Alt shortcuts.
+   If they do not, the starter keymap moves to Ctrl+Alt shortcuts.
 2. Ctrl+click on a file reference in the agent pane opens it in the editor through herdr's link handler.
    If pi's mouse handling prevents it, find the alternative before Phase 1.
 3. A headless editor server with an editor attached, and a pi extension asking Roslyn for definitions and usages through it, on a large work solution.
@@ -603,3 +630,4 @@ Done when Rider is no longer needed to run and debug the web projects.
 ### Phase 7: the full keymap and remaining editor tools
 
 - The full Rider-style keymap, and the remaining editor tools: implementations, symbols and rename.
+- Writers for the terminals besides WezTerm that can pass Castro's keys on, such as Ghostty, kitty and Alacritty, each after its own proof; Ghostty needs a choice about its Option key, which types special characters unless it acts as Alt.

@@ -163,8 +163,16 @@ _Avoid_: editor context, cursor info
 ### Keys
 
 **Keymap**:
-Castro's single keybindings file, with global, editor and agent sections, from which every tool's shortcuts are written.
+Every shortcut Castro sets, in global, editor and agent sections, from which every tool's shortcuts are written: the starter keymap with your keymap file's changes over it.
 _Avoid_: keybindings config, shortcuts file
+
+**Starter keymap**:
+The keymap each version of Castro ships with.
+_Avoid_: default keymap, defaults
+
+**Keymap file**:
+The one file holding your changes to the starter keymap, and nothing else.
+_Avoid_: keybindings file, keymap (when meaning the file)
 
 **Global shortcut**:
 A shortcut from the keymap's global section, which works in any pane.
