@@ -208,7 +208,7 @@ describe("the editor's actions", () => {
 		).toMatchObject({ line: 15 });
 	});
 
-	test("comment a line, the selection, or the line you type in, staying in insert mode", async ({
+	test("comment a line, the selection, or the line you type in, staying in insert mode, or in Select mode", async ({
 		editorServer,
 		editor,
 	}) => {
@@ -235,6 +235,60 @@ describe("the editor's actions", () => {
 			"-- local c = 3",
 		]);
 		expect((await cursor(editor)).mode).toBe("i");
+		// Select mode, as a snippet's placeholder is in, where keys type over the selection.
+		await editor.request("nvim_input", ["<Esc>gg0wgh<D-/>"]);
+		expect(await until(lines, (now) => now[0] === "-- local a = 1")).toEqual([
+			"-- local a = 1",
+			"-- local b = 2",
+			"-- local c = 3",
+		]);
+	});
+
+	test("reformat the file, or only the lines of a selection, whichever Visual or Select mode holds it", async ({
+		editorServer,
+		editor,
+	}) => {
+		// A formatter that changes every line it can, so a range shows by what it leaves alone.
+		await lua(
+			editor,
+			`local conform = require("conform")
+			conform.formatters.castro_upper = { command = "tr", args = { "a-z", "A-Z" } }
+			conform.formatters_by_ft.text = { "castro_upper" }`,
+		);
+		const file = join(editorServer.home, "reformat.txt");
+		writeFileSync(file, "one\nTWO\nthree\nFOUR\nfive\nSIX\nseven\n");
+		await editor.request("nvim_command", [`edit ${file}`]);
+		const lines = () => editor.request<string[]>("nvim_buf_get_lines", [0, 0, -1, false]);
+		await editor.request("nvim_input", ["3G0<C-v>l<M-D-l>"]);
+		expect(await until(lines, (now) => now[2] === "THREE")).toEqual([
+			"one",
+			"TWO",
+			"THREE",
+			"FOUR",
+			"five",
+			"SIX",
+			"seven",
+		]);
+		await editor.request("nvim_input", ["<Esc>5G0gh<M-D-l>"]);
+		expect(await until(lines, (now) => now[4] === "FIVE")).toEqual([
+			"one",
+			"TWO",
+			"THREE",
+			"FOUR",
+			"FIVE",
+			"SIX",
+			"seven",
+		]);
+		await editor.request("nvim_input", ["<Esc><M-D-l>"]);
+		expect(await until(lines, (now) => now[0] === "ONE")).toEqual([
+			"ONE",
+			"TWO",
+			"THREE",
+			"FOUR",
+			"FIVE",
+			"SIX",
+			"SEVEN",
+		]);
 	});
 
 	test("go to a line and column you type, leaving command-line mode first", async ({ editorServer, editor }) => {

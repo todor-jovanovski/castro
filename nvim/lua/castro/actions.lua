@@ -62,7 +62,23 @@ end
 local function comment()
   local mode = vim.api.nvim_get_mode().mode
   if mode:match("^[vV\22]") then return vim.api.nvim_feedkeys("gc", "m", false) end
+  -- In Select mode, as a snippet's placeholder is, keys type over the selection, so it becomes Visual mode first.
+  if mode:match("^[sS\19]") then return vim.api.nvim_feedkeys(vim.keycode("<C-g>gc"), "m", false) end
   vim.cmd("normal " .. vim.v.count1 .. "gcc")
+end
+
+--- Reformats the file, or the lines of the selection. conform.nvim reads a selection only in charwise and linewise
+--- Visual mode, and formats the whole file from blockwise Visual or Select mode, so their lines are its range.
+local function reformat()
+  local range
+  if vim.api.nvim_get_mode().mode:match("^[\22sS\19]") then
+    local first, last = vim.fn.line("v"), vim.fn.line(".")
+    if first > last then
+      first, last = last, first
+    end
+    range = { start = { first, 0 }, ["end"] = { last, #vim.fn.getline(last) } }
+  end
+  require("conform").format({ async = true, range = range })
 end
 
 --- Castro's actions with their keys, as Find action and Search everywhere list them.
@@ -147,7 +163,7 @@ local actions = {
   ["quick-documentation"] = { run = function() vim.lsp.buf.hover() end, insert = true },
   ["parameter-info"] = { run = function() vim.lsp.buf.signature_help() end, insert = true },
   ["context-actions"] = { run = function() vim.lsp.buf.code_action() end, selection = true },
-  ["reformat"] = { run = function() require("conform").format({ async = true }) end, selection = true },
+  ["reformat"] = { run = reformat, selection = true },
   comment = { run = comment, insert = true, selection = true },
   ["go-to-line"] = { run = go_to_line },
   ["find-action"] = { run = find_action },

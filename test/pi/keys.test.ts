@@ -73,6 +73,26 @@ describe("the question about Castro's places", () => {
 	});
 });
 
+describe("the agent's check of Castro's section in herdr's configuration", () => {
+	test("writes it again once herdr config reset-keys took it out, and says so", async ({ sandbox }) => {
+		const { herdr } = configurations(sandbox);
+		const agreed = await sandbox.run(["keys", "--yes"]);
+		expect(agreed.status, agreed.stderr).toBe(0);
+		// As herdr config reset-keys leaves it.
+		writeFileSync(herdr, HERDR);
+		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
+		const agent = sandbox.startTerminal(model.args, { env: model.env });
+		try {
+			await agent.waitForScreen(/was\s+missing\s+or\s+out\s+of\s+date/, 20_000);
+			agent.write("\x04");
+			await agent.waitForExit();
+		} finally {
+			agent.dispose();
+		}
+		expect(readFileSync(herdr, "utf8")).toContain('command = "castro.go-to-file"');
+	});
+});
+
 describe("castro keys", () => {
 	test("writes Castro's own files only until you agree, adds its places with --yes, and takes them out", async ({
 		sandbox,

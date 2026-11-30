@@ -24,7 +24,11 @@ function M.with_tools(fn)
   for name, program in pairs(PROGRAMS) do
     tools.ensure(name, function(folder)
       if folder then
-        vim.env.PATH = vim.fs.dirname(tools.command(name, program)[1]) .. ":" .. vim.env.PATH
+        -- A search after one that failed for the other tool finds this one's folder on the PATH already.
+        local bin = vim.fs.dirname(tools.command(name, program)[1])
+        if not vim.tbl_contains(vim.split(vim.env.PATH, ":", { plain = true }), bin) then
+          vim.env.PATH = bin .. ":" .. vim.env.PATH
+        end
       else
         -- castro.tools said why; the next search tries again.
         failed = true
@@ -42,6 +46,5 @@ function M.with_tools(fn)
     end)
   end
 end
-
 
 return M

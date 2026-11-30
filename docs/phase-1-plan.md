@@ -94,6 +94,7 @@ The review added autosave, and the check added sending the editor back to its ta
 
 Built, with its tests at every level and the [findings](SPEC.md#findings); the manual check is next.
 The build added the details the spec now has: global shortcuts checked against Neovim's and pi's own keys, a starter key that anything takes left out, writes that do not ask leaving a taken key of yours out, macOS's shortcuts read from your settings, pi's own keys among those WezTerm gives up, Castro's ripgrep and fd first on the editor server's `PATH`, and panes the plugin opens focused in every herdr client, which fixed opening the editor in a tab of its own from milestone 5.
+The review before the check kept your own WezTerm bindings of pi's keys, which Castro's file had replaced, made comment and reformat work on a selection in Select and blockwise Visual mode, added the agent's notice when its check writes herdr's section again, and had `castro doctor` notice a changed pi `keybindings.json`.
 
 ### 7. The agent and the editor
 

@@ -1,5 +1,5 @@
 // Writing a file so a reader only ever finds it whole: into a temporary file beside it, then renamed over it.
-import { mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /**
@@ -16,6 +16,15 @@ export function writeFileAtomically(path: string, content: string): void {
 	} finally {
 		rmSync(temporary, { force: true });
 	}
+}
+
+/** Writes a file whole if it does not hold this content already; says whether it did. */
+export function writeFileAtomicallyIfChanged(path: string, content: string): boolean {
+	try {
+		if (readFileSync(path, "utf8") === content) return false;
+	} catch {}
+	writeFileAtomically(path, content);
+	return true;
 }
 
 function resolvedPath(path: string): string {

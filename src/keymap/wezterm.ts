@@ -64,9 +64,20 @@ export function keymapKeys(keymap: Keymap): Key[] {
 	return [...keys.values()];
 }
 
-/** Castro's Lua file for WezTerm, which the line in your configuration loads. */
-export function weztermLuaFile(keymap: Keymap, path: string): string {
-	const removed = keymapKeys(keymap).flatMap((key) =>
+/**
+ * The keys Castro's file takes from WezTerm: every shortcut the keymap binds, pi's own keys included, but those WezTerm's
+ * layer takes, your configuration's own above all. WezTerm keeps the last assignment of a key, and Castro's file adds
+ * its removals after your configuration's keys, so removing such a key would remove yours. The keymap's own actions
+ * never bind one, since it is taken, but pi's own keys are pi's whatever WezTerm does with them.
+ */
+export function weztermRemovals(keymap: Keymap, terminal: readonly TakenKey[]): Key[] {
+	const taken = new Set(terminal.map((key) => keyId(key.key)));
+	return keymapKeys(keymap).filter((key) => !taken.has(keyId(key)));
+}
+
+/** Castro's Lua file for WezTerm, which the line in your configuration loads, removing WezTerm's own keys for these. */
+export function weztermLuaFile(removals: readonly Key[], path: string): string {
+	const removed = removals.flatMap((key) =>
 		weztermKeys(key).map(
 			(wezterm) => `\t{ key = ${luaString(wezterm.key)}, mods = "${wezterm.mods}" }, -- ${keyId(key)}`,
 		),

@@ -2,7 +2,7 @@
 // It is Castro's own file, written whole from the keymap, with only the actions your keymap file changes, so the rest
 // keep pi's own keys; a keybindings.json Castro did not write is kept as a backup the first time.
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { writeFileAtomically } from "../atomic-write.ts";
+import { writeFileAtomicallyIfChanged } from "../atomic-write.ts";
 import { piKey } from "./keys.ts";
 import { freeBackupPath, type KeysPaths, readKeysState, updateKeysState } from "./places.ts";
 import type { Keymap } from "./resolve.ts";
@@ -16,8 +16,8 @@ export function piKeybindings(keymap: Keymap): string {
 	return `${JSON.stringify(bindings, null, "\t")}\n`;
 }
 
-/** Writes pi's keybindings.json, and says where it kept the one it replaced, if it kept one. */
-export function writePiKeybindings(paths: KeysPaths, keymap: Keymap): string | undefined {
+/** Writes pi's keybindings.json; says whether it changed it, and where it kept the one it replaced, if it kept one. */
+export function writePiKeybindings(paths: KeysPaths, keymap: Keymap): { changed: boolean; backup?: string } {
 	const content = piKeybindings(keymap);
 	const path = paths.piKeybindings;
 	let backup: string | undefined;
@@ -25,11 +25,11 @@ export function writePiKeybindings(paths: KeysPaths, keymap: Keymap): string | u
 		backup = freeBackupPath(path);
 		copyFileSync(path, backup);
 	}
-	writeFileAtomically(path, content);
+	const changed = writeFileAtomicallyIfChanged(path, content);
 	updateKeysState(paths, (state) => ({
 		...state,
 		piWritten: true,
 		backups: backup ? { ...state.backups, pi: backup } : state.backups,
 	}));
-	return backup;
+	return { changed, backup };
 }

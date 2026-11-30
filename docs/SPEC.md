@@ -260,6 +260,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - WezTerm's config file is the one WezTerm names in `WEZTERM_CONFIG_FILE` to the programs in its panes, or else the first its own search finds, `~/.config/wezterm/wezterm.lua` before `~/.wezterm.lua`; with none, Castro creates `~/.wezterm.lua` with its line in a minimal configuration.
     The line goes just before the file's last top-level `return` of the configuration's variable, after all your settings, and does nothing if Castro's file is missing; a file shaped otherwise, such as one returning a table it builds in place, gets no guess: Castro shows the line and where it goes, and finds it once you add it.
     Castro's file turns on the Kitty keyboard protocol, adds to your `config.keys` the removal of WezTerm's own key for each key the keymap uses, pi's own keys included, such as Ctrl+Shift+F, which WezTerm keeps for its search, and has WezTerm watch it, since WezTerm watches only its config file and the files it loads with `require`.
+    A key your WezTerm configuration binds itself keeps your binding, even one of pi's own keys, since a removal added after it would replace it.
     WezTerm shows no leader key among its keys, so Castro reads your configuration's leader through its own file, once the line is there.
   - After writing, Castro reloads the configuration of every running herdr server and the keys of every running editor server; WezTerm reloads the file it loads on its own, and agents take new keys on `/reload` or their next start.
   - A key passes through macOS, then WezTerm, then herdr, then the program in the pane, and one that a layer uses never reaches the layers after it, so editor and agent shortcuts clash with global ones but never with each other.
@@ -608,6 +609,9 @@ The sixth milestone, the keymap, found more, on WezTerm 20240203, herdr 0.9.4, N
 - snacks.nvim finds fd and ripgrep by name on Neovim's `PATH`, and compares the names to choose their arguments, so a full path does not do.
 - Opening a picker while another is open stacks them, and `vim.diagnostic.open_float()` focuses a float of the same kind that is still open rather than opening one, as the float of the problem a jump left is.
 - A Vim function called inside `vim.on_key` fails, and the message's prompt holds every request to the editor server.
+- WezTerm keeps the last of several assignments of one key in `config.keys`, so a removal added after your own binding of a key takes yours too.
+- In Select mode, which a snippet's placeholder is in, keys type over the selection, so `:normal` there types its keys as text; `<C-g>` turns it into Visual mode first.
+- conform.nvim takes the selection as its range only in charwise and linewise Visual mode, and formats the whole file from blockwise Visual or Select mode.
 
 ### Phase 1: a skeleton for daily use
 

@@ -5,7 +5,7 @@
 // server its keys; WezTerm reloads Castro's file on its own, and agents take new keys on /reload or their next start.
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { lock } from "proper-lockfile";
-import { writeFileAtomically } from "../atomic-write.ts";
+import { writeFileAtomically, writeFileAtomicallyIfChanged } from "../atomic-write.ts";
 import type { Finding, HerdrCli } from "../herdr/plugin.ts";
 import { findExecutable } from "../processes.ts";
 import { installLayout, readCurrent } from "../setup/install-layout.ts";
@@ -42,6 +42,7 @@ import {
 	MINIMAL_CONFIG,
 	type Wezterm,
 	weztermLuaFile,
+	weztermRemovals,
 	weztermTakenKeys,
 	withLine,
 	withoutLine,
@@ -192,15 +193,6 @@ async function withKeysLock<T>(paths: KeysPaths, fn: () => Promise<T>): Promise<
 	}
 }
 
-/** Writes content if it differs from what the file holds; says whether it did. */
-function writeIfChanged(path: string, content: string): boolean {
-	try {
-		if (readFileSync(path, "utf8") === content) return false;
-	} catch {}
-	writeFileAtomically(path, content);
-	return true;
-}
-
 /**
  * Writes the keymap into every tool. castro keys refuses a key of yours that something takes and writes nothing;
  * every other write, as an update's, leaves such keys out and says so.
@@ -216,16 +208,21 @@ export async function writeKeys(runtime: KeysRuntime, options: { refuse: boolean
 			return { refusals, written: false, changed: false, keymap, summary, details };
 		}
 
-		const editorChanged = writeIfChanged(paths.editor, editorKeyFile(keymap));
-		const piBackup = writePiKeybindings(paths, keymap);
-		const weztermChanged = !!gathered.wezterm && writeIfChanged(paths.wezterm, weztermLuaFile(keymap, paths.wezterm));
+		const editorChanged = writeFileAtomicallyIfChanged(paths.editor, editorKeyFile(keymap));
+		const pi = writePiKeybindings(paths, keymap);
+		const weztermChanged =
+			!!gathered.wezterm &&
+			writeFileAtomicallyIfChanged(
+				paths.wezterm,
+				weztermLuaFile(weztermRemovals(keymap, gathered.layers.terminal), paths.wezterm),
+			);
 		const section = herdrSection(keymap);
-		const sectionChanged = writeIfChanged(paths.herdrSection, section ?? "");
+		const sectionChanged = writeFileAtomicallyIfChanged(paths.herdrSection, section ?? "");
 		updateKeysState(paths, (state) => ({ ...state, build: runtime.build }));
 		details.push(
 			`Wrote Castro's keys for Neovim${gathered.wezterm ? ", WezTerm" : ""} and pi into ${paths.dir} and ${paths.piKeybindings}.`,
 		);
-		if (piBackup) summary.push(`pi's keybindings.json, which Castro did not write, is kept as ${piBackup}.`);
+		if (pi.backup) summary.push(`pi's keybindings.json, which Castro did not write, is kept as ${pi.backup}.`);
 
 		const state = readKeysState(paths);
 		const wezterm = weztermPlace(runtime, gathered, keymap, state);
@@ -251,7 +248,7 @@ export async function writeKeys(runtime: KeysRuntime, options: { refuse: boolean
 			);
 		}
 		summary.push(...terminalLines(runtime, gathered, keymap, state));
-		const changed = editorChanged || weztermChanged || sectionChanged || wezterm.changed || herdr.changed;
+		const changed = editorChanged || pi.changed || weztermChanged || sectionChanged || wezterm.changed || herdr.changed;
 		return { refusals, written: true, changed, keymap, summary, details };
 	});
 }

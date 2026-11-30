@@ -33,13 +33,16 @@ beforeEach(() => {
 	home = join(root, "home");
 	const bin = join(root, "bin");
 	mkdirSync(bin, { recursive: true });
-	// WezTerm with one default, cmd+t, and a configuration that adds cmd+e.
+	// WezTerm with one default, cmd+t, and a configuration that adds cmd+e and ctrl+left, which pi uses.
 	writeFileSync(
 		join(bin, "wezterm"),
 		`#!/bin/sh
 echo "return {"; echo "  keys = {"
 echo "    { key = 't', mods = 'SUPER', action = act.SpawnTab 'CurrentPaneDomain' },"
-if [ "$1" = --config-file ]; then echo "    { key = 'e', mods = 'SUPER', action = act.SpawnWindow },"; fi
+if [ "$1" = --config-file ]; then
+  echo "    { key = 'e', mods = 'SUPER', action = act.SpawnWindow },"
+  echo "    { key = 'LeftArrow', mods = 'CTRL', action = act.ActivateTabRelative(-1) },"
+fi
 echo "  },"; echo "}"
 `,
 	);
@@ -82,7 +85,11 @@ describe("writeKeys", SPAWNS, () => {
 			shortcuts: ["cmd+b"],
 		});
 		expect(readFileSync(runtime.paths.piKeybindings, "utf8")).toBe("{}\n");
-		expect(readFileSync(runtime.paths.wezterm, "utf8")).toContain('{ key = "t", mods = "SUPER" }, -- cmd+t');
+		const castroWezterm = readFileSync(runtime.paths.wezterm, "utf8");
+		expect(castroWezterm).toContain('{ key = "t", mods = "SUPER" }, -- cmd+t');
+		// pi's own keys are taken from WezTerm, but for those your configuration binds, which a removal would replace.
+		expect(castroWezterm).toContain("-- ctrl+shift+f");
+		expect(castroWezterm).not.toContain("-- ctrl+left");
 		expect(readFileSync(runtime.paths.herdrSection, "utf8")).toContain('command = "castro.go-to-file"');
 		expect(readFileSync(weztermConfig, "utf8")).toBe(WEZTERM_CONFIG);
 		expect(readFileSync(herdrConfig, "utf8")).toBe(HERDR_CONFIG);
@@ -149,8 +156,10 @@ describe("writeKeys", SPAWNS, () => {
 		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({ "app.model.select": ["super+k"] });
 		expect(written.summary).toContainEqual(expect.stringMatching(/is kept as .*before-castro/));
 		writeFileSync(runtime.paths.piKeybindings, "{}\n");
-		await writeKeys(runtime, { refuse: true });
+		expect((await writeKeys(runtime, { refuse: true })).changed).toBe(true);
+		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({ "app.model.select": ["super+k"] });
 		expect(existsSync(`${runtime.paths.piKeybindings}.before-castro.2`)).toBe(false);
+		expect((await writeKeys(runtime, { refuse: true })).changed).toBe(false);
 	});
 });
 

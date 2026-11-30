@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findExecutable } from "../processes.ts";
 import { NO_CHANGES } from "./keymap-file.ts";
@@ -14,6 +14,7 @@ import {
 	MINIMAL_CONFIG,
 	parseShowKeys,
 	weztermLuaFile,
+	weztermRemovals,
 	weztermTakenKeys,
 	withLine,
 	withoutLine,
@@ -165,16 +166,19 @@ describe("weztermTakenKeys", { timeout: 30_000 }, () => {
 const wezterm = findExecutable("wezterm", process.env.PATH);
 
 describe.skipIf(!wezterm)("Castro's file in a real WezTerm", { timeout: 30_000 }, () => {
+	const starter = resolveKeymap(NO_CHANGES, NO_LAYERS);
+	const castroFile = () => join(root, "home", ".castro", "keys", "wezterm.lua");
+	const env = () => ({ PATH: process.env.PATH, HOME: join(root, "home") });
+	const show = (args: string[]) =>
+		parseShowKeys(execFileSync(wezterm as string, args, { env: env(), encoding: "utf8" }));
+	const ids = (keys: ReturnType<typeof show>) => keys.map((key) => `${key.key} ${key.mods}`);
+
+	beforeEach(() => mkdirSync(dirname(castroFile()), { recursive: true }));
+
 	it("turns on the Kitty keyboard protocol and removes WezTerm's own keys for the keymap's keys", () => {
-		const home = join(root, "home");
-		const castroFile = join(home, ".castro", "keys", "wezterm.lua");
-		execFileSync("mkdir", ["-p", join(home, ".castro", "keys")]);
-		writeFileSync(castroFile, weztermLuaFile(resolveKeymap(NO_CHANGES, NO_LAYERS), castroFile));
+		writeFileSync(castroFile(), weztermLuaFile(weztermRemovals(starter, []), castroFile()));
 		const configFile = join(root, "wezterm.lua");
 		writeFileSync(configFile, MINIMAL_CONFIG);
-		const env = { PATH: process.env.PATH, HOME: home };
-		const show = (args: string[]) => parseShowKeys(execFileSync(wezterm as string, args, { env, encoding: "utf8" }));
-		const ids = (keys: ReturnType<typeof show>) => keys.map((key) => `${key.key} ${key.mods}`);
 		const defaults = ids(show(["-n", "show-keys", "--lua"]));
 		const effective = ids(show(["--config-file", configFile, "show-keys", "--lua"]));
 		for (const removed of ["t SUPER", "w SUPER", "1 SUPER", "Tab CTRL", "Enter ALT"]) {
@@ -185,9 +189,35 @@ describe.skipIf(!wezterm)("Castro's file in a real WezTerm", { timeout: 30_000 }
 
 		const report = join(root, "report.json");
 		execFileSync(wezterm as string, ["--config-file", configFile, "show-keys", "--lua"], {
-			env: { ...env, CASTRO_WEZTERM_REPORT: report },
+			env: { ...env(), CASTRO_WEZTERM_REPORT: report },
 		});
 		expect(JSON.parse(readFileSync(report, "utf8"))).toEqual(expect.any(Object));
 		expect(ids(show(["--config-file", configFile, "show-keys", "--lua"]))).toEqual(effective);
+	});
+
+	it("keeps your own assignment of a key pi uses, which WezTerm would replace with a removal added after it", async () => {
+		const configFile = join(root, "wezterm.lua");
+		writeFileSync(
+			configFile,
+			`local wezterm = require("wezterm")
+local config = {}
+config.keys = { { key = "LeftArrow", mods = "CTRL", action = wezterm.action.ActivateTabRelative(-1) } }
+${castroLine("config")}
+return config
+`,
+		);
+		const yours = "LeftArrow CTRL ActivateTabRelative(-1)";
+		const effective = () =>
+			show(["--config-file", configFile, "show-keys", "--lua"]).map((key) => `${ids([key])[0]} ${key.action}`);
+
+		// ctrl+left is pi's, and WezTerm keeps the last of a key's assignments.
+		writeFileSync(castroFile(), weztermLuaFile(weztermRemovals(starter, []), castroFile()));
+		expect(effective()).not.toContain(yours);
+
+		const { taken } = await weztermTakenKeys({ cli: wezterm as string, configFile }, env());
+		writeFileSync(castroFile(), weztermLuaFile(weztermRemovals(starter, taken), castroFile()));
+		expect(effective()).toContain(yours);
+		// pi's ctrl+shift+f, which your configuration leaves to WezTerm's own search, is still taken from it.
+		expect(effective()).not.toContainEqual(expect.stringMatching(/^F (SHIFT\|)?CTRL Search/i));
 	});
 });
