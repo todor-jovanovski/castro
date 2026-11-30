@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 to 5 are done, and milestone 6 is built and waits on its manual check.
+Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 5 are done, and milestone 6 is built and waits on its manual check.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -95,6 +95,7 @@ The review added autosave, and the check added sending the editor back to its ta
 Built, with its tests at every level and the [findings](SPEC.md#findings); the manual check is next.
 The build added the details the spec now has: global shortcuts checked against Neovim's and pi's own keys, a starter key that anything takes left out, writes that do not ask leaving a taken key of yours out, macOS's shortcuts read from your settings, pi's own keys among those WezTerm gives up, Castro's ripgrep and fd first on the editor server's `PATH`, and panes the plugin opens focused in every herdr client, which fixed opening the editor in a tab of its own from milestone 5.
 The review before the check kept your own WezTerm bindings of pi's keys, which Castro's file had replaced, made comment and reformat work on a selection in Select and blockwise Visual mode, added the agent's notice when its check writes herdr's section again, and had `castro doctor` notice a changed pi `keybindings.json`.
+The check so far found Cmd+W lost outside the editor, since WezTerm gives it up in every pane, herdr's included; it stays the editor's, WezTerm's tabs close with Ctrl+Shift+W, and choosing otherwise comes with milestone 9.
 
 ### 7. The agent and the editor
 
@@ -107,6 +108,17 @@ The review before the check kept your own WezTerm bindings of pi's keys, which C
 
 - `castro update` from tagged GitHub releases, once you have put the repository on GitHub.
 - The automated upgrade job for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry.
+
+### 9. A complete TUI revamp
+
+Castro's terminal UI, revamped as a whole, as Phase 1's last milestone.
+Its scope is decided when the milestone is planned; what it already holds:
+
+- Setting up the keys offers extended choices, rather than one yes or no for Castro's places in WezTerm's and herdr's configuration.
+  First among them is which of WezTerm's own keys the keymap takes, each with what it costs.
+  WezTerm sees a key before herdr, cannot tell which herdr pane is focused, and cannot hand a Cmd key on to a pane, so a key the keymap takes from WezTerm is lost in every pane but the one that uses it.
+  Cmd+W, for one, either closes the file in the editor, leaving WezTerm's tabs and windows to Ctrl+Shift+W, or stays WezTerm's, closing the window from any pane while the editor's close takes another key.
+  Milestone 6's check kept the first, as the starter keymap has it.
 
 ## Repository layout
 
@@ -205,6 +217,7 @@ In Phase 1 these use the plugins Castro has:
 
 The agent keeps pi's own shortcuts, none of which use Cmd.
 
-Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm's own tabs keep Cmd+Shift+[, Cmd+Shift+] and its tab bar, and herdr's tabs keep their own keys.
+Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm's own tabs keep Cmd+Shift+[, Cmd+Shift+], Ctrl+Shift+T (new tab), Ctrl+Shift+W (close tab, or the window at its last tab) and its tab bar, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.
+Milestone 9 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

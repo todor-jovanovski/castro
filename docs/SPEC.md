@@ -612,6 +612,8 @@ The sixth milestone, the keymap, found more, on WezTerm 20240203, herdr 0.9.4, N
 - WezTerm keeps the last of several assignments of one key in `config.keys`, so a removal added after your own binding of a key takes yours too.
 - In Select mode, which a snippet's placeholder is in, keys type over the selection, so `:normal` there types its keys as text; `<C-g>` turns it into Visual mode first.
 - conform.nvim takes the selection as its range only in charwise and linewise Visual mode, and formats the whole file from blockwise Visual or Select mode.
+- WezTerm's `SendKey` writes keys through termwiz's encoding, which has neither the Kitty keyboard protocol nor Cmd, and a key table swallows the keys it lists, so a WezTerm binding cannot hand a Cmd key on to the pane; only `window:set_config_overrides`, which evaluates the configuration again for that window, changes which keys WezTerm keeps, window by window.
+- herdr's socket API has no way to detach a client, so a plugin action cannot close the WezTerm window herdr runs in.
 
 ### Phase 1: a skeleton for daily use
 
@@ -625,6 +627,7 @@ The order of work, repository layout and test setup are in the [Phase 1 plan](ph
 - The location line, unfocused, sending the selection and errors to the agent, and clickable file references.
 - The first editor tools for the agent: definitions, usages and diagnostics.
 - The keymap file and `castro keys`, with a starter set.
+- A complete revamp of Castro's terminal UI, with extended choices when setting up the keys.
 - herdr reporting: the agent's state and its resume command.
 
 Done when Castro replaces plain pi for daily work.
