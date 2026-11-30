@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test as base, inject } from "vitest";
-import { liveEditorServers } from "../../src/editor/server.ts";
 import { TestHerdr } from "../support/herdr.ts";
 import { answerPlacesQuestion } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
@@ -37,8 +36,8 @@ export function installCastro(herdr: TestHerdr): void {
 }
 
 /**
- * A herdr with castro installed, and its plugin, whose editor servers are stopped with it; an agent the plugin starts
- * there reaches no network.
+ * A herdr with castro installed, and its plugin, whose editor servers end with it (TestHerdr.stop); an agent the plugin
+ * starts there reaches no network.
  */
 export const castroTest = base.extend<{ herdr: TestHerdr }>({
 	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
@@ -48,14 +47,7 @@ export const castroTest = base.extend<{ herdr: TestHerdr }>({
 			installCastro(herdr);
 			await use(herdr);
 		} finally {
-			// Found before herdr.stop() removes the home folder that holds their records.
-			const servers = liveEditorServers(herdr.home);
 			await herdr.stop();
-			for (const record of servers) {
-				try {
-					process.kill(record.pid, "SIGKILL");
-				} catch {}
-			}
 		}
 	},
 });

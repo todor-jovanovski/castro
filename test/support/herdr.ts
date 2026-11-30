@@ -17,6 +17,34 @@ import { TerminalSession } from "./terminal.ts";
 const execFileAsync = promisify(execFile);
 
 /**
+ * Kills every process whose command line runs from a folder, such as an editor server, and waits for them to end.
+ * castro's own processes show a title of their own instead, and end with the panes herdr ends.
+ */
+async function endProcessesUnder(folder: string): Promise<void> {
+	const { stdout } = await execFileAsync("/bin/ps", ["-axo", "pid=,command="]);
+	const pids = stdout.split("\n").flatMap((line) => {
+		const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+		const pid = Number(match?.[1]);
+		return match?.[2]?.includes(`${folder}/`) && pid !== process.pid ? [pid] : [];
+	});
+	const alive = (pid: number) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	for (const pid of pids) {
+		try {
+			process.kill(pid, "SIGKILL");
+		} catch {}
+	}
+	const deadline = Date.now() + 5000;
+	while (pids.some(alive) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+/**
  * A throwaway herdr server: a named session under a throwaway home folder, so it shares nothing with your herdr,
  * not even the plugin registry, which reaches every session of one home.
  */
@@ -114,11 +142,24 @@ export class TestHerdr {
 		return TerminalSession.start("herdr", ["--session", this.session], { cwd: this.home, env: this.env, ...options });
 	}
 
-	/** Stops the server and its panes, killing it if it has not exited a few seconds after being asked to. */
+	/**
+	 * Stops the server and its panes, killing it if it has not exited a few seconds after being asked to, and ends what
+	 * still runs from its folder before removing it: an editor server the plugin started runs detached and writes into
+	 * the home folder, so removing it underneath one fails and leaves it running.
+	 */
 	async stop(): Promise<void> {
 		await this.stopServer();
-		// An agent in a pane herdr ended may still be writing its last files for a moment.
-		rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+		// A plugin command herdr left running can start an editor server after the first look.
+		for (let attempt = 1; ; attempt++) {
+			await endProcessesUnder(this.root);
+			try {
+				// An agent in a pane herdr ended may still be writing its last files for a moment.
+				rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+				return;
+			} catch (error) {
+				if (attempt === 3) throw error;
+			}
+		}
 	}
 
 	/** Stops the server, as a restart of herdr would, leaving its session to restore. */
