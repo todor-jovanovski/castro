@@ -24,12 +24,12 @@ describe("herdrSection", () => {
 		const parsed = parse(text) as { keys: { command: Record<string, unknown>[] } };
 		expect(parsed.keys.command).toEqual([
 			{
-				key: ["ctrl+alt+esc"],
+				key: ["ctrl+alt+a"],
 				type: "plugin_action",
 				command: "castro.switch-editor-agent",
 				description: "Castro: Switch between this workspace's editor and agent, opening either if it is missing",
 			},
-			expect.objectContaining({ key: ["ctrl+alt+shift+esc"], command: "castro.open-editor-beside" }),
+			expect.objectContaining({ key: ["ctrl+alt+shift+e"], command: "castro.open-editor-beside" }),
 			expect.objectContaining({ key: ["ctrl+alt+n", "ctrl+alt+shift+o"], command: "castro.go-to-file" }),
 			expect.objectContaining({ key: ["ctrl+alt+t"], command: "castro.search-everywhere" }),
 		]);

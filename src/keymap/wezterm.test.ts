@@ -13,6 +13,7 @@ import {
 	hasLine,
 	MINIMAL_CONFIG,
 	parseShowKeys,
+	WEZTERM_LOST_KEYS,
 	weztermLuaFile,
 	weztermRemovals,
 	weztermTakenKeys,
@@ -59,6 +60,18 @@ describe("withLine", () => {
 		expect(hasLine(config)).toBe(true);
 		expect(withLine(config)).toEqual({ config });
 		expect(hasLine(MINIMAL_CONFIG)).toBe(true);
+	});
+});
+
+describe("WEZTERM_LOST_KEYS", () => {
+	it("holds every Esc chord with Cmd or Ctrl but Ctrl+Esc alone, which WezTerm passes on", () => {
+		const ids = WEZTERM_LOST_KEYS.map((lost) => keyId(lost.key));
+		expect(ids).toHaveLength(11);
+		expect(ids).toEqual(
+			expect.arrayContaining(["cmd+esc", "ctrl+alt+esc", "ctrl+shift+esc", "cmd+ctrl+alt+shift+esc"]),
+		);
+		expect(ids).not.toContain("ctrl+esc");
+		expect(ids).not.toContain("alt+esc");
 	});
 });
 
@@ -136,6 +149,7 @@ describe("weztermTakenKeys", { timeout: 30_000 }, () => {
 			"cmd+q: WezTerm (quit, as on every Mac)",
 			"cmd+h: WezTerm (hide, as on every Mac)",
 			"cmd+m: WezTerm (minimize, as on every Mac)",
+			...WEZTERM_LOST_KEYS.map((lost) => `${keyId(lost.key)}: ${lost.by}`),
 			"cmd+e: your WezTerm configuration (SpawnWindow)",
 			"ctrl+a: your WezTerm configuration's leader key",
 		]);
@@ -151,7 +165,14 @@ describe("weztermTakenKeys", { timeout: 30_000 }, () => {
 		expect(found.notes).toEqual([
 			"WezTerm could not list its own keys, so Castro could not check yours: wezterm: broken",
 		]);
-		expect(found.taken.map((taken) => keyId(taken.key))).toEqual(["cmd+c", "cmd+v", "cmd+q", "cmd+h", "cmd+m"]);
+		expect(found.taken.map((taken) => keyId(taken.key))).toEqual([
+			"cmd+c",
+			"cmd+v",
+			"cmd+q",
+			"cmd+h",
+			"cmd+m",
+			...WEZTERM_LOST_KEYS.map((lost) => keyId(lost.key)),
+		]);
 	});
 
 	it("says so when a leader cannot be read without Castro's line", async () => {

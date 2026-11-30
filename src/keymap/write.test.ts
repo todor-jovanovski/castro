@@ -178,7 +178,7 @@ describe("writeKeys in a terminal Castro cannot configure", SPAWNS, () => {
 		const written = await writeKeys({ ...runtime, env: { ...runtime.env, TERM_PROGRAM: "ghostty" } }, { refuse: true });
 		const line = written.summary.find((text) => text.startsWith("Ghostty"));
 		expect(line).toMatch(
-			/^Ghostty is not a terminal Castro can configure yet, so keys with Option arrive only if it passes Option on as Alt, and these only with its Kitty keyboard protocol on: .*\bctrl\+alt\+esc\b.*\. Castro configures WezTerm\.$/,
+			/^Ghostty is not a terminal Castro can configure yet, so keys with Option arrive only if it passes Option on as Alt, and these only with its Kitty keyboard protocol on: .*\bctrl\+alt\+shift\+o\b.*\. Castro configures WezTerm\.$/,
 		);
 		expect(line).not.toMatch(/\bctrl\+alt\+b\b/);
 	});

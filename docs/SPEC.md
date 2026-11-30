@@ -268,7 +268,7 @@ Memory loads once at session start and does not change mid-session, so the provi
     Clashes are checked against the keys your WezTerm configuration adds (`wezterm show-keys`), herdr's direct keys, its own and those your herdr configuration adds, the keys macOS takes before any app, and the other layers.
     macOS's own are its app switcher and the like, and the keyboard shortcuts in System Settings that are on, from macOS's defaults with your changes over them.
     Global shortcuts are checked against pi's own keys too, for the actions your keymap file leaves to pi; giving pi's action other keys, or none, under `[agent]` frees its key.
-    WezTerm's own key for a key the keymap uses is removed, except those that follow the Mac's conventions (Cmd+C, Cmd+V, Cmd+Q, Cmd+H, Cmd+M), which count as taken.
+    WezTerm's own key for a key the keymap uses is removed, except those that follow the Mac's conventions (Cmd+C, Cmd+V, Cmd+Q, Cmd+H, Cmd+M), which count as taken, as do the Esc chords WezTerm loses on macOS: Esc with Cmd or Ctrl, but for Ctrl+Esc alone.
   - A key from your keymap file that is taken makes `castro keys` refuse: it writes nothing and says what took each key and how to free it, where it can be freed.
     A starter key that anything else takes, above all a key of yours in your keymap file or your WezTerm or herdr configuration, is left out and named by `castro keys` and `castro doctor`, so your keys always win, also over a key a later version adds.
     Writes that do not ask, on install, `castro update`, `castro rollback` and the checks below, leave a taken key of yours out too, and name it, since a version's keys must be written whatever your keymap file says.
@@ -625,6 +625,8 @@ The check of the Cmd keymap found Cmd+W lost outside the editor, and a keymap on
   Unmapping that second key removes the other mapping with it and leaves the chord's own, and unmapping the chord leaves another mapping of the second key alone.
 - Neovim also reads a chord in its typeahead by the control character, when the chord arrives in one input with a key before it that one of its mappings starts with, as `v` or `i`, so `<M-C-[>` right after `v` reaches the mappings as `<M-Esc>`; an arrow is never read so.
 - An Option chord that nothing maps reaches Neovim as Esc and the key, so a test of which name Neovim gets for a key maps the key first.
+- WezTerm on macOS loses Esc with Cmd or Ctrl, but for Ctrl+Esc alone, so Ctrl+Option+Esc and Cmd+Esc never reach a pane, as the check found: macOS offers such a key to the window as a key equivalent rather than a key press, and WezTerm, in 20240203 and on its main branch, passes on only Ctrl+Esc from there, so no WezTerm key assignment reaches them either.
+  Ctrl+Option with a letter, and with Shift and a letter, arrive from it as the Kitty keyboard protocol reports them.
 
 ### Phase 1: a skeleton for daily use
 

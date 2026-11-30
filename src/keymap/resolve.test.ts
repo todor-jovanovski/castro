@@ -4,6 +4,7 @@ import { type Key, keyId, parseKey } from "./keys.ts";
 import { macosTakenKeys } from "./macos.ts";
 import { type Keymap, type KeymapAction, type Layers, NO_LAYERS, resolveKeymap } from "./resolve.ts";
 import { SECTIONS, STARTER_KEYMAP } from "./starter.ts";
+import { WEZTERM_LOST_KEYS, WEZTERM_MAC_CONVENTIONS } from "./wezterm.ts";
 
 function key(text: string): Key {
 	const parsed = parseKey(text);
@@ -37,10 +38,10 @@ describe("the starter keymap", () => {
 		expect(() => resolve("")).not.toThrow();
 	});
 
-	it("clashes with nothing macOS, WezTerm's Mac conventions, herdr's prefix or pi take by default", () => {
+	it("clashes with nothing macOS, WezTerm's Mac conventions and lost keys, herdr's prefix or pi take by default", () => {
 		const keymap = resolve("", {
 			macos: macosTakenKeys(new Map()),
-			terminal: ["cmd+c", "cmd+v", "cmd+q", "cmd+h", "cmd+m"].map((text) => ({ key: key(text), by: "WezTerm" })),
+			terminal: [...WEZTERM_MAC_CONVENTIONS, ...WEZTERM_LOST_KEYS],
 			herdr: [{ key: key("ctrl+b"), by: "herdr's prefix" }],
 		});
 		expect(keymap.refusals).toEqual([]);

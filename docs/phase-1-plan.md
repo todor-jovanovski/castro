@@ -171,8 +171,8 @@ Global shortcuts, as herdr bindings, work in every pane:
 
 | Action | Key | Rider on macOS |
 |---|---|---|
-| Switch between this workspace's editor and agent, opening either if it is missing | Ctrl+Option+Esc | none; Claude Code's IDE plugins use Cmd+Esc, and Ctrl+Esc on Windows and Linux, to reach the agent |
-| Bring the editor beside the pane you are in, or send it back to its tab | Ctrl+Option+Shift+Esc | none |
+| Switch between this workspace's editor and agent, opening either if it is missing | Ctrl+Option+A, A for agent | none; Claude Code's IDE plugins use Cmd+Esc, which WezTerm on macOS loses, as it does Esc with Ctrl and Option |
+| Bring the editor beside the pane you are in, or send it back to its tab | Ctrl+Option+Shift+E, E for editor | none |
 | Go to file | Ctrl+Option+Shift+O | Cmd+Shift+O |
 | Search everywhere: files, symbols and actions | Ctrl+Option+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
 | Find in files | Ctrl+Option+Shift+F | Cmd+Shift+F |

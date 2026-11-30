@@ -110,8 +110,8 @@ describe("Castro's keys through herdr", () => {
 			writeFileSync(join(folder, "found.lua"), "local a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4\nlocal e = 5\n");
 			await client.waitForScreen("project");
 
-			// Ctrl+Option+Esc, a herdr binding of Castro's, opens the agent where there is none.
-			client.write(kitty(27, { ctrl: true, alt: true }));
+			// Ctrl+Option+A, a herdr binding of Castro's, opens the agent where there is none.
+			client.write(kitty(97, { ctrl: true, alt: true }));
 			await agentPane(herdr, workspace);
 			const log = () => readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
 			await waitFor("The switch's log line", async () =>

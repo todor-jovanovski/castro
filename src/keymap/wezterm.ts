@@ -53,6 +53,20 @@ export const WEZTERM_MAC_CONVENTIONS: readonly TakenKey[] = MAC_CONVENTIONS.map(
 });
 
 /**
+ * The Esc chords WezTerm loses on macOS: Esc with Cmd or Ctrl, but for Ctrl+Esc alone. macOS offers them to WezTerm
+ * as key equivalents rather than key presses, and WezTerm passes on only Ctrl+Esc from there, so no key assignment
+ * reaches them either.
+ */
+export const WEZTERM_LOST_KEYS: readonly TakenKey[] = ["cmd", "ctrl", "cmd+ctrl"]
+	.flatMap((held) => ["", "+alt", "+shift", "+alt+shift"].map((more) => `${held}${more}+esc`))
+	.filter((text) => text !== "ctrl+esc")
+	.map((text) => {
+		const parsed = parseKey(text);
+		if ("error" in parsed) throw new Error(parsed.error);
+		return { key: parsed.key, by: "WezTerm (it loses Esc with Cmd or Ctrl on macOS)" };
+	});
+
+/**
  * Every shortcut the keymap binds, pi's own keys for its actions included, which WezTerm must not take for itself;
  * pi's keys without a modifier, such as enter, are keys WezTerm never takes.
  */
@@ -178,12 +192,12 @@ export interface WeztermKeys {
 }
 
 /**
- * The keys your WezTerm configuration adds to WezTerm's own, its leader key, and its keys that follow the Mac's
- * conventions, read with WezTerm's own show-keys. A leader is not among the keys it shows, so it is read through
+ * The keys your WezTerm configuration adds to WezTerm's own, its leader key, its keys that follow the Mac's
+ * conventions and the Esc chords it loses, read with WezTerm's own show-keys. A leader is not among the keys it shows, so it is read through
  * Castro's file, once its line is in your configuration.
  */
 export async function weztermTakenKeys(wezterm: Wezterm, env: NodeJS.ProcessEnv): Promise<WeztermKeys> {
-	const taken = [...WEZTERM_MAC_CONVENTIONS];
+	const taken = [...WEZTERM_MAC_CONVENTIONS, ...WEZTERM_LOST_KEYS];
 	const notes: string[] = [];
 	if (!wezterm.cli) {
 		notes.push(

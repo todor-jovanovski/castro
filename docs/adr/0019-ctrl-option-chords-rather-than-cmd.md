@@ -15,6 +15,7 @@ Ctrl+Option is nearly free in every layer: macOS takes only Ctrl+Option+Space, W
 
 - WezTerm keeps its Cmd keys, so Cmd+W closes its tab or window again, and Castro's WezTerm file removes WezTerm's own key only for the few of the keymap's keys that are WezTerm defaults, Ctrl+Tab and Option+Enter, and for pi's own keys, such as Ctrl+Shift+F.
 - Ctrl+Option with a letter reaches a pane from any terminal that passes Option on as Alt, with or without the Kitty keyboard protocol; with a digit, a symbol, Shift, Esc, or I or M, whose control characters are Tab and Enter, it needs the protocol, which Castro's WezTerm file still turns on.
+- WezTerm on macOS loses Esc with Cmd or Ctrl, but for Ctrl+Esc alone, so the keymap uses no Esc chord: switching between the editor and the agent is Ctrl+Option+A, not Claude Code's Cmd+Esc.
 - Neovim maps a Ctrl chord also by the control character it makes, so Castro's Neovim takes that second mapping back where the character is a key of its own, Esc, Tab or Enter: Ctrl+Option+I does not take Option+Tab.
 - The modifier matches neither the Mac's habits nor Rider's macOS keymap, and is a two-key chord in the keyboard's corner.
 - VoiceOver uses Ctrl+Option as its own modifier, so while VoiceOver runs, its keys come first.

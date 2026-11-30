@@ -24,12 +24,13 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{
 			name: "switch-editor-agent",
 			description: "Switch between this workspace's editor and agent, opening either if it is missing",
-			keys: ["ctrl+alt+esc"],
+			// A for agent: WezTerm on macOS loses Esc with Ctrl and Option, as with Cmd.
+			keys: ["ctrl+alt+a"],
 		},
 		{
 			name: "open-editor-beside",
 			description: "Bring the editor beside this pane, or send it back to its tab",
-			keys: ["ctrl+alt+shift+esc"],
+			keys: ["ctrl+alt+shift+e"],
 		},
 		{ name: "go-to-file", description: "Go to file", keys: ["ctrl+alt+shift+o"] },
 		{ name: "search-everywhere", description: "Search everywhere: files, symbols and actions", keys: ["ctrl+alt+t"] },
