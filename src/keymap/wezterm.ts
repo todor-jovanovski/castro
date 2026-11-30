@@ -103,7 +103,8 @@ return function(config)
 \t\tend
 \t\treturn
 \tend
-\t-- Cmd shortcuts reach the program in a pane only through the Kitty keyboard protocol.
+\t-- Many of the keymap's keys, such as Ctrl+Option with a digit, a symbol or Shift, reach the program in a pane only
+\t-- through the Kitty keyboard protocol.
 \tconfig.enable_kitty_keyboard = true
 \tconfig.keys = config.keys or {}
 \tfor _, key in ipairs(removed) do

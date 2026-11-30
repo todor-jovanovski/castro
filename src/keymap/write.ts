@@ -34,7 +34,7 @@ import {
 	type Taker,
 } from "./resolve.ts";
 import { SECTIONS } from "./starter.ts";
-import { currentTerminal, keysNotArriving } from "./terminal.ts";
+import { currentTerminal, keysNeeding, needsKittyProtocol } from "./terminal.ts";
 import {
 	findWezterm,
 	hasLine,
@@ -268,14 +268,16 @@ function weztermPlace(
 	if (!wezterm) return { lines: [], changed: false };
 	const file = wezterm.configFile;
 	if (state.places !== "agreed") {
-		const kept = keymapKeys(keymap).filter((key) =>
-			gathered.weztermDefaults.some((taken) => keyId(taken.key) === keyId(key)),
-		);
-		const keeps = kept.length > 0 ? `keeps its own ${kept.map(keyId).join(", ")}, and ` : "";
+		const keys = keymapKeys(keymap);
+		const kept = keys.filter((key) => gathered.weztermDefaults.some((taken) => keyId(taken.key) === keyId(key)));
+		const kitty = keys.find(needsKittyProtocol);
+		const effects = [
+			kept.length > 0 && `keeps its own ${kept.map(keyId).join(", ")}`,
+			kitty && `passes keys such as ${keyId(kitty)} on only with enable_kitty_keyboard on`,
+		].filter(Boolean);
+		const so = effects.length > 0 ? `, so WezTerm ${effects.join(", and ")}` : "";
 		return {
-			lines: [
-				`WezTerm: Castro's line is not in ${file}, so WezTerm ${keeps}passes Cmd keys on only with enable_kitty_keyboard on; castro keys adds the line once you agree.`,
-			],
+			lines: [`WezTerm: Castro's line is not in ${file}${so}; castro keys adds the line once you agree.`],
 			changed: false,
 		};
 	}
@@ -375,9 +377,14 @@ function placeHerdrSection(
 function terminalLines(runtime: KeysRuntime, gathered: Gathered, keymap: Keymap, state: KeysState): string[] {
 	const terminal = currentTerminal(runtime.env);
 	if (terminal.kind !== "other") return [];
-	const missing = keysNotArriving(keymapKeys(keymap));
+	const { optionAsAlt, kittyProtocol } = keysNeeding(keymapKeys(keymap));
+	const needs = [
+		optionAsAlt.length > 0 && "keys with Option arrive only if it passes Option on as Alt",
+		kittyProtocol.length > 0 && `these only with its Kitty keyboard protocol on: ${kittyProtocol.join(", ")}`,
+	].filter(Boolean);
+	const where = gathered.wezterm && state.places === "agreed" ? ", where they all arrive" : "";
 	return [
-		`${terminal.name} is not a terminal Castro can configure yet${missing.length > 0 ? `, so these keys will not arrive: ${missing.join(", ")}` : ""}. Castro configures WezTerm${gathered.wezterm && state.places === "agreed" ? ", where they do" : ""}.`,
+		`${terminal.name} is not a terminal Castro can configure yet${needs.length > 0 ? `, so ${needs.join(", and ")}` : ""}. Castro configures WezTerm${where}.`,
 	];
 }
 

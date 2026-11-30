@@ -1,6 +1,7 @@
 // The starter keymap: the keymap this version of Castro ships with (CONTEXT.md), as docs/phase-1-plan.md's "Starter
-// keymap" lays it out, Rider's macOS shortcuts where Rider has one without a function key. Your keymap file holds only
-// your changes to it, so keys for actions a later version adds reach you without touching your file.
+// keymap" lays it out: Rider's macOS letters on Ctrl+Option chords rather than Cmd (ADR-0019), with Rider's Windows and
+// Linux keys where two of its macOS shortcuts would become one chord, or a chord a terminal sends as another key. Your
+// keymap file holds only your changes to it, so keys for actions a later version adds reach you without touching it.
 // The agent keeps pi's own shortcuts (pi-actions.ts), so the agent section has no actions of Castro's own yet.
 
 export type Section = "global" | "editor" | "agent";
@@ -23,48 +24,52 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{
 			name: "switch-editor-agent",
 			description: "Switch between this workspace's editor and agent, opening either if it is missing",
-			keys: ["cmd+esc"],
+			keys: ["ctrl+alt+esc"],
 		},
 		{
 			name: "open-editor-beside",
 			description: "Bring the editor beside this pane, or send it back to its tab",
-			keys: ["cmd+shift+esc"],
+			keys: ["ctrl+alt+shift+esc"],
 		},
-		{ name: "go-to-file", description: "Go to file", keys: ["cmd+shift+o"] },
-		{ name: "search-everywhere", description: "Search everywhere: files, symbols and actions", keys: ["cmd+t"] },
-		{ name: "find-in-files", description: "Find in files", keys: ["cmd+shift+f"] },
+		{ name: "go-to-file", description: "Go to file", keys: ["ctrl+alt+shift+o"] },
+		{ name: "search-everywhere", description: "Search everywhere: files, symbols and actions", keys: ["ctrl+alt+t"] },
+		{ name: "find-in-files", description: "Find in files", keys: ["ctrl+alt+shift+f"] },
 	],
 	// IDE actions in Neovim, in every mode (nvim/lua/castro/actions.lua).
 	editor: [
-		{ name: "go-to-declaration", description: "Go to declaration", keys: ["cmd+b"] },
-		{ name: "find-usages", description: "Find usages", keys: ["cmd+u"] },
-		{ name: "go-to-symbol", description: "Go to symbol", keys: ["cmd+alt+o"] },
-		{ name: "go-to-type", description: "Go to type", keys: ["cmd+o"] },
-		{ name: "recent-files", description: "Recent files", keys: ["cmd+e"] },
-		{ name: "file-structure", description: "File structure", keys: ["cmd+7"] },
-		{ name: "back", description: "Back", keys: ["cmd+["] },
-		{ name: "forward", description: "Forward", keys: ["cmd+]"] },
-		{ name: "next-error", description: "Next error, or warning in a file without errors", keys: ["cmd+j"] },
+		{ name: "go-to-declaration", description: "Go to declaration", keys: ["ctrl+alt+b"] },
+		{ name: "find-usages", description: "Find usages", keys: ["ctrl+alt+u"] },
+		// Rider's Ctrl+Alt+Shift+N, since its macOS Cmd+Option+O would be go to type's chord.
+		{ name: "go-to-symbol", description: "Go to symbol", keys: ["ctrl+alt+shift+n"] },
+		{ name: "go-to-type", description: "Go to type", keys: ["ctrl+alt+o"] },
+		{ name: "recent-files", description: "Recent files", keys: ["ctrl+alt+e"] },
+		{ name: "file-structure", description: "File structure", keys: ["ctrl+alt+7"] },
+		// Rider's Ctrl+Alt+Left and Right, since a terminal without the Kitty keyboard protocol sends Ctrl+Option+[ as two
+		// Escs, and Neovim takes them for one another, as nvim/lua/castro/keymap.lua says.
+		{ name: "back", description: "Back", keys: ["ctrl+alt+left"] },
+		{ name: "forward", description: "Forward", keys: ["ctrl+alt+right"] },
+		{ name: "next-error", description: "Next error, or warning in a file without errors", keys: ["ctrl+alt+j"] },
 		{
 			name: "previous-error",
 			description: "Previous error, or warning in a file without errors",
-			keys: ["cmd+shift+j"],
+			keys: ["ctrl+alt+shift+j"],
 		},
-		{ name: "error-description", description: "Error description", keys: ["cmd+i"] },
-		{ name: "quick-documentation", description: "Quick documentation", keys: ["cmd+d"] },
-		{ name: "parameter-info", description: "Parameter info", keys: ["cmd+p"] },
+		{ name: "error-description", description: "Error description", keys: ["ctrl+alt+i"] },
+		{ name: "quick-documentation", description: "Quick documentation", keys: ["ctrl+alt+d"] },
+		{ name: "parameter-info", description: "Parameter info", keys: ["ctrl+alt+p"] },
 		{ name: "context-actions", description: "Context actions and quick fixes", keys: ["alt+enter"] },
-		{ name: "reformat", description: "Reformat the file, or the selection", keys: ["cmd+alt+l"] },
-		{ name: "comment", description: "Comment or uncomment the line, or the selection", keys: ["cmd+/"] },
-		{ name: "go-to-line", description: "Go to line", keys: ["cmd+l"] },
-		{ name: "find-action", description: "Find action", keys: ["cmd+shift+a"] },
-		{ name: "close-tab", description: "Close the file, keeping its window", keys: ["cmd+w"] },
+		{ name: "reformat", description: "Reformat the file, or the selection", keys: ["ctrl+alt+l"] },
+		{ name: "comment", description: "Comment or uncomment the line, or the selection", keys: ["ctrl+alt+/"] },
+		// Rider's Ctrl+G, since its macOS Cmd+L would be reformat's chord.
+		{ name: "go-to-line", description: "Go to line", keys: ["ctrl+alt+g"] },
+		{ name: "find-action", description: "Find action", keys: ["ctrl+alt+shift+a"] },
+		{ name: "close-tab", description: "Close the file, keeping its window", keys: ["ctrl+alt+w"] },
 		// Vim's Ctrl+Tab goes to the last tab page, and Castro's editor shows no tab pages.
 		{ name: "switcher", description: "Switcher: open files", keys: ["ctrl+tab"], overVim: true },
-		{ name: "file-explorer", description: "File explorer", keys: ["cmd+1"] },
-		{ name: "problems", description: "Problems", keys: ["cmd+6"] },
-		{ name: "git", description: "Git changes", keys: ["cmd+9"] },
-		{ name: "switch-solution", description: "Switch C# solution", keys: ["cmd+shift+s"] },
+		{ name: "file-explorer", description: "File explorer", keys: ["ctrl+alt+1"] },
+		{ name: "problems", description: "Problems", keys: ["ctrl+alt+6"] },
+		{ name: "git", description: "Git changes", keys: ["ctrl+alt+9"] },
+		{ name: "switch-solution", description: "Switch C# solution", keys: ["ctrl+alt+shift+s"] },
 	],
 	agent: [],
 };

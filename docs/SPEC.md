@@ -238,14 +238,15 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Each version of Castro ships its starter keymap, and your keymap file, `~/.castro/keymap.toml`, holds only your changes to it: other keys for an action, or none, which unbinds it.
   Updates bring keys for new actions without touching your file, and `castro keys --list` shows the whole keymap by section, each action with its keys, marking those that are yours and the starter keys left out, with what took them.
   When the file is missing, `castro keys` creates it with only comments: how keys are written, an example for each section and where to find the actions' names; Castro never changes it after that.
-- Keys are written one way for every tool, such as `cmd+shift+o`, with the modifiers `cmd`, `ctrl`, `alt` (or `option`) and `shift`, and `castro keys` writes each in the tool's own notation, so Cmd+Shift+F becomes Neovim's `<D-F>` without you knowing it.
-  A key names the key pressed as it is without shift, so Cmd+? is `cmd+shift+/`, and has `cmd`, `ctrl` or `alt`, or is a function key up to `f12`, since every other key types text; a global shortcut takes only the keys herdr can bind, which leaves out Home, End and the page keys.
+- Keys are written one way for every tool, such as `ctrl+alt+shift+o`, with the modifiers `cmd`, `ctrl`, `alt` (or `option`) and `shift`, and `castro keys` writes each in the tool's own notation, so Ctrl+Option+Shift+F becomes Neovim's `<M-C-S-F>` without you knowing it.
+  A key names the key pressed as it is without shift, so Ctrl+Option+? is `ctrl+alt+shift+/`, and has `cmd`, `ctrl` or `alt`, or is a function key up to `f12`, since every other key types text; a global shortcut takes only the keys herdr can bind, which leaves out Home, End and the page keys.
   Castro's actions have stable names in each section, the agent section also takes pi's own action ids, and an unknown action or key makes `castro keys` refuse, naming the closest one.
 - An entry gives an action one key, a list of them, or `[]` for none, or a table of `keys` and `over-vim`: `go-to-line = { keys = "ctrl+g", over-vim = true }`.
-  pi's action ids hold dots, which TOML reads as tables within tables, so `app.model.select = "cmd+m"` under `[agent]` works quoted or not.
+  pi's action ids hold dots, which TOML reads as tables within tables, so `app.model.select = "alt+m"` under `[agent]` works quoted or not.
 - Editor shortcuts work in every Neovim mode, so a key that Neovim or one of Castro's plugins uses in any mode is taken, unless its entry takes it from Vim on purpose with `over-vim = true`; a global shortcut, which takes its key from every pane, is checked the same way and takes `over-vim` too.
   Castro's own Neovim lists those keys for `castro keys`: Vim's own, from the indexes of Neovim's documentation, Neovim's default mappings, and the keys Castro's plugins map where they apply, as snacks.nvim does in its picker and blink.cmp while completing.
   The starter keymap's Ctrl+Tab takes Vim's `g<Tab>` so, since Castro's editor shows no tab pages.
+  Each key is mapped as itself only: Neovim would map Ctrl+Option+I also as Option+Tab, the control character a terminal without the Kitty keyboard protocol sends for it, so Castro's Neovim takes such a second mapping back where it is a key of its own, Esc, Tab or Enter with modifiers, keeping whatever else maps that key.
   Vim-style key sequences, such as `<space>ff`, are not part of the keymap.
 - An editor shortcut leaves the mode it is pressed in as its action needs: one that works where you type, such as parameter info or comment, stays in insert mode, one that works on a selection, such as reformat, takes it, and the rest go to Normal mode first.
   A picker you are in closes first, as Rider's next search replaces the last; one you are not in, such as the file explorer, stays.
@@ -277,12 +278,13 @@ Memory loads once at session start and does not change mid-session, so the provi
     Each marker of Castro's section sits inside one of its tables, so `herdr config reset-keys`, which drops every keys table up to the next table header, leaves nothing of it behind.
   - `castro doctor` also checks Castro's own key files against the keymap as your keymap file and the tools' own keys are now, writes them again where they differ, and names the keys left out.
   - The question at the first interactive agent start is asked only where WezTerm or herdr is installed, and names the files it would change.
-- The starter keymap uses Rider's shortcuts for IDE actions (Cmd+B declaration, Cmd+Alt+B implementations), working in every Neovim mode.
-  It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one Cmd chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
+- The starter keymap's shortcuts are Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)), with the letters of Rider's macOS shortcuts for IDE actions (Ctrl+Option+B declaration), working in every Neovim mode.
+  Where those letters would make two of Rider's shortcuts one chord, or give a chord a terminal sends as another key, it takes Rider's Windows and Linux key (Ctrl+Option+L reformat beside Ctrl+Option+G go to line, Ctrl+Option+Left back).
+  It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
-- Cmd shortcuts need the Kitty keyboard protocol turned on in the terminal, which `castro keys` does.
-- Castro is meant to work in any terminal that can pass its keys on, so the terminal is one writer among several: WezTerm's comes first, and each other terminal gets its own once its Cmd and Option chords are proven to reach herdr, Neovim and pi.
-  In a terminal Castro cannot configure yet, `castro keys` and `castro doctor` say so, and which keys will not arrive; the rest of the keymap is written as usual.
+- Ctrl+Option with a letter reaches a pane from any terminal that passes Option on as Alt, but with a digit, a symbol, Shift, Esc, or I or M, as Ctrl+Tab does, it needs the Kitty keyboard protocol turned on in the terminal, which `castro keys` does.
+- Castro is meant to work in any terminal that can pass its keys on, so the terminal is one writer among several: WezTerm's comes first, and each other terminal gets its own once its Ctrl+Option chords are proven to reach herdr, Neovim and pi.
+  In a terminal Castro cannot configure yet, `castro keys` and `castro doctor` say so, and what the terminal needs to pass the keys on: Option acting as Alt for the keys with Option, and the Kitty keyboard protocol for those that need it; the rest of the keymap is written as usual.
 - Cmd+click becomes Ctrl+click, and Rider's Shift Shift becomes a regular shortcut, because terminals cannot pass either on.
 
 ## Neovim configuration
@@ -446,7 +448,7 @@ One private package could not be restored, so a quarter of the projects had an u
 
 Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
 
-- With `enable_kitty_keyboard` on in WezTerm, Cmd chords reach pi in both of its TUI modes, and Neovim attached with `--remote-ui` in normal, insert and visual mode, so the Ctrl+Alt fallback is not needed.
+- With `enable_kitty_keyboard` on in WezTerm, Cmd chords reach pi in both of its TUI modes, and Neovim attached with `--remote-ui` in normal, insert and visual mode, so the Ctrl+Alt fallback was not needed for them to arrive; milestone 6 moved to it for other reasons ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
 - herdr bindings on Cmd chords work and keep the key from the app, so global shortcuts can be Cmd chords too.
 - Removing WezTerm's own binding for a Cmd key with `DisableDefaultAssignment` passes the key through.
 - Neovim names some chords differently from how they are pressed: Cmd+Shift+F is `<D-F>`, and Cmd+Option+B is `<M-D-b>`.
@@ -614,6 +616,15 @@ The sixth milestone, the keymap, found more, on WezTerm 20240203, herdr 0.9.4, N
 - conform.nvim takes the selection as its range only in charwise and linewise Visual mode, and formats the whole file from blockwise Visual or Select mode.
 - WezTerm's `SendKey` writes keys through termwiz's encoding, which has neither the Kitty keyboard protocol nor Cmd, and a key table swallows the keys it lists, so a WezTerm binding cannot hand a Cmd key on to the pane; only `window:set_config_overrides`, which evaluates the configuration again for that window, changes which keys WezTerm keeps, window by window.
 - herdr's socket API has no way to detach a client, so a plugin action cannot close the WezTerm window herdr runs in.
+
+The check of the Cmd keymap found Cmd+W lost outside the editor, and a keymap on Cmd chords clashing with macOS and WezTerm at every edge, so the keymap moved to Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)); the move found more, on the same versions.
+
+- Through herdr, Neovim receives Ctrl+Option chords from Kitty keyboard reports as `<M-C-…>`: a letter as `<M-C-B>`, a digit as `<M-C-7>`, a symbol as `<M-C-/>`, an arrow as `<M-C-Left>`, and with Shift the key without shift with `S-`, as `<M-C-S-O>` and `<M-C-S-7>`.
+  From a terminal without the protocol, Esc and the control character, as `\x1b\x19` for Ctrl+Option+Y, arrive as `<M-C-Y>` too.
+- Neovim maps a Ctrl chord also by the control character it makes, so mapping `<M-C-[>` takes `<M-Esc>` and `<M-C-I>` takes `<M-Tab>`, replacing another mapping of that key, while a terminal without the Kitty keyboard protocol sends two quick Escs as `<M-Esc>`.
+  Unmapping that second key removes the other mapping with it and leaves the chord's own, and unmapping the chord leaves another mapping of the second key alone.
+- Neovim also reads a chord in its typeahead by the control character, when the chord arrives in one input with a key before it that one of its mappings starts with, as `v` or `i`, so `<M-C-[>` right after `v` reaches the mappings as `<M-Esc>`; an arrow is never read so.
+- An Option chord that nothing maps reaches Neovim as Esc and the key, so a test of which name Neovim gets for a key maps the key first.
 
 ### Phase 1: a skeleton for daily use
 

@@ -45,8 +45,8 @@ describe("the starter keymap", () => {
 		});
 		expect(keymap.refusals).toEqual([]);
 		expect(keymap.actions.flatMap((found) => found.leftOut)).toEqual([]);
-		expect(keysOf(action(keymap, "global", "go-to-file"))).toEqual(["cmd+shift+o"]);
-		expect(keysOf(action(keymap, "editor", "back"))).toEqual(["cmd+["]);
+		expect(keysOf(action(keymap, "global", "go-to-file"))).toEqual(["ctrl+alt+shift+o"]);
+		expect(keysOf(action(keymap, "editor", "back"))).toEqual(["ctrl+alt+left"]);
 	});
 });
 
@@ -54,51 +54,54 @@ describe("resolveKeymap", () => {
 	it("takes your keys for an action instead of its starter keys, or none", () => {
 		const keymap = resolve(`
 [global]
-go-to-file = ["cmd+p", "cmd+shift+o"]
+go-to-file = ["ctrl+alt+n", "ctrl+alt+shift+o"]
 [editor]
 file-structure = []
 `);
-		expect(keysOf(action(keymap, "global", "go-to-file"))).toEqual(["cmd+p (yours)", "cmd+shift+o (yours)"]);
+		expect(keysOf(action(keymap, "global", "go-to-file"))).toEqual(["ctrl+alt+n (yours)", "ctrl+alt+shift+o (yours)"]);
 		expect(action(keymap, "global", "go-to-file").yours).toBe(true);
 		expect(keysOf(action(keymap, "editor", "file-structure"))).toEqual([]);
-		expect(keysOf(action(keymap, "editor", "go-to-declaration"))).toEqual(["cmd+b"]);
+		expect(keysOf(action(keymap, "editor", "go-to-declaration"))).toEqual(["ctrl+alt+b"]);
 		expect(keymap.refusals).toEqual([]);
 	});
 
 	it("leaves out a starter key one of yours takes, in any section it clashes with", () => {
 		const keymap = resolve(`
 [editor]
-go-to-type = "cmd+b"
+go-to-type = "ctrl+alt+b"
 [global]
-search-everywhere = "cmd+e"
+search-everywhere = "ctrl+alt+e"
 `);
-		expect(keysOf(action(keymap, "editor", "go-to-type"))).toEqual(["cmd+b (yours)"]);
+		expect(keysOf(action(keymap, "editor", "go-to-type"))).toEqual(["ctrl+alt+b (yours)"]);
 		expect(keysOf(action(keymap, "editor", "go-to-declaration"))).toEqual([]);
 		expect(action(keymap, "editor", "go-to-declaration").leftOut).toEqual([
-			{ key: key("cmd+b"), takenBy: [{ layer: "keymap", section: "editor", action: "go-to-type", yours: true }] },
+			{
+				key: key("ctrl+alt+b"),
+				takenBy: [{ layer: "keymap", section: "editor", action: "go-to-type", yours: true }],
+			},
 		]);
-		expect(leftOutOf(action(keymap, "editor", "recent-files"))).toEqual(["cmd+e"]);
+		expect(leftOutOf(action(keymap, "editor", "recent-files"))).toEqual(["ctrl+alt+e"]);
 		expect(keymap.refusals).toEqual([]);
 	});
 
 	it("refuses two keys of yours that clash, naming each for the other", () => {
 		const keymap = resolve(`
 [global]
-go-to-file = "cmd+k"
+go-to-file = "ctrl+alt+k"
 [agent]
-"app.model.select" = "cmd+k"
+"app.model.select" = "ctrl+alt+k"
 `);
 		expect(keymap.refusals).toEqual([
 			{
 				section: "global",
 				action: "go-to-file",
-				key: key("cmd+k"),
+				key: key("ctrl+alt+k"),
 				takenBy: [{ layer: "keymap", section: "agent", action: "app.model.select", yours: true }],
 			},
 			{
 				section: "agent",
 				action: "app.model.select",
-				key: key("cmd+k"),
+				key: key("ctrl+alt+k"),
 				takenBy: [{ layer: "keymap", section: "global", action: "go-to-file", yours: true }],
 			},
 		]);
@@ -107,38 +110,38 @@ go-to-file = "cmd+k"
 	it("lets editor and agent keys share a key, since they reach different panes", () => {
 		const keymap = resolve(`
 [editor]
-go-to-type = "cmd+k"
+go-to-type = "ctrl+alt+k"
 [agent]
-"app.model.select" = "cmd+k"
+"app.model.select" = "ctrl+alt+k"
 `);
 		expect(keymap.refusals).toEqual([]);
-		expect(keysOf(action(keymap, "agent", "app.model.select"))).toEqual(["cmd+k (yours)"]);
+		expect(keysOf(action(keymap, "agent", "app.model.select"))).toEqual(["ctrl+alt+k (yours)"]);
 	});
 
 	it("refuses a key of yours that macOS, the terminal or herdr takes, and leaves out a starter key they take", () => {
-		const keymap = resolve('[editor]\ngo-to-type = "cmd+space"\n', {
+		const keymap = resolve('[editor]\ngo-to-type = "ctrl+alt+space"\n', {
 			macos: macosTakenKeys(new Map()),
-			terminal: [{ key: key("cmd+e"), by: "your WezTerm configuration" }],
-			herdr: [{ key: key("cmd+shift+o"), by: "your herdr configuration" }],
+			terminal: [{ key: key("ctrl+alt+e"), by: "your WezTerm configuration" }],
+			herdr: [{ key: key("ctrl+alt+shift+o"), by: "your herdr configuration" }],
 		});
 		expect(keymap.refusals).toEqual([
 			{
 				section: "editor",
 				action: "go-to-type",
-				key: key("cmd+space"),
+				key: key("ctrl+alt+space"),
 				takenBy: [
 					{
 						layer: "macos",
-						by: "macOS (Show Spotlight search)",
+						by: "macOS (Select next source in Input menu)",
 						fix: "turn it off in System Settings, Keyboard, Keyboard Shortcuts",
 					},
 				],
 			},
 		]);
 		expect(action(keymap, "editor", "recent-files").leftOut).toEqual([
-			{ key: key("cmd+e"), takenBy: [{ layer: "terminal", by: "your WezTerm configuration" }] },
+			{ key: key("ctrl+alt+e"), takenBy: [{ layer: "terminal", by: "your WezTerm configuration" }] },
 		]);
-		expect(leftOutOf(action(keymap, "global", "go-to-file"))).toEqual(["cmd+shift+o"]);
+		expect(leftOutOf(action(keymap, "global", "go-to-file"))).toEqual(["ctrl+alt+shift+o"]);
 	});
 
 	it("checks editor and global keys against Neovim's, unless an entry takes them from Vim on purpose", () => {
@@ -177,12 +180,12 @@ go-to-type = "cmd+k"
 [global]
 go-to-file = "ctrl+p"
 [agent]
-"app.model.cycleForward" = "cmd+n"
+"app.model.cycleForward" = "alt+n"
 "app.session.togglePath" = []
 "app.models.toggleProvider" = []
 `);
 		expect(freed.refusals).toEqual([]);
-		expect(keysOf(action(freed, "agent", "app.model.cycleForward"))).toEqual(["cmd+n (yours)"]);
+		expect(keysOf(action(freed, "agent", "app.model.cycleForward"))).toEqual(["alt+n (yours)"]);
 	});
 
 	it("lists pi's own keys for pi's actions your keymap file leaves alone", () => {

@@ -33,14 +33,16 @@ beforeEach(() => {
 	home = join(root, "home");
 	const bin = join(root, "bin");
 	mkdirSync(bin, { recursive: true });
-	// WezTerm with one default, cmd+t, and a configuration that adds cmd+e and ctrl+left, which pi uses.
+	// WezTerm with two defaults, cmd+t and ctrl+tab, and a configuration that adds ctrl+alt+e and ctrl+left, which pi
+	// uses.
 	writeFileSync(
 		join(bin, "wezterm"),
 		`#!/bin/sh
 echo "return {"; echo "  keys = {"
 echo "    { key = 't', mods = 'SUPER', action = act.SpawnTab 'CurrentPaneDomain' },"
+echo "    { key = 'Tab', mods = 'CTRL', action = act.ActivateTabRelative(1) },"
 if [ "$1" = --config-file ]; then
-  echo "    { key = 'e', mods = 'SUPER', action = act.SpawnWindow },"
+  echo "    { key = 'e', mods = 'ALT|CTRL', action = act.SpawnWindow },"
   echo "    { key = 'LeftArrow', mods = 'CTRL', action = act.ActivateTabRelative(-1) },"
 fi
 echo "  },"; echo "}"
@@ -81,12 +83,14 @@ describe("writeKeys", SPAWNS, () => {
 		expect(editor.actions).toContainEqual({
 			name: "go-to-declaration",
 			description: "Go to declaration",
-			keys: ["<D-b>"],
-			shortcuts: ["cmd+b"],
+			keys: ["<M-C-B>"],
+			shortcuts: ["ctrl+alt+b"],
 		});
 		expect(readFileSync(runtime.paths.piKeybindings, "utf8")).toBe("{}\n");
 		const castroWezterm = readFileSync(runtime.paths.wezterm, "utf8");
-		expect(castroWezterm).toContain('{ key = "t", mods = "SUPER" }, -- cmd+t');
+		expect(castroWezterm).toContain('{ key = "Tab", mods = "CTRL" }, -- ctrl+tab');
+		// WezTerm keeps its Cmd keys, which the keymap leaves alone.
+		expect(castroWezterm).not.toContain('mods = "SUPER"');
 		// pi's own keys are taken from WezTerm, but for those your configuration binds, which a removal would replace.
 		expect(castroWezterm).toContain("-- ctrl+shift+f");
 		expect(castroWezterm).not.toContain("-- ctrl+left");
@@ -94,10 +98,12 @@ describe("writeKeys", SPAWNS, () => {
 		expect(readFileSync(weztermConfig, "utf8")).toBe(WEZTERM_CONFIG);
 		expect(readFileSync(herdrConfig, "utf8")).toBe(HERDR_CONFIG);
 		expect(written.summary).toContainEqual(
-			expect.stringMatching(/recent-files: cmd\+e, taken by your WezTerm configuration/),
+			expect.stringMatching(/recent-files: ctrl\+alt\+e, taken by your WezTerm configuration/),
 		);
 		expect(written.details).toContainEqual(
-			expect.stringMatching(/^WezTerm: Castro's line is not in .*, so WezTerm keeps its own cmd\+t,/),
+			expect.stringMatching(
+				/^WezTerm: Castro's line is not in .*, so WezTerm keeps its own ctrl\+tab, and passes keys such as \S+ on only with enable_kitty_keyboard on;/,
+			),
 		);
 		expect(readKeysState(runtime.paths)).toMatchObject({ build: "1.0.0+test", piWritten: true });
 		expect((await writeKeys(runtime, { refuse: true })).changed).toBe(false);
@@ -115,16 +121,16 @@ describe("writeKeys", SPAWNS, () => {
 		expect(written.summary).toContainEqual(expect.stringMatching(/^WezTerm: added Castro's line/));
 		expect(written.summary).toContainEqual(expect.stringMatching(/^herdr: wrote Castro's section/));
 
-		writeFileSync(runtime.paths.keymapFile, '[global]\ngo-to-file = "cmd+p"\n');
+		writeFileSync(runtime.paths.keymapFile, '[global]\ngo-to-file = "ctrl+alt+n"\n');
 		const again = await writeKeys(runtime, { refuse: true });
 		expect(again.changed).toBe(true);
-		expect(readFileSync(herdrConfig, "utf8")).toContain('key = ["cmd+p"]');
+		expect(readFileSync(herdrConfig, "utf8")).toContain('key = ["ctrl+alt+n"]');
 		expect(existsSync(`${herdrConfig}.before-castro.2`)).toBe(false);
 	});
 
 	it("refuses a key of yours that is taken and writes nothing, or leaves it out on an update", async () => {
 		mkdirSync(join(home, ".castro"), { recursive: true });
-		writeFileSync(runtime.paths.keymapFile, '[editor]\ngo-to-line = "cmd+e"\n');
+		writeFileSync(runtime.paths.keymapFile, '[editor]\ngo-to-line = "ctrl+alt+e"\n');
 		const refused = await writeKeys(runtime, { refuse: true });
 		expect(refused.written).toBe(false);
 		expect(refused.refusals.map((refusal) => refusal.takenBy)).toEqual([
@@ -148,18 +154,33 @@ describe("writeKeys", SPAWNS, () => {
 	it("keeps a pi keybindings.json Castro did not write as a backup, the first time only", async () => {
 		mkdirSync(join(home, ".castro", "agent"), { recursive: true });
 		writeFileSync(runtime.paths.piKeybindings, '{ "app.model.select": "ctrl+m" }\n');
-		writeFileSync(runtime.paths.keymapFile, '[agent]\n"app.model.select" = "cmd+k"\n');
+		writeFileSync(runtime.paths.keymapFile, '[agent]\n"app.model.select" = "ctrl+alt+k"\n');
 		const written = await writeKeys(runtime, { refuse: true });
 		expect(readFileSync(`${runtime.paths.piKeybindings}.before-castro`, "utf8")).toBe(
 			'{ "app.model.select": "ctrl+m" }\n',
 		);
-		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({ "app.model.select": ["super+k"] });
+		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({
+			"app.model.select": ["ctrl+alt+k"],
+		});
 		expect(written.summary).toContainEqual(expect.stringMatching(/is kept as .*before-castro/));
 		writeFileSync(runtime.paths.piKeybindings, "{}\n");
 		expect((await writeKeys(runtime, { refuse: true })).changed).toBe(true);
-		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({ "app.model.select": ["super+k"] });
+		expect(JSON.parse(readFileSync(runtime.paths.piKeybindings, "utf8"))).toEqual({
+			"app.model.select": ["ctrl+alt+k"],
+		});
 		expect(existsSync(`${runtime.paths.piKeybindings}.before-castro.2`)).toBe(false);
 		expect((await writeKeys(runtime, { refuse: true })).changed).toBe(false);
+	});
+});
+
+describe("writeKeys in a terminal Castro cannot configure", SPAWNS, () => {
+	it("says what the terminal needs to pass the keys on", async () => {
+		const written = await writeKeys({ ...runtime, env: { ...runtime.env, TERM_PROGRAM: "ghostty" } }, { refuse: true });
+		const line = written.summary.find((text) => text.startsWith("Ghostty"));
+		expect(line).toMatch(
+			/^Ghostty is not a terminal Castro can configure yet, so keys with Option arrive only if it passes Option on as Alt, and these only with its Kitty keyboard protocol on: .*\bctrl\+alt\+esc\b.*\. Castro configures WezTerm\.$/,
+		);
+		expect(line).not.toMatch(/\bctrl\+alt\+b\b/);
 	});
 });
 

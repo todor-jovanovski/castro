@@ -79,7 +79,8 @@ describe("the keys Castro's Neovim uses", () => {
 			for (const key of ["ctrl+r", "ctrl+w", "ctrl+o", "ctrl+i", "ctrl+tab", "ctrl+s", "alt+d", "ctrl+space"]) {
 				expect(ids, key).toContain(key);
 			}
-			expect([...ids].filter((id) => id.startsWith("cmd+"))).toEqual([]);
+			// The starter keymap's Ctrl+Option chords, and Cmd chords, are free in Neovim and Castro's plugins.
+			expect([...ids].filter((id) => id.startsWith("ctrl+alt+") || id.startsWith("cmd+"))).toEqual([]);
 
 			const layers = { ...NO_LAYERS, neovim: taken };
 			const keymap = resolveKeymap(NO_CHANGES, layers);
@@ -101,19 +102,61 @@ describe("the editor section", () => {
 			editor,
 			`local found = {}
 			for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
-				for _, key in ipairs({ "<D-b>", "<M-CR>", "<C-Tab>", "<D-A>", "<D-[>" }) do
-					found[mode .. " " .. key] = vim.fn.maparg(key, mode, false, true).desc
+				for _, key in ipairs({ "<M-C-B>", "<M-CR>", "<C-Tab>", "<M-C-S-A>", "<M-C-Left>", "<M-C-I>", "<M-Tab>" }) do
+					found[mode .. " " .. key] = vim.fn.maparg(key, mode, false, true).desc or ""
 				end
 			end
 			return found`,
 		);
 		for (const mode of ["n", "x", "s", "o", "i", "c", "t"]) {
-			expect(descriptions[`${mode} <D-b>`]).toBe("Go to declaration");
+			expect(descriptions[`${mode} <M-C-B>`]).toBe("Go to declaration");
 			expect(descriptions[`${mode} <M-CR>`]).toBe("Context actions and quick fixes");
 			expect(descriptions[`${mode} <C-Tab>`]).toBe("Switcher: open files");
-			expect(descriptions[`${mode} <D-A>`]).toBe("Find action");
-			expect(descriptions[`${mode} <D-[>`]).toBe("Back");
+			expect(descriptions[`${mode} <M-C-S-A>`]).toBe("Find action");
+			expect(descriptions[`${mode} <M-C-Left>`]).toBe("Back");
+			expect(descriptions[`${mode} <M-C-I>`]).toBe("Error description");
+			// Neovim would map Ctrl+Option+I by the control character it makes too, which is Option+Tab.
+			expect(descriptions[`${mode} <M-Tab>`]).toBe("");
 		}
+	});
+
+	test("takes no key it does not bind, and keeps the mappings, yours or another's, of a key a Ctrl chord makes", async ({
+		editorServer,
+		editor,
+	}) => {
+		// As a plugin would map Option+Esc, which Neovim reads Ctrl+Option+[ as too.
+		await lua(editor, `vim.keymap.set("n", "<M-Esc>", "<Nop>", { desc = "Another's" })`);
+		writeKeyFile(
+			editorServer.home,
+			resolveKeymap(
+				parseKeymapFile('[editor]\ngo-to-declaration = "alt+tab"\nback = "ctrl+alt+["\n', "keymap.toml"),
+				NO_LAYERS,
+			),
+		);
+		const mapped = async () => {
+			await lua(editor, "return require('castro.keymap').load()");
+			return lua<Record<string, string>>(
+				editor,
+				`local desc = function(key, mode) return vim.fn.maparg(key, mode, false, true).desc or "" end
+				return {
+					altTab = desc("<M-Tab>", "i"),
+					errorDescription = desc("<M-C-I>", "i"),
+					back = desc("<M-C-[>", "i"),
+					altEsc = desc("<M-Esc>", "i"),
+					anothersAltEsc = desc("<M-Esc>", "n"),
+				}`,
+			);
+		};
+		const expected = {
+			altTab: "Go to declaration",
+			errorDescription: "Error description",
+			back: "Back",
+			altEsc: "",
+			anothersAltEsc: "Another's",
+		};
+		expect(await mapped()).toEqual(expected);
+		// Again, as castro keys reloads it, unmapping what the first load mapped.
+		expect(await mapped()).toEqual(expected);
 	});
 
 	test("is mapped again when castro keys reloads it, without the keys it no longer has", async ({
@@ -122,14 +165,17 @@ describe("the editor section", () => {
 	}) => {
 		writeKeyFile(
 			editorServer.home,
-			resolveKeymap(parseKeymapFile('[editor]\ngo-to-declaration = "cmd+g"\nback = []\n', "keymap.toml"), NO_LAYERS),
+			resolveKeymap(
+				parseKeymapFile('[editor]\ngo-to-declaration = "ctrl+alt+y"\nback = []\n', "keymap.toml"),
+				NO_LAYERS,
+			),
 		);
 		expect(await lua(editor, "return require('castro.keymap').load()")).toBeGreaterThan(10);
 		const mapped = await lua<Record<string, string>>(
 			editor,
-			`return { b = vim.fn.maparg("<D-b>", "i"), g = vim.fn.maparg("<D-g>", "i", false, true).desc or "", back = vim.fn.maparg("<D-[>", "n") }`,
+			`return { b = vim.fn.maparg("<M-C-B>", "i"), y = vim.fn.maparg("<M-C-Y>", "i", false, true).desc or "", back = vim.fn.maparg("<M-C-Left>", "n") }`,
 		);
-		expect(mapped).toEqual({ b: "", g: "Go to declaration", back: "" });
+		expect(mapped).toEqual({ b: "", y: "Go to declaration", back: "" });
 	});
 });
 
@@ -138,21 +184,21 @@ describe("the editor's actions", () => {
 		await openLines(editor, editorServer.home, "jumps.txt", 40);
 		await editor.request("nvim_command", ["normal! 10G"]);
 		await editor.request("nvim_command", ["normal! 30G"]);
-		await editor.request("nvim_input", ["<D-[>"]);
+		await editor.request("nvim_input", ["<M-C-Left>"]);
 		expect(
 			await until(
 				() => cursor(editor),
 				(at) => at.line === 10,
 			),
 		).toMatchObject({ line: 10, mode: "n" });
-		await editor.request("nvim_input", ["<D-]>"]);
+		await editor.request("nvim_input", ["<M-C-Right>"]);
 		expect(
 			await until(
 				() => cursor(editor),
 				(at) => at.line === 30,
 			),
 		).toMatchObject({ line: 30 });
-		await editor.request("nvim_input", ["A<D-[>"]);
+		await editor.request("nvim_input", ["A<M-C-Left>"]);
 		expect(
 			await until(
 				() => cursor(editor),
@@ -181,7 +227,7 @@ describe("the editor's actions", () => {
 			[15, "WARN"],
 		]);
 		await editor.request("nvim_command", ["normal! 1G"]);
-		await editor.request("nvim_input", ["<D-j>"]);
+		await editor.request("nvim_input", ["<M-C-J>"]);
 		expect(
 			await until(
 				() => cursor(editor),
@@ -192,14 +238,14 @@ describe("the editor's actions", () => {
 			[5, "WARN"],
 			[15, "WARN"],
 		]);
-		await editor.request("nvim_input", ["<C-\\><C-n>:1<CR><D-j>"]);
+		await editor.request("nvim_input", ["<C-\\><C-n>:1<CR><M-C-J>"]);
 		expect(
 			await until(
 				() => cursor(editor),
 				(at) => at.line === 5,
 			),
 		).toMatchObject({ line: 5 });
-		await editor.request("nvim_input", ["<C-\\><C-n><D-J>"]);
+		await editor.request("nvim_input", ["<C-\\><C-n><M-C-S-J>"]);
 		expect(
 			await until(
 				() => cursor(editor),
@@ -216,19 +262,19 @@ describe("the editor's actions", () => {
 		writeFileSync(file, "local a = 1\nlocal b = 2\nlocal c = 3\n");
 		await editor.request("nvim_command", [`edit ${file}`]);
 		const lines = () => editor.request<string[]>("nvim_buf_get_lines", [0, 0, -1, false]);
-		await editor.request("nvim_input", ["<D-/>"]);
+		await editor.request("nvim_input", ["<M-C-/>"]);
 		expect(await until(lines, (now) => now[0] === "-- local a = 1")).toEqual([
 			"-- local a = 1",
 			"local b = 2",
 			"local c = 3",
 		]);
-		await editor.request("nvim_input", ["jVj<D-/>"]);
+		await editor.request("nvim_input", ["jVj<M-C-/>"]);
 		expect(await until(lines, (now) => now[2] === "-- local c = 3")).toEqual([
 			"-- local a = 1",
 			"-- local b = 2",
 			"-- local c = 3",
 		]);
-		await editor.request("nvim_input", ["<Esc>ggA<D-/>"]);
+		await editor.request("nvim_input", ["<Esc>ggA<M-C-/>"]);
 		expect(await until(lines, (now) => now[0] === "local a = 1")).toEqual([
 			"local a = 1",
 			"-- local b = 2",
@@ -236,7 +282,7 @@ describe("the editor's actions", () => {
 		]);
 		expect((await cursor(editor)).mode).toBe("i");
 		// Select mode, as a snippet's placeholder is in, where keys type over the selection.
-		await editor.request("nvim_input", ["<Esc>gg0wgh<D-/>"]);
+		await editor.request("nvim_input", ["<Esc>gg0wgh<M-C-/>"]);
 		expect(await until(lines, (now) => now[0] === "-- local a = 1")).toEqual([
 			"-- local a = 1",
 			"-- local b = 2",
@@ -259,7 +305,7 @@ describe("the editor's actions", () => {
 		writeFileSync(file, "one\nTWO\nthree\nFOUR\nfive\nSIX\nseven\n");
 		await editor.request("nvim_command", [`edit ${file}`]);
 		const lines = () => editor.request<string[]>("nvim_buf_get_lines", [0, 0, -1, false]);
-		await editor.request("nvim_input", ["3G0<C-v>l<M-D-l>"]);
+		await editor.request("nvim_input", ["3G0<C-v>l<M-C-L>"]);
 		expect(await until(lines, (now) => now[2] === "THREE")).toEqual([
 			"one",
 			"TWO",
@@ -269,7 +315,7 @@ describe("the editor's actions", () => {
 			"SIX",
 			"seven",
 		]);
-		await editor.request("nvim_input", ["<Esc>5G0gh<M-D-l>"]);
+		await editor.request("nvim_input", ["<Esc>5G0gh<M-C-L>"]);
 		expect(await until(lines, (now) => now[4] === "FIVE")).toEqual([
 			"one",
 			"TWO",
@@ -279,7 +325,7 @@ describe("the editor's actions", () => {
 			"SIX",
 			"seven",
 		]);
-		await editor.request("nvim_input", ["<Esc><M-D-l>"]);
+		await editor.request("nvim_input", ["<Esc><M-C-L>"]);
 		expect(await until(lines, (now) => now[0] === "ONE")).toEqual([
 			"ONE",
 			"TWO",
@@ -293,7 +339,7 @@ describe("the editor's actions", () => {
 
 	test("go to a line and column you type, leaving command-line mode first", async ({ editorServer, editor }) => {
 		await openLines(editor, editorServer.home, "lines.txt", 40);
-		await editor.request("nvim_input", [":echo<D-l>"]);
+		await editor.request("nvim_input", [":echo<M-C-G>"]);
 		await until(
 			() => lua<string>(editor, "return vim.bo.filetype"),
 			(filetype) => filetype === "snacks_input",
@@ -314,7 +360,7 @@ describe("the editor's actions", () => {
 		const first = await openLines(editor, editorServer.home, "first.txt", 3);
 		await editor.request("nvim_command", ["vsplit"]);
 		await openLines(editor, editorServer.home, "second.txt", 3);
-		await editor.request("nvim_input", ["<D-w>"]);
+		await editor.request("nvim_input", ["<M-C-W>"]);
 		const state = () =>
 			lua<{ windows: number; name: string }>(
 				editor,
@@ -322,7 +368,7 @@ describe("the editor's actions", () => {
 			);
 		expect(await until(state, (now) => now.name === first)).toEqual({ windows: 2, name: first });
 
-		await editor.request("nvim_input", ["<D-A>"]);
+		await editor.request("nvim_input", ["<M-C-S-A>"]);
 		const items = () =>
 			lua<string[]>(
 				editor,
@@ -331,7 +377,7 @@ describe("the editor's actions", () => {
 				return vim.tbl_map(function(item) return item.label .. " " .. item.keys end, picker:items())`,
 			);
 		expect(await until(items, (listed) => listed.length > 0)).toEqual(
-			expect.arrayContaining(["Go to declaration cmd+b", "Find action cmd+shift+a", ":CastroStop "]),
+			expect.arrayContaining(["Go to declaration ctrl+alt+b", "Find action ctrl+alt+shift+a", ":CastroStop "]),
 		);
 	});
 });

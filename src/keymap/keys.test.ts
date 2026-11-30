@@ -61,6 +61,7 @@ describe("parseKey", () => {
 describe("each tool's notation", () => {
 	it("writes keys as herdr reads them, and none herdr cannot bind", () => {
 		expect(herdrKey(key("cmd+shift+esc"))).toBe("cmd+shift+esc");
+		expect(herdrKey(key("option+ctrl+shift+esc"))).toBe("ctrl+alt+shift+esc");
 		expect(herdrKey(key("alt+enter"))).toBe("alt+enter");
 		expect(herdrKey(key("cmd+["))).toBe("cmd+[");
 		expect(herdrKey(key("cmd+home"))).toBeUndefined();
@@ -71,6 +72,7 @@ describe("each tool's notation", () => {
 		expect(weztermKeys(key("cmd+t"))).toEqual([{ key: "t", mods: "SUPER" }]);
 		expect(weztermKeys(key("cmd+shift+f"))).toEqual([{ key: "F", mods: "SUPER" }]);
 		expect(weztermKeys(key("cmd+esc"))).toEqual([{ key: "Escape", mods: "SUPER" }]);
+		expect(weztermKeys(key("ctrl+alt+shift+o"))).toEqual([{ key: "O", mods: "ALT|CTRL" }]);
 		expect(weztermKeys(key("ctrl+tab"))).toEqual([{ key: "Tab", mods: "CTRL" }]);
 		expect(weztermKeys(key("alt+enter"))).toEqual([{ key: "Enter", mods: "ALT" }]);
 		expect(weztermKeys(key("cmd+shift+["))).toEqual([
@@ -89,6 +91,11 @@ describe("each tool's notation", () => {
 		expect(neovimKeys(key("cmd+ctrl+x"))).toEqual(["<C-D-X>"]);
 		expect(neovimKeys(key("alt+shift+a"))).toEqual(["<M-A>"]);
 		expect(neovimKeys(key("cmd+ctrl+alt+shift+x"))).toEqual(["<M-C-S-D-X>"]);
+		expect(neovimKeys(key("ctrl+alt+b"))).toEqual(["<M-C-B>"]);
+		expect(neovimKeys(key("ctrl+alt+shift+o"))).toEqual(["<M-C-S-O>"]);
+		expect(neovimKeys(key("ctrl+alt+7"))).toEqual(["<M-C-7>"]);
+		expect(neovimKeys(key("ctrl+alt+shift+7"))).toEqual(["<M-C-S-7>", "<M-C-&>"]);
+		expect(neovimKeys(key("ctrl+alt+["))).toEqual(["<M-C-[>"]);
 		expect(neovimKeys(key("cmd+shift+/"))).toEqual(["<S-D-/>", "<D-?>"]);
 		expect(neovimKeys(key("cmd+shift+7"))).toEqual(["<S-D-7>", "<D-&>"]);
 		expect(neovimKeys(key("cmd+shift+,"))).toEqual(["<S-D-,>", "<D-lt>"]);
@@ -104,12 +111,23 @@ describe("each tool's notation", () => {
 	it("writes keys as pi reads them", () => {
 		expect(piKey(key("cmd+shift+o"))).toBe("shift+super+o");
 		expect(piKey(key("ctrl+alt+esc"))).toBe("ctrl+alt+escape");
+		expect(piKey(key("ctrl+alt+shift+o"))).toBe("ctrl+shift+alt+o");
 		expect(piKey(key("cmd+pageup"))).toBe("super+pageUp");
 	});
 });
 
 describe("reading what each tool takes", () => {
-	const modifierSets = ["", "cmd+", "ctrl+", "alt+", "cmd+shift+", "ctrl+shift+", "cmd+ctrl+alt+shift+"];
+	const modifierSets = [
+		"",
+		"cmd+",
+		"ctrl+",
+		"alt+",
+		"cmd+shift+",
+		"ctrl+shift+",
+		"ctrl+alt+",
+		"ctrl+alt+shift+",
+		"cmd+ctrl+alt+shift+",
+	];
 	const bases = [
 		..."abz09`-=[]\\;',./",
 		"esc",
@@ -180,6 +198,8 @@ describe("reading what each tool takes", () => {
 		expect(read("<C-w>")).toBe("ctrl+w");
 		expect(read("<C-S-F>")).toBe("ctrl+shift+f");
 		expect(read("<D-F>")).toBe("cmd+shift+f");
+		expect(read("<M-C-S-O>")).toBe("ctrl+alt+shift+o");
+		expect(read("<M-C-B>")).toBe("ctrl+alt+b");
 		expect(read("<M-A>")).toBe("alt+shift+a");
 		expect(read("<NL>")).toBe("ctrl+j");
 		expect(read("<lt>")).toBe("shift+,");

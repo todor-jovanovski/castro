@@ -1,5 +1,5 @@
-// Keys as the keymap writes them, one way for every tool (the spec's "Keybindings"), such as cmd+shift+o: the modifiers
-// cmd, ctrl, alt (or option) and shift, then one key of a US keyboard, unshifted, or a named key such as esc or f5.
+// Keys as the keymap writes them, one way for every tool (the spec's "Keybindings"), such as ctrl+alt+shift+o: the
+// modifiers cmd, ctrl, alt (or option) and shift, then one key of a US keyboard, unshifted, or a named key such as esc.
 // Each tool names the same chord its own way, so a key is written in each tool's notation, and what each tool already
 // uses is read back from its notation, to find the keys that are taken.
 

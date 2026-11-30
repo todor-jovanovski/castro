@@ -83,7 +83,7 @@ app.model.selct = "cmd+m"
 			"[editor] find-usages: command+u has no key command; did you mean cmd+u?",
 			"[editor] reformat: over-vim is true or false",
 			"[editor] comment: an entry takes keys and over-vim, not key",
-			'[editor] problems: its keys are a key, such as "cmd+b", a list of them, or [] for none',
+			'[editor] problems: its keys are a key, such as "ctrl+alt+b", a list of them, or [] for none',
 			"[global] go-to-file: herdr cannot bind cmd+home, and global shortcuts are herdr bindings",
 			"[agent] app.model.select: over-vim is for keys Neovim uses, which agent keys never reach",
 			"[agent] app.model.selct: the agent section has no action app.model.selct; did you mean app.model.select?; castro keys --list shows them all",

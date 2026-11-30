@@ -36,6 +36,51 @@ local function read()
   return decoded.actions
 end
 
+-- The keys that have keys of their own, though a terminal without the Kitty keyboard protocol sends each as a Ctrl
+-- chord: Esc as Ctrl+[, Tab as Ctrl+I and Enter as Ctrl+M.
+local OWN_KEYS = { Esc = true, Tab = true, CR = true }
+
+--- The other key a mapping of lhs takes too, if any. Neovim maps a Ctrl chord also by the control character it makes,
+--- as such a terminal sends it, so <M-C-I> takes <M-Tab> as well, which is Option+Tab, and Esc then Tab typed quickly
+--- there; <M-C-[> would take <M-Esc>, two Escs typed quickly.
+---@param lhs string
+---@return string?
+local function also_taken(lhs)
+  local other = vim.fn.keytrans(vim.keycode(lhs))
+  if other == lhs then return nil end
+  local name = other:match("^<.-(%a+)>$")
+  return name and OWN_KEYS[name] and other or nil
+end
+
+--- The global mappings of key, in the modes the keymap maps, as vim.fn.mapset() takes them.
+---@param key string
+---@return table[]
+local function mappings_of(key)
+  local found = {}
+  for _, mode in ipairs(MODES) do
+    for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
+      if map.lhs == key then table.insert(found, map) end
+    end
+  end
+  return found
+end
+
+--- Maps lhs in every mode, and nothing else: mapping a Ctrl chord replaces the mappings of the other key it takes too,
+--- and taking that key back removes them, so they are put back.
+---@param lhs string
+---@param fn fun()
+---@param description string
+local function map(lhs, fn, description)
+  local other = also_taken(lhs)
+  local others = other and mappings_of(other) or {}
+  vim.keymap.set(MODES, lhs, fn, { desc = description })
+  if not other then return end
+  vim.keymap.del(MODES, other)
+  for _, kept in ipairs(others) do
+    vim.fn.mapset(kept)
+  end
+end
+
 --- Maps the key file's keys in every mode, replacing what the last load mapped; returns how many keys it mapped.
 ---@return integer
 function M.load()
@@ -50,7 +95,7 @@ function M.load()
   for _, action in ipairs(actions) do
     if run.has(action.name) then
       for _, lhs in ipairs(action.keys) do
-        vim.keymap.set(MODES, lhs, function() run.run(action.name) end, { desc = action.description })
+        map(lhs, function() run.run(action.name) end, action.description)
         table.insert(mapped, lhs)
       end
     else

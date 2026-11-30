@@ -125,7 +125,7 @@ describe("castro keys", () => {
 	test("refuses a key of yours that is taken, writing nothing, and says how to free it", async ({ sandbox }) => {
 		writeFileSync(
 			join(sandbox.home, ".castro", "keymap.toml"),
-			'[editor]\ngo-to-line = "cmd+tab"\n[agent]\n"app.model.select" = "cmd+shift+o"\n',
+			'[editor]\ngo-to-line = "cmd+tab"\n[agent]\n"app.model.select" = "ctrl+alt+shift+o"\n',
 		);
 		const refused = await sandbox.run(["keys"]);
 		expect(refused.status).toBe(1);
@@ -140,7 +140,7 @@ describe("castro keys", () => {
 		const listed = await sandbox.run(["keys", "--list"]);
 		expect(listed.stdout).toMatch(/go-to-line +none \(yours\) +Go to line\n +refused: cmd\+tab, taken by macOS/);
 		expect(listed.stdout).toMatch(
-			/go-to-file +none +Go to file\n +left out: cmd\+shift\+o, taken by your agent app\.model\.select/,
+			/go-to-file +none +Go to file\n +left out: ctrl\+alt\+shift\+o, taken by your agent app\.model\.select/,
 		);
 	});
 

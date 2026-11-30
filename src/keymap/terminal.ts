@@ -1,7 +1,7 @@
 // The terminal is one writer among several (the spec's "Keybindings"): WezTerm's comes first, and each other terminal
-// gets its own once its Cmd and Option chords are proven to reach herdr, Neovim and pi. In a terminal Castro cannot
-// configure yet, castro keys and castro doctor say so, and which keys will not arrive.
-import { type Key, keyId } from "./keys.ts";
+// gets its own once its Ctrl+Option chords are proven to reach herdr, Neovim and pi. In a terminal Castro cannot
+// configure yet, castro keys and castro doctor say so, and which keys need what to arrive.
+import { isFunctionKey, type Key, keyId } from "./keys.ts";
 
 export type Terminal = { kind: "wezterm" } | { kind: "other"; name: string } | { kind: "unknown" };
 
@@ -21,10 +21,38 @@ export function currentTerminal(env: NodeJS.ProcessEnv): Terminal {
 	return { kind: "unknown" };
 }
 
+/** Keys a terminal sends with their modifiers in xterm's sequences, with or without the protocol. */
+const XTERM_SEQUENCE_KEYS = new Set(["up", "down", "left", "right", "home", "end", "pageup", "pagedown", "delete"]);
+
+/** Keys a terminal sends as one character, which neither Ctrl nor Shift change, but for Ctrl+Space and Shift+Tab. */
+const CHARACTER_KEYS = new Set(["esc", "tab", "enter", "backspace", "space"]);
+
 /**
- * The keys a terminal Castro cannot configure will not pass on: Cmd chords, which such a terminal keeps for its own
- * menus or sends without the Kitty keyboard protocol, which Castro turns on only in the terminals it configures.
+ * Whether a terminal passes the key on only with the Kitty keyboard protocol, since without it the terminal sends the
+ * key as another, or not at all. Without it, Option comes as Esc before the key, Ctrl with a letter is a control
+ * character, which Shift does not change and which is Tab for I and Enter for M, Ctrl with a digit or symbol is one
+ * only for \ and ], and Cmd never comes.
  */
-export function keysNotArriving(keys: readonly Key[]): string[] {
-	return keys.filter((key) => key.cmd).map(keyId);
+export function needsKittyProtocol(key: Key): boolean {
+	if (key.cmd) return true;
+	if (isFunctionKey(key) || XTERM_SEQUENCE_KEYS.has(key.base)) return false;
+	if (CHARACTER_KEYS.has(key.base)) {
+		if (key.ctrl) return key.shift || key.base !== "space";
+		return key.shift && key.base !== "tab";
+	}
+	if (!key.ctrl) return false;
+	if (key.shift) return true;
+	if (/^[a-z]$/.test(key.base)) return key.base === "i" || key.base === "m";
+	return key.base !== "\\" && key.base !== "]";
+}
+
+/**
+ * What a terminal Castro cannot configure needs to pass the keymap's keys on: Option acting as Alt, for the keys with
+ * Option, and the Kitty keyboard protocol, which Castro turns on only in the terminals it configures.
+ */
+export function keysNeeding(keys: readonly Key[]): { optionAsAlt: string[]; kittyProtocol: string[] } {
+	return {
+		optionAsAlt: keys.filter((key) => key.alt).map(keyId),
+		kittyProtocol: keys.filter(needsKittyProtocol).map(keyId),
+	};
 }

@@ -135,7 +135,7 @@ function parseEntry(section: Section, value: unknown): { entry: YourEntry } | { 
 		if (unknown.length > 0) {
 			return { problems: [`an entry takes keys and over-vim, not ${unknown.join(" or ")}`] };
 		}
-		if (!("keys" in value)) return { problems: ['an entry needs its keys, such as keys = "cmd+b"'] };
+		if (!("keys" in value)) return { problems: ['an entry needs its keys, such as keys = "ctrl+alt+b"'] };
 		keys = value.keys;
 		if ("over-vim" in value) {
 			if (typeof value["over-vim"] !== "boolean") return { problems: ["over-vim is true or false"] };
@@ -145,7 +145,7 @@ function parseEntry(section: Section, value: unknown): { entry: YourEntry } | { 
 	}
 	const texts = typeof keys === "string" ? [keys] : keys;
 	if (!Array.isArray(texts) || texts.some((text) => typeof text !== "string")) {
-		return { problems: ['its keys are a key, such as "cmd+b", a list of them, or [] for none'] };
+		return { problems: ['its keys are a key, such as "ctrl+alt+b", a list of them, or [] for none'] };
 	}
 	const problems: string[] = [];
 	const parsed = new Map<string, Key>();
@@ -164,21 +164,22 @@ export const KEYMAP_FILE_TEMPLATE = `# Your changes to Castro's starter keymap. 
 # Neovim and pi. Every action you leave out keeps its starter keys, also the actions later versions of Castro add.
 #
 # Keys are written one way for every tool: the modifiers cmd, ctrl, alt (or option) and shift, then one key, such as
-# cmd+shift+o, ctrl+tab, alt+enter or cmd+[. Name the key as it is without shift: cmd+shift+/ rather than cmd+?.
+# ctrl+alt+shift+o, ctrl+tab, alt+enter or ctrl+alt+[. Name the key as it is without shift: ctrl+alt+shift+/ rather
+# than ctrl+alt+?.
 # A shortcut has cmd, ctrl or alt, or is a function key, f1 to f12.
 #
 # An entry gives an action one key, several, or none, which unbinds it:
 #
 # [global]                  # shortcuts that work in any pane
-# go-to-file = "cmd+p"
+# go-to-file = "ctrl+alt+n"
 #
 # [editor]                  # IDE actions in the editor, in every mode
-# find-usages = ["cmd+u", "alt+f7"]
+# find-usages = ["ctrl+alt+u", "alt+f7"]
 # file-structure = []
 # go-to-line = { keys = "ctrl+g", over-vim = true }   # over-vim takes a key Vim uses, on purpose
 #
 # [agent]                   # the agent's shortcuts, by pi's own action names
-# "app.model.select" = "cmd+m"
+# "app.model.select" = "alt+m"
 #
 # castro keys --list shows every action's name with its keys, and castro keys writes the changes you make here.
 `;

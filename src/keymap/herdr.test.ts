@@ -20,18 +20,18 @@ const USER_CONFIG = 'onboarding = false\n\n[keys]\nprefix = "ctrl+a"\n\n[ui]\nsi
 
 describe("herdrSection", () => {
 	it("binds each global action with keys to the herdr plugin's action, with its markers inside Castro's tables", () => {
-		const text = section('[global]\ngo-to-file = ["cmd+p", "cmd+shift+o"]\nfind-in-files = []\n');
+		const text = section('[global]\ngo-to-file = ["ctrl+alt+n", "ctrl+alt+shift+o"]\nfind-in-files = []\n');
 		const parsed = parse(text) as { keys: { command: Record<string, unknown>[] } };
 		expect(parsed.keys.command).toEqual([
 			{
-				key: ["cmd+esc"],
+				key: ["ctrl+alt+esc"],
 				type: "plugin_action",
 				command: "castro.switch-editor-agent",
 				description: "Castro: Switch between this workspace's editor and agent, opening either if it is missing",
 			},
-			expect.objectContaining({ key: ["cmd+shift+esc"], command: "castro.open-editor-beside" }),
-			expect.objectContaining({ key: ["cmd+p", "cmd+shift+o"], command: "castro.go-to-file" }),
-			expect.objectContaining({ key: ["cmd+t"], command: "castro.search-everywhere" }),
+			expect.objectContaining({ key: ["ctrl+alt+shift+esc"], command: "castro.open-editor-beside" }),
+			expect.objectContaining({ key: ["ctrl+alt+n", "ctrl+alt+shift+o"], command: "castro.go-to-file" }),
+			expect.objectContaining({ key: ["ctrl+alt+t"], command: "castro.search-everywhere" }),
 		]);
 		const lines = text.split("\n");
 		expect(lines[0]).toBe("[[keys.command]]");
@@ -56,9 +56,9 @@ describe("withSection", () => {
 		expect(currentSection(added)).toBe(section());
 		// herdr appends a section it lacks after Castro's.
 		const appended = `${added}\n[update]\nversion_check = false\n`;
-		const replaced = withSection(appended, section('[global]\ngo-to-file = "cmd+p"\n'));
+		const replaced = withSection(appended, section('[global]\ngo-to-file = "ctrl+alt+n"\n'));
 		expect(replaced).toBe(
-			`${USER_CONFIG}\n[update]\nversion_check = false\n\n${section('[global]\ngo-to-file = "cmd+p"\n')}\n`,
+			`${USER_CONFIG}\n[update]\nversion_check = false\n\n${section('[global]\ngo-to-file = "ctrl+alt+n"\n')}\n`,
 		);
 		expect(withSection(replaced, undefined)).toBe(`${USER_CONFIG}\n[update]\nversion_check = false\n`);
 		expect(withSection("", section())).toBe(`${section()}\n`);

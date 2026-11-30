@@ -95,7 +95,8 @@ The review added autosave, and the check added sending the editor back to its ta
 Built, with its tests at every level and the [findings](SPEC.md#findings); the manual check is next.
 The build added the details the spec now has: global shortcuts checked against Neovim's and pi's own keys, a starter key that anything takes left out, writes that do not ask leaving a taken key of yours out, macOS's shortcuts read from your settings, pi's own keys among those WezTerm gives up, Castro's ripgrep and fd first on the editor server's `PATH`, and panes the plugin opens focused in every herdr client, which fixed opening the editor in a tab of its own from milestone 5.
 The review before the check kept your own WezTerm bindings of pi's keys, which Castro's file had replaced, made comment and reformat work on a selection in Select and blockwise Visual mode, added the agent's notice when its check writes herdr's section again, and had `castro doctor` notice a changed pi `keybindings.json`.
-The check so far found Cmd+W lost outside the editor, since WezTerm gives it up in every pane, herdr's included; it stays the editor's, WezTerm's tabs close with Ctrl+Shift+W, and choosing otherwise comes with milestone 9.
+The check found Cmd+W lost outside the editor, since WezTerm gives it up in every pane, herdr's included, which with Cmd's other clashes at the edges of macOS and WezTerm moved the keymap to Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
+WezTerm keeps its Cmd keys again, Cmd+W included, and the check starts over with the new keys.
 
 ### 7. The agent and the editor
 
@@ -116,9 +117,9 @@ Its scope is decided when the milestone is planned; what it already holds:
 
 - Setting up the keys offers extended choices, rather than one yes or no for Castro's places in WezTerm's and herdr's configuration.
   First among them is which of WezTerm's own keys the keymap takes, each with what it costs.
-  WezTerm sees a key before herdr, cannot tell which herdr pane is focused, and cannot hand a Cmd key on to a pane, so a key the keymap takes from WezTerm is lost in every pane but the one that uses it.
-  Cmd+W, for one, either closes the file in the editor, leaving WezTerm's tabs and windows to Ctrl+Shift+W, or stays WezTerm's, closing the window from any pane while the editor's close takes another key.
-  Milestone 6's check kept the first, as the starter keymap has it.
+  WezTerm sees a key before herdr, cannot tell which herdr pane is focused, and cannot hand most of the keymap's keys on to a pane, so a key the keymap takes from WezTerm is lost in every pane but the one that uses it.
+  Ctrl+Tab, for one, either opens the editor's switcher, leaving WezTerm's next tab to Cmd+Shift+], or stays WezTerm's, from any pane, while the switcher takes another key; the starter keymap has the first.
+  A starter keymap on Cmd chords beside the Ctrl+Option one, [ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)'s last option, is a candidate among them should Ctrl+Option chords prove awkward in use.
 
 ## Repository layout
 
@@ -152,7 +153,7 @@ docs/
 ## Where the Phase 0 findings land
 
 - Kitty keyboard protocol, `DisableDefaultAssignment` and Neovim's chord names: `castro keys` (milestone 6).
-- Cmd chords in herdr bindings keep the key from the app: global shortcuts are herdr bindings (milestone 6).
+- herdr bindings keep their key from the app, as Cmd chords showed: global shortcuts are herdr bindings (milestone 6).
 - No hit-enter prompts in any attached editor, and files loaded for the agent without swap files: the Neovim configuration (milestone 4).
 - Roslyn picks a solution per buffer: each editor server pins the solution you chose (milestone 4).
 - Roslyn's daemon is shared per machine and its first usages are slow: editor tools report progress rather than time out (milestone 7).
@@ -163,47 +164,47 @@ docs/
 
 ## Starter keymap
 
-The starter keymap covers what exists by the end of Phase 1, using Rider's macOS shortcuts where Rider has one without a function key.
-No layer except WezTerm uses Cmd chords today: herdr's defaults sit behind Ctrl+B, pi's are Ctrl and Alt chords, and Vim never uses Cmd, so Cmd chords clash only with WezTerm's defaults and macOS.
+The starter keymap covers what exists by the end of Phase 1, on Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)): the letters of Rider's macOS shortcuts where Rider has one without a function key, and Rider's Windows and Linux keys where those letters would make two shortcuts one chord, or a chord a terminal sends as another key.
+Ctrl+Option is nearly free in every layer: macOS takes only Ctrl+Option+Space, WezTerm's defaults use it only with Shift (' and 5 split panes, the arrows resize them), pi only for Ctrl+Option+], and Vim, Castro's Neovim plugins and herdr not at all.
 
 Global shortcuts, as herdr bindings, work in every pane:
 
-| Action | Key | Rider |
+| Action | Key | Rider on macOS |
 |---|---|---|
-| Switch between this workspace's editor and agent, opening either if it is missing | Cmd+Esc | none; Claude Code's IDE plugins use Cmd+Esc to reach the agent |
-| Bring the editor beside the pane you are in, or send it back to its tab | Cmd+Shift+Esc | none |
-| Go to file | Cmd+Shift+O | same |
-| Search everywhere: files, symbols and actions | Cmd+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
-| Find in files | Cmd+Shift+F | same |
-| Toggle unfocused | Cmd+Shift+U | none |
+| Switch between this workspace's editor and agent, opening either if it is missing | Ctrl+Option+Esc | none; Claude Code's IDE plugins use Cmd+Esc, and Ctrl+Esc on Windows and Linux, to reach the agent |
+| Bring the editor beside the pane you are in, or send it back to its tab | Ctrl+Option+Shift+Esc | none |
+| Go to file | Ctrl+Option+Shift+O | Cmd+Shift+O |
+| Search everywhere: files, symbols and actions | Ctrl+Option+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
+| Find in files | Ctrl+Option+Shift+F | Cmd+Shift+F |
+| Toggle unfocused | Ctrl+Option+Shift+U | none |
 
 Editor shortcuts work in every Neovim mode:
 
-| Action | Key | Rider |
+| Action | Key | Rider on macOS |
 |---|---|---|
-| Go to declaration | Cmd+B | same |
-| Find usages | Cmd+U | Option+F7; Rider's Cmd+U, go to super method, gets another key when Phase 7 adds it |
-| Go to symbol | Cmd+Option+O | same |
-| Go to type | Cmd+O | same |
-| Recent files | Cmd+E | same |
-| File structure | Cmd+7 | Cmd+F12; Cmd+7 is Rider's Structure window |
-| Back, forward | Cmd+[, Cmd+] | same |
-| Next, previous error | Cmd+J, Cmd+Shift+J | F2, Shift+F2 |
-| Error description | Cmd+I | Cmd+F1 |
-| Quick documentation | Cmd+D | F1; Rider's Cmd+D duplicates a line, which stays Vim's |
-| Parameter info | Cmd+P | same |
+| Go to declaration | Ctrl+Option+B | Cmd+B |
+| Find usages | Ctrl+Option+U | Option+F7; Rider's Cmd+U, go to super method, gets another key when Phase 7 adds it |
+| Go to symbol | Ctrl+Option+Shift+N | Cmd+Option+O, which would be go to type's chord; Rider's Ctrl+Alt+Shift+N on Windows and Linux |
+| Go to type | Ctrl+Option+O | Cmd+O |
+| Recent files | Ctrl+Option+E | Cmd+E |
+| File structure | Ctrl+Option+7 | Cmd+F12; Cmd+7 is Rider's Structure window |
+| Back, forward | Ctrl+Option+Left, Ctrl+Option+Right | Cmd+[ and Cmd+], whose Ctrl+Option+[ a terminal without the Kitty keyboard protocol sends as two Escs; Rider's Ctrl+Alt+Left and Right on Windows and Linux |
+| Next, previous error | Ctrl+Option+J, Ctrl+Option+Shift+J | F2, Shift+F2 |
+| Error description | Ctrl+Option+I | Cmd+F1 |
+| Quick documentation | Ctrl+Option+D | F1; Rider's Cmd+D duplicates a line, which stays Vim's |
+| Parameter info | Ctrl+Option+P | Cmd+P |
 | Context actions and quick fixes | Option+Enter | same |
-| Reformat | Cmd+Option+L | same |
-| Comment | Cmd+/ | same |
-| Go to line | Cmd+L | same |
-| Find action | Cmd+Shift+A | same |
-| Close tab | Cmd+W | same |
+| Reformat | Ctrl+Option+L | Cmd+Option+L; Rider's Ctrl+Alt+L on Windows and Linux |
+| Comment | Ctrl+Option+/ | Cmd+/ |
+| Go to line | Ctrl+Option+G | Cmd+L, which would be reformat's chord; Rider's Ctrl+G on Windows and Linux |
+| Find action | Ctrl+Option+Shift+A | Cmd+Shift+A |
+| Close tab | Ctrl+Option+W | Cmd+W |
 | Switcher | Ctrl+Tab, over Vim's `g<Tab>` | same |
-| File explorer | Cmd+1 | same |
-| Problems | Cmd+6 | same |
-| Git | Cmd+9 | same |
-| Send the selection, or the error under the cursor, to the agent | Cmd+Option+K | none; Claude Code's IDE plugins use Cmd+Option+K to share a selection |
-| Switch C# solution | Cmd+Shift+S | none |
+| File explorer | Ctrl+Option+1 | Cmd+1 |
+| Problems | Ctrl+Option+6 | Cmd+6 |
+| Git | Ctrl+Option+9 | Cmd+9 |
+| Send the selection, or the error under the cursor, to the agent | Ctrl+Option+K | none; Claude Code's IDE plugins use Cmd+Option+K, and Ctrl+Alt+K on Windows and Linux, to share a selection |
+| Switch C# solution | Ctrl+Option+Shift+S | none |
 
 In Phase 1 these use the plugins Castro has:
 
@@ -215,9 +216,9 @@ In Phase 1 these use the plugins Castro has:
 - Git is snacks' git status picker until diffview comes with review in Phase 3.
 - Sending the selection and toggling unfocused get their keys in milestone 7, with what they do.
 
-The agent keeps pi's own shortcuts, none of which use Cmd.
+The agent keeps pi's own shortcuts.
 
-Taking these keys removes WezTerm's defaults for Cmd+T (new tab), Cmd+W (close tab), Cmd+1, Cmd+6, Cmd+7 and Cmd+9 (go to tab), Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm's own tabs keep Cmd+Shift+[, Cmd+Shift+], Ctrl+Shift+T (new tab), Ctrl+Shift+W (close tab, or the window at its last tab) and its tab bar, and herdr's tabs keep their own keys.
+Taking these keys removes WezTerm's defaults for Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm keeps its Cmd keys, so its tabs keep Cmd+T, Cmd+W, Cmd+Shift+[ and ] and Cmd+1 to 9, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.
 Milestone 9 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

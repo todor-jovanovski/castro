@@ -181,11 +181,14 @@ describe.skipIf(!wezterm)("Castro's file in a real WezTerm", { timeout: 30_000 }
 		writeFileSync(configFile, MINIMAL_CONFIG);
 		const defaults = ids(show(["-n", "show-keys", "--lua"]));
 		const effective = ids(show(["--config-file", configFile, "show-keys", "--lua"]));
-		for (const removed of ["t SUPER", "w SUPER", "1 SUPER", "Tab CTRL", "Enter ALT"]) {
+		for (const removed of ["Tab CTRL", "Enter ALT"]) {
 			expect(defaults).toContain(removed);
 			expect(effective).not.toContain(removed);
 		}
-		for (const kept of ["c SUPER", "v SUPER", "q SUPER", "[ SHIFT|SUPER"]) expect(effective).toContain(kept);
+		// WezTerm keeps its Cmd keys, which the keymap leaves alone.
+		for (const kept of ["t SUPER", "w SUPER", "1 SUPER", "c SUPER", "v SUPER", "[ SHIFT|SUPER"]) {
+			expect(effective).toContain(kept);
+		}
 
 		const report = join(root, "report.json");
 		execFileSync(wezterm as string, ["--config-file", configFile, "show-keys", "--lua"], {

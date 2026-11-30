@@ -1,6 +1,6 @@
 // The global shortcuts end to end (the spec's "Keybindings" and "Processes"): the herdr plugin's actions they call,
-// Castro's section in herdr's configuration, and the keys themselves sent to a herdr client as a terminal with the
-// Kitty keyboard protocol sends them, through herdr to its bindings and to the editor in a pane.
+// Castro's section in herdr's configuration, and the keys themselves sent to a herdr client as a terminal sends them,
+// with the Kitty keyboard protocol or without, through herdr to its bindings and to the editor in a pane.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -93,7 +93,10 @@ describe("Castro's keys through herdr", () => {
 		herdr,
 	}) => {
 		mkdirSync(join(herdr.home, ".castro"), { recursive: true });
-		writeFileSync(join(herdr.home, ".castro", "keymap.toml"), '[editor]\ncomment = ["cmd+/", "cmd+shift+7"]\n');
+		writeFileSync(
+			join(herdr.home, ".castro", "keymap.toml"),
+			'[editor]\ncomment = ["ctrl+alt+/", "ctrl+alt+shift+7", "ctrl+alt+y"]\n',
+		);
 		const keys = execFileSync(join(herdr.home, ".local", "bin", "castro"), ["keys", "--yes"], {
 			env: herdr.env,
 			encoding: "utf8",
@@ -104,19 +107,19 @@ describe("Castro's keys through herdr", () => {
 		const client = herdr.attachClient();
 		try {
 			const { workspace, folder } = await newWorkspace(herdr, "project");
-			writeFileSync(join(folder, "found.lua"), "local a = 1\n");
+			writeFileSync(join(folder, "found.lua"), "local a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4\nlocal e = 5\n");
 			await client.waitForScreen("project");
 
-			// Cmd+Esc, a herdr binding of Castro's, opens the agent where there is none.
-			client.write(kitty(27, { cmd: true }));
+			// Ctrl+Option+Esc, a herdr binding of Castro's, opens the agent where there is none.
+			client.write(kitty(27, { ctrl: true, alt: true }));
 			await agentPane(herdr, workspace);
 			const log = () => readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
 			await waitFor("The switch's log line", async () =>
 				/herdr: switch-editor-agent from \S+, by keybinding: opened an agent in /.test(log()) ? true : undefined,
 			);
 
-			// Cmd+Shift+O opens the file picker in the editor, where the file is opened.
-			client.write(kitty(111, { cmd: true, shift: true }));
+			// Ctrl+Option+Shift+O opens the file picker in the editor, where the file is opened.
+			client.write(kitty(111, { ctrl: true, alt: true, shift: true }));
 			const editor = await editorPane(herdr, workspace);
 			expect(await picker(editor.socket)).toMatchObject({ source: "files" });
 			await client.waitForScreen("found.lua", 60_000);
@@ -125,15 +128,34 @@ describe("Castro's keys through herdr", () => {
 				(await inEditor<string>(editor.socket, "return vim.fn.expand('%:t')")) === "found.lua" ? true : undefined,
 			);
 
-			// An editor shortcut reaches Neovim through herdr, as does one with shift on a digit, by either of its names.
+			// Editor shortcuts reach Neovim through herdr: with a symbol, with shift on a digit, and with a letter from a
+			// terminal without the Kitty keyboard protocol, which sends Esc and the control character.
 			const firstLine = () => inEditor<string>(editor.socket, "return vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]");
-			client.write(kitty(47, { cmd: true }));
+			client.write(kitty(47, { ctrl: true, alt: true }));
 			await waitFor("The line to be commented", async () =>
 				(await firstLine()) === "-- local a = 1" ? true : undefined,
 			);
-			client.write(kitty(55, { cmd: true, shift: true }));
+			client.write(kitty(55, { ctrl: true, alt: true, shift: true }));
 			await waitFor("The line to be uncommented", async () =>
 				(await firstLine()) === "local a = 1" ? true : undefined,
+			);
+			client.write("\x1b\x19");
+			await waitFor("The line to be commented again", async () =>
+				(await firstLine()) === "-- local a = 1" ? true : undefined,
+			);
+			// With an arrow, which terminals send in xterm's way with or without the protocol: Ctrl+Option+Left goes back.
+			const line = () => inEditor<number>(editor.socket, "return vim.fn.line('.')");
+			await inEditor(editor.socket, "vim.cmd('normal! 3G') vim.cmd('normal! 5G')");
+			client.write("\x1b[1;7D");
+			await waitFor("The jump back", async () => ((await line()) === 3 ? true : undefined));
+			client.write("\x1b[1;7C");
+			await waitFor("The jump forward", async () => ((await line()) === 5 ? true : undefined));
+			// And with a digit: Ctrl+Option+1 opens the file explorer.
+			client.write(kitty(49, { ctrl: true, alt: true }));
+			await waitFor("The file explorer", async () =>
+				(await inEditor<number>(editor.socket, "return #require('snacks').picker.get({ source = 'explorer' })")) > 0
+					? true
+					: undefined,
 			);
 			expect(log()).toMatch(/herdr: go-to-file from \S+, by keybinding: opened its picker in the editor/);
 			expect(log()).toMatch(/editor: mapped \d+ keys of the keymap's editor section/);
