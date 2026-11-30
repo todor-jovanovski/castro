@@ -49,7 +49,8 @@ async function install(sandbox: CastroSandbox, env: Record<string, string>, from
 	return result;
 }
 
-describe.concurrent("castro update --from", () => {
+// Each test installs, which may take up to 120 s when every test file runs at once, and may run one more step as long.
+describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 	test("installs a build that runs on its own Node, whatever node the PATH has, with its own Neovim", async ({
 		sandbox,
 	}) => {

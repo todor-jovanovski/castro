@@ -59,7 +59,8 @@ export default defineConfig({
 						"test/support/editor-plugins.ts",
 						"test/support/herdr-registry-guard.ts",
 					],
-					testTimeout: 60_000,
+					// Several waits of up to a minute each, which only bound a hang.
+					testTimeout: 180_000,
 				},
 			},
 		],

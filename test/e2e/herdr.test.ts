@@ -29,7 +29,7 @@ const readIfThere = (path: string) => {
 	}
 };
 
-async function waitForText(path: string, expected: string, timeoutMs = 10_000): Promise<void> {
+async function waitForText(path: string, expected: string, timeoutMs = 30_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	while (!readIfThere(path).includes(expected)) {
 		if (Date.now() > deadline) throw new Error(`${path} never held ${expected}; it holds:\n${readIfThere(path)}`);

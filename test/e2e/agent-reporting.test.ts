@@ -56,8 +56,8 @@ async function paneInfo(herdr: TestHerdr, pane: string): Promise<PaneInfo> {
 	return (await herdr.cli<{ pane: PaneInfo }>("pane", "get", pane)).pane;
 }
 
-/** Waits for castro to report the state, once it has reported anything. */
-async function waitFor(herdr: TestHerdr, pane: string, state: string, timeoutMs = 30_000): Promise<void> {
+/** Waits for castro to report the state, once it has reported anything; the wait only bounds a hang. */
+async function waitFor(herdr: TestHerdr, pane: string, state: string, timeoutMs = 60_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	try {
 		while ((await paneInfo(herdr, pane)).agent !== "castro") {

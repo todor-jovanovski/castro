@@ -30,7 +30,10 @@ function piSetup(sandbox: CastroSandbox, settings: object = {}): void {
 }
 
 describe("castro import", () => {
-	test("imports what is ticked by default, packages at the versions pi has", async ({ sandbox }) => {
+	// The import installs a package with npm, which may take up to 120 s when every test file runs at once.
+	test("imports what is ticked by default, packages at the versions pi has", { timeout: 150_000 }, async ({
+		sandbox,
+	}) => {
 		piSetup(sandbox, { packages: ["npm:castro-import-probe"] });
 		write(sandbox, { ".pi/agent/npm/node_modules/castro-import-probe/package.json": { version: "1.0.0" } });
 		const registry = await startNpmRegistry(join(sandbox.root, "registry"), [

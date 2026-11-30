@@ -80,7 +80,8 @@ export class TestHerdr {
 		closeSync(log);
 		this.#server = server;
 		this.#serverExited = new Promise((resolve) => server.once("exit", () => resolve()));
-		const deadline = Date.now() + 10_000;
+		// Only bounds a hang, so it allows for a machine busy with the rest of the suite.
+		const deadline = Date.now() + 30_000;
 		while (
 			!(await this.cli("pane", "list").then(
 				() => true,
