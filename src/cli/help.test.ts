@@ -20,11 +20,12 @@ describe("castroHelp", () => {
 				"  castro rollback                  Return to the version of Castro that was current before the last update or rollback\n" +
 				"  castro import [--list|--yes]     Bring over what you choose from your pi and Claude Code setups\n" +
 				"  castro editor [<file>[:line]]    Open the editor on this workspace's editor server, starting it if needed, with a file open at its line\n" +
+				"  castro keys [--list|--remove]    Write Castro's keymap, with your changes in ~/.castro/keymap.toml, into every tool\n" +
 				"  castro doctor                    Check where Castro reaches into other tools, such as its herdr plugin, and fix what drifted",
 		);
 		expect(help).not.toContain("Update pi,");
 		expect(help).toContain(
-			"Show help for install/remove/uninstall/update/rollback/import/editor/doctor/list/config/auth/mcp",
+			"Show help for install/remove/uninstall/update/rollback/import/editor/keys/doctor/list/config/auth/mcp",
 		);
 		expect(help).toContain("  castro list                      List installed extensions");
 	});

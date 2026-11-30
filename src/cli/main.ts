@@ -1,4 +1,5 @@
 // The castro command. It loads pi only for command lines that need it, so Castro's own commands start fast.
+import { homedir } from "node:os";
 import { callersEnvironment, prepareForPi } from "../agent/environment.ts";
 import { routeCommand, startsNewInteractiveSession } from "./route.ts";
 import { versionReport } from "./version.ts";
@@ -36,6 +37,16 @@ switch (routeCommand(args)) {
 		await runDoctor(args.slice(1));
 		break;
 	}
+	case "keys": {
+		const { runKeys } = await import("./keys.ts");
+		await runKeys(args.slice(1));
+		break;
+	}
+	case "keys-step": {
+		const { runKeysStep } = await import("./keys-step.ts");
+		await runKeysStep(args.slice(1));
+		break;
+	}
 	case "editor-step": {
 		const { runEditorStep } = await import("./editor-step.ts");
 		await runEditorStep(args.slice(1));
@@ -47,7 +58,10 @@ switch (routeCommand(args)) {
 		break;
 	}
 	case "pi":
-		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) await offerImport();
+		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) {
+			await offerImport();
+			await offerPlaces();
+		}
 		await startPi(args);
 		break;
 }
@@ -60,6 +74,17 @@ async function offerImport(): Promise<void> {
 	prepareForPi();
 	const { offerImport } = await import("./import.ts");
 	await offerImport(offer);
+}
+
+/**
+ * The question whether Castro may add its places in WezTerm's and herdr's configuration, asked once; the check reads
+ * one small file, and only the question loads more.
+ */
+async function offerPlaces(): Promise<void> {
+	const { keysPaths, readKeysState } = await import("../keymap/places.ts");
+	if (readKeysState(keysPaths(homedir(), callersEnvironment(process.env))).places) return;
+	const keys = await import("./keys.ts");
+	await keys.offerPlaces();
 }
 
 async function startPi(piArgs: string[]): Promise<void> {

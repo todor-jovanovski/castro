@@ -145,20 +145,18 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		const env = { ...shellEnv(sandbox), PATH: `${shellEnv(sandbox).PATH}:${dirname(herdrProgram())}` };
 		const installed = await install(sandbox, env);
 		expect(installed.stdout).toContain(`herdr has no plugin of Castro's registered; linked it from Castro ${build}.`);
-		const doctor = () => sandbox.exec("castro", ["doctor"], { env });
-		expect((await doctor()).stdout).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.\n`);
+		const doctor = async () => (await sandbox.exec("castro", ["doctor"], { env })).stdout.split("\n")[0];
+		expect(await doctor()).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.`);
 
 		// As when you link a checkout's plugin to try it.
 		const checkout = join(sandbox.root, "checkout-plugin");
 		cpSync(join(castroPackage, "herdr-plugin"), checkout, { recursive: true });
 		const herdrEnv = { HOME: sandbox.home, PATH: env.PATH };
 		expect(spawnSync("herdr", ["plugin", "link", checkout], { env: herdrEnv }).status).toBe(0);
-		const fixed = await doctor();
-		expect(fixed.status).toBe(0);
-		expect(fixed.stdout).toBe(
-			`fixed  herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}, not Castro ${build}; linked it from Castro ${build}.\n`,
+		expect(await doctor()).toBe(
+			`fixed  herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}, not Castro ${build}; linked it from Castro ${build}.`,
 		);
-		expect((await doctor()).stdout).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.\n`);
+		expect(await doctor()).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.`);
 		expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
 			`doctor: herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}`,
 		);
@@ -169,7 +167,28 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		await install(sandbox, env);
 		const doctor = await sandbox.exec("castro", ["doctor"], { env });
 		expect(doctor.status).toBe(0);
-		expect(doctor.stdout).toBe("ok  herdr plugin: herdr is not installed, so Castro registers no herdr plugin.\n");
+		expect(doctor.stdout).toBe(
+			[
+				"ok  herdr plugin: herdr is not installed, so Castro registers no herdr plugin.",
+				"ok  herdr keys: Castro has no section in herdr's configuration, since you have not agreed to one; castro keys adds it.",
+				"ok  keymap: Castro's keys match the keymap.",
+				"",
+			].join("\n"),
+		);
+	});
+
+	test("writes the keys of the version that becomes current, which agents and editor servers read", async ({
+		sandbox,
+	}) => {
+		await install(sandbox, shellEnv(sandbox));
+		const keys = join(sandbox.home, ".castro", "keys");
+		const editor = JSON.parse(readFileSync(join(keys, "editor.json"), "utf8")) as { actions: { name: string }[] };
+		expect(editor.actions.map((action) => action.name)).toContain("go-to-declaration");
+		expect(readFileSync(join(sandbox.agentDir, "keybindings.json"), "utf8")).toBe("{}\n");
+		expect(JSON.parse(readFileSync(join(keys, "state.json"), "utf8"))).toMatchObject({ build });
+		expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toMatch(
+			/keys: wrote this version's keys/,
+		);
 	});
 
 	test("says Castro has no releases to update from yet, and where pi comes from", async ({ sandbox }) => {

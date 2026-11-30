@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { keysPaths } from "../../src/keymap/places.ts";
 import { TerminalSession } from "./terminal.ts";
 
 export interface RunResult {
@@ -18,6 +19,8 @@ export interface RunOptions {
 /**
  * A throwaway home folder and working folder for one test's castro runs.
  * castro gets none of the developer's environment, so their accounts, settings and herdr session never reach it.
+ * The one-time question about Castro's places in WezTerm's and herdr's configuration is answered no, as the import
+ * offer finds no pi setup, so only the tests of it see it.
  */
 export class CastroSandbox {
 	readonly root: string;
@@ -40,6 +43,7 @@ export class CastroSandbox {
 		this.agentDir = join(this.home, ".castro", "agent");
 		const temp = join(this.root, "tmp");
 		for (const dir of [this.home, this.cwd, temp]) mkdirSync(dir, { recursive: true });
+		answerPlacesQuestion(this.home);
 		this.env = {
 			PATH: process.env.PATH ?? "/usr/bin:/bin",
 			HOME: this.home,
@@ -139,4 +143,11 @@ export class CastroSandbox {
 		// A castro stopped by the test may still be writing its last files for a moment.
 		rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
+}
+
+/** Records that the one-time question about Castro's places in WezTerm's and herdr's configuration was answered no. */
+export function answerPlacesQuestion(home: string): void {
+	const state = keysPaths(home).state;
+	mkdirSync(dirname(state), { recursive: true });
+	writeFileSync(state, `${JSON.stringify({ places: "declined" })}\n`);
 }

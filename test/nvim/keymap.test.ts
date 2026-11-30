@@ -1,0 +1,286 @@
+// The keymap's editor section in Castro's Neovim (nvim/lua/castro/keymap.lua, actions.lua): the keys castro keys
+// writes, mapped in every mode, the actions they run from whatever mode they are pressed in, and the keys Castro's own
+// Neovim lists for castro keys to check shortcuts against.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test as base, describe, expect, inject } from "vitest";
+import type { EditorConnection } from "../../src/editor/rpc.ts";
+import { NO_CHANGES, parseKeymapFile } from "../../src/keymap/keymap-file.ts";
+import { keyId } from "../../src/keymap/keys.ts";
+import { editorKeyFile, neovimTakenKeys } from "../../src/keymap/neovim.ts";
+import { keysPaths } from "../../src/keymap/places.ts";
+import { type Keymap, NO_LAYERS, resolveKeymap } from "../../src/keymap/resolve.ts";
+import { TestEditorServer } from "../support/editor-server.ts";
+import { castroNeovim } from "./fixtures.ts";
+
+const starter = resolveKeymap(NO_CHANGES, NO_LAYERS);
+
+function writeKeyFile(home: string, keymap: Keymap): void {
+	const file = keysPaths(home).editor;
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, editorKeyFile(keymap));
+}
+
+const test = base.extend<{ editorServer: TestEditorServer; editor: EditorConnection }>({
+	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
+	editorServer: async ({}, use) => {
+		const server = await TestEditorServer.start({
+			...castroNeovim,
+			prepareHome: (home) => writeKeyFile(home, starter),
+		});
+		await use(server);
+		await server.stop();
+	},
+	editor: async ({ editorServer }, use) => {
+		const connection = await editorServer.connect();
+		await use(connection);
+		await connection.close();
+	},
+});
+
+const lua = <T>(editor: EditorConnection, code: string, ...args: unknown[]) =>
+	editor.request<T>("nvim_exec_lua", [code, args]);
+
+/** Waits for a condition the editor server reaches once the keys sent to it are processed. */
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+	const deadline = Date.now() + 5000;
+	for (;;) {
+		const value = await read();
+		if (done(value) || Date.now() > deadline) return value;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+const cursor = (editor: EditorConnection) =>
+	lua<{ line: number; column: number; mode: string }>(
+		editor,
+		"local c = vim.api.nvim_win_get_cursor(0) return { line = c[1], column = c[2] + 1, mode = vim.api.nvim_get_mode().mode }",
+	);
+
+/** Opens a scratch file of numbered lines in the current window. */
+async function openLines(editor: EditorConnection, home: string, name: string, count: number): Promise<string> {
+	const file = join(home, name);
+	writeFileSync(file, `${Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n")}\n`);
+	await editor.request("nvim_command", [`edit ${file}`]);
+	return file;
+}
+
+describe("the keys Castro's Neovim uses", () => {
+	test("are listed for castro keys, and the starter keymap takes none of them but those it takes on purpose", async () => {
+		const editorHome = mkdtempSync(join(tmpdir(), "castro-list-keys-"));
+		try {
+			const taken = await neovimTakenKeys(
+				{ ...castroNeovim, editorHome },
+				{ PATH: process.env.PATH, HOME: editorHome, TMPDIR: tmpdir() },
+			);
+			const ids = new Set(taken.map((taken) => keyId(taken.key)));
+			// Vim's own, Neovim's default mappings, and the plugins' own where they apply.
+			for (const key of ["ctrl+r", "ctrl+w", "ctrl+o", "ctrl+i", "ctrl+tab", "ctrl+s", "alt+d", "ctrl+space"]) {
+				expect(ids, key).toContain(key);
+			}
+			expect([...ids].filter((id) => id.startsWith("cmd+"))).toEqual([]);
+
+			const layers = { ...NO_LAYERS, neovim: taken };
+			const keymap = resolveKeymap(NO_CHANGES, layers);
+			expect(keymap.actions.flatMap((action) => action.leftOut)).toEqual([]);
+			const withoutOverVim = resolveKeymap(parseKeymapFile('[editor]\nswitcher = "ctrl+tab"\n', "keymap.toml"), layers);
+			expect(withoutOverVim.refusals[0]?.takenBy).toContainEqual({
+				layer: "neovim",
+				by: expect.stringMatching(/CTRL-<Tab> in normal mode/),
+			});
+		} finally {
+			rmSync(editorHome, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("the editor section", () => {
+	test("is mapped in every mode, with each action's description for which-key", async ({ editor }) => {
+		const descriptions = await lua<Record<string, string>>(
+			editor,
+			`local found = {}
+			for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+				for _, key in ipairs({ "<D-b>", "<M-CR>", "<C-Tab>", "<D-A>", "<D-[>" }) do
+					found[mode .. " " .. key] = vim.fn.maparg(key, mode, false, true).desc
+				end
+			end
+			return found`,
+		);
+		for (const mode of ["n", "x", "s", "o", "i", "c", "t"]) {
+			expect(descriptions[`${mode} <D-b>`]).toBe("Go to declaration");
+			expect(descriptions[`${mode} <M-CR>`]).toBe("Context actions and quick fixes");
+			expect(descriptions[`${mode} <C-Tab>`]).toBe("Switcher: open files");
+			expect(descriptions[`${mode} <D-A>`]).toBe("Find action");
+			expect(descriptions[`${mode} <D-[>`]).toBe("Back");
+		}
+	});
+
+	test("is mapped again when castro keys reloads it, without the keys it no longer has", async ({
+		editorServer,
+		editor,
+	}) => {
+		writeKeyFile(
+			editorServer.home,
+			resolveKeymap(parseKeymapFile('[editor]\ngo-to-declaration = "cmd+g"\nback = []\n', "keymap.toml"), NO_LAYERS),
+		);
+		expect(await lua(editor, "return require('castro.keymap').load()")).toBeGreaterThan(10);
+		const mapped = await lua<Record<string, string>>(
+			editor,
+			`return { b = vim.fn.maparg("<D-b>", "i"), g = vim.fn.maparg("<D-g>", "i", false, true).desc or "", back = vim.fn.maparg("<D-[>", "n") }`,
+		);
+		expect(mapped).toEqual({ b: "", g: "Go to declaration", back: "" });
+	});
+});
+
+describe("the editor's actions", () => {
+	test("go back and forth through the jumplist, from insert mode too", async ({ editorServer, editor }) => {
+		await openLines(editor, editorServer.home, "jumps.txt", 40);
+		await editor.request("nvim_command", ["normal! 10G"]);
+		await editor.request("nvim_command", ["normal! 30G"]);
+		await editor.request("nvim_input", ["<D-[>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 10,
+			),
+		).toMatchObject({ line: 10, mode: "n" });
+		await editor.request("nvim_input", ["<D-]>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 30,
+			),
+		).toMatchObject({ line: 30 });
+		await editor.request("nvim_input", ["A<D-[>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 10 && at.mode === "n",
+			),
+		).toMatchObject({
+			line: 10,
+			mode: "n",
+		});
+	});
+
+	test("go to the next error, or the next warning in a file without errors", async ({ editorServer, editor }) => {
+		await openLines(editor, editorServer.home, "problems.txt", 20);
+		const diagnose = (severities: [number, string][]) =>
+			lua(
+				editor,
+				`local ns = vim.api.nvim_create_namespace("castro.test")
+				vim.diagnostic.set(ns, 0, vim.tbl_map(function(d)
+					return { lnum = d[1] - 1, col = 0, message = "problem", severity = vim.diagnostic.severity[d[2]] }
+				end, ...))`,
+				severities,
+			);
+		await diagnose([
+			[5, "WARN"],
+			[12, "ERROR"],
+			[15, "WARN"],
+		]);
+		await editor.request("nvim_command", ["normal! 1G"]);
+		await editor.request("nvim_input", ["<D-j>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 12,
+			),
+		).toMatchObject({ line: 12 });
+		await diagnose([
+			[5, "WARN"],
+			[15, "WARN"],
+		]);
+		await editor.request("nvim_input", ["<C-\\><C-n>:1<CR><D-j>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 5,
+			),
+		).toMatchObject({ line: 5 });
+		await editor.request("nvim_input", ["<C-\\><C-n><D-J>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 15,
+			),
+		).toMatchObject({ line: 15 });
+	});
+
+	test("comment a line, the selection, or the line you type in, staying in insert mode", async ({
+		editorServer,
+		editor,
+	}) => {
+		const file = join(editorServer.home, "comment.lua");
+		writeFileSync(file, "local a = 1\nlocal b = 2\nlocal c = 3\n");
+		await editor.request("nvim_command", [`edit ${file}`]);
+		const lines = () => editor.request<string[]>("nvim_buf_get_lines", [0, 0, -1, false]);
+		await editor.request("nvim_input", ["<D-/>"]);
+		expect(await until(lines, (now) => now[0] === "-- local a = 1")).toEqual([
+			"-- local a = 1",
+			"local b = 2",
+			"local c = 3",
+		]);
+		await editor.request("nvim_input", ["jVj<D-/>"]);
+		expect(await until(lines, (now) => now[2] === "-- local c = 3")).toEqual([
+			"-- local a = 1",
+			"-- local b = 2",
+			"-- local c = 3",
+		]);
+		await editor.request("nvim_input", ["<Esc>ggA<D-/>"]);
+		expect(await until(lines, (now) => now[0] === "local a = 1")).toEqual([
+			"local a = 1",
+			"-- local b = 2",
+			"-- local c = 3",
+		]);
+		expect((await cursor(editor)).mode).toBe("i");
+	});
+
+	test("go to a line and column you type, leaving command-line mode first", async ({ editorServer, editor }) => {
+		await openLines(editor, editorServer.home, "lines.txt", 40);
+		await editor.request("nvim_input", [":echo<D-l>"]);
+		await until(
+			() => lua<string>(editor, "return vim.bo.filetype"),
+			(filetype) => filetype === "snacks_input",
+		);
+		await editor.request("nvim_input", ["<C-u>25:4<CR>"]);
+		expect(
+			await until(
+				() => cursor(editor),
+				(at) => at.line === 25,
+			),
+		).toMatchObject({ line: 25, column: 4, mode: "n" });
+	});
+
+	test("close the file and keep its window, and list Castro's actions with their keys", async ({
+		editorServer,
+		editor,
+	}) => {
+		const first = await openLines(editor, editorServer.home, "first.txt", 3);
+		await editor.request("nvim_command", ["vsplit"]);
+		await openLines(editor, editorServer.home, "second.txt", 3);
+		await editor.request("nvim_input", ["<D-w>"]);
+		const state = () =>
+			lua<{ windows: number; name: string }>(
+				editor,
+				"return { windows = #vim.api.nvim_tabpage_list_wins(0), name = vim.api.nvim_buf_get_name(0) }",
+			);
+		expect(await until(state, (now) => now.name === first)).toEqual({ windows: 2, name: first });
+
+		await editor.request("nvim_input", ["<D-A>"]);
+		const items = () =>
+			lua<string[]>(
+				editor,
+				`local picker = require("snacks").picker.get()[1]
+				if not picker then return {} end
+				return vim.tbl_map(function(item) return item.label .. " " .. item.keys end, picker:items())`,
+			);
+		expect(await until(items, (listed) => listed.length > 0)).toEqual(
+			expect.arrayContaining(["Go to declaration cmd+b", "Find action cmd+shift+a", ":CastroStop "]),
+		);
+	});
+});
+
+// So the Neovim this level's tests run is the one castro runs.
+inject("neovimProgram");

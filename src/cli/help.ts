@@ -12,6 +12,7 @@ const CASTRO_COMMANDS: readonly [string, string][] = [
 		"editor [<file>[:line]]",
 		"Open the editor on this workspace's editor server, starting it if needed, with a file open at its line",
 	],
+	["keys [--list|--remove]", "Write Castro's keymap, with your changes in ~/.castro/keymap.toml, into every tool"],
 	["doctor", "Check where Castro reaches into other tools, such as its herdr plugin, and fix what drifted"],
 ];
 
@@ -26,7 +27,7 @@ export function castroHelp(text: string): string | undefined {
 	);
 	return text
 		.replace(line, castroLines.join("\n"))
-		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/editor/doctor/");
+		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/editor/keys/doctor/");
 }
 
 /** Rewrites pi's help as pi prints it, for the rest of this process, which pi ends once its help is printed. */

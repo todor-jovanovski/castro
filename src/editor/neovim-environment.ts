@@ -22,7 +22,8 @@ export type NeovimMode =
 	| "list-parsers"
 	| "compile-parsers"
 	| "install-mason"
-	| "lock-plugins";
+	| "lock-plugins"
+	| "list-keys";
 
 /** What a mode needs besides the folders; nvim/lua/castro/environment.lua describes each. */
 export interface NeovimSettings {
@@ -40,6 +41,8 @@ export interface NeovimSettings {
 	setAsideDir?: string;
 	/** For an editor server: how long it stays up unused. */
 	idleStopMs?: number;
+	/** For an editor server: the editor section of the keymap, which castro keys writes. */
+	keysFile?: string;
 	package?: string;
 	masonRoot?: string;
 	registry?: string;

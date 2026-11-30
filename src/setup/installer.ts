@@ -1,7 +1,7 @@
 // Installs built Castro packages as versions side by side, switches between them, and keeps the launcher and its
 // link on the PATH in place (ADR-0004, ADR-0016, ADR-0017), and herdr's plugin registered from the current version
 // (src/herdr/plugin.ts). The layout is described in install-layout.ts.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	constants,
@@ -15,9 +15,10 @@ import {
 	renameSync,
 	rmSync,
 	symlinkSync,
-	writeFileSync,
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
+import { writeFileAtomically } from "../atomic-write.ts";
+import { KEYS_STEP_COMMAND } from "../cli/route.ts";
 import { installEditorPlugins } from "../editor/plugins.ts";
 import { liveEditorServers } from "../editor/server.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
@@ -40,6 +41,8 @@ export interface InstallerOptions {
 	path?: string;
 	/** How long to wait for the install lock while another castro holds it; 10 s unless a test says otherwise. */
 	lockWaitMs?: number;
+	/** The environment the version that becomes current writes its keys in; the caller's own by default. */
+	env?: NodeJS.ProcessEnv;
 }
 
 export interface InstallOptions extends InstallerOptions {
@@ -167,9 +170,9 @@ function startProblem(node: string, script: string, build: string): string | und
 }
 
 function makeCurrent(layout: InstallLayout, current: string, previous: string | undefined): void {
-	if (previous && previous !== current) writeAtomically(layout.previousFile, `${previous}\n`);
+	if (previous && previous !== current) writeFileAtomically(layout.previousFile, `${previous}\n`);
 	else rmSync(layout.previousFile, { force: true });
-	writeAtomically(layout.currentFile, `${current}\n`);
+	writeFileAtomically(layout.currentFile, `${current}\n`);
 }
 
 /** What every switch of the current version ends with. The caller holds the install lock. */
@@ -181,12 +184,49 @@ async function finishSwitch(layout: InstallLayout, options: InstallerOptions): P
 		logToFile("update", finding.message);
 		if (finding.fixed || !finding.ok) options.log(finding.message);
 	}
+	await writeCurrentKeys(layout, options);
 	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)));
+}
+
+/**
+ * Has the version that became current write its own keys, since the starter keymap changes with the version, and
+ * relays what it says. A version from before the keymap leaves them as they are, and a failure fails no switch.
+ */
+async function writeCurrentKeys(layout: InstallLayout, options: InstallerOptions): Promise<void> {
+	const current = readCurrent(layout);
+	if (!current) return;
+	try {
+		if (!readCastroPackage(versionDir(layout, current)).writesKeys) return;
+	} catch {
+		return;
+	}
+	const script = join(versionDir(layout, current), "bin", "castro.js");
+	const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+		(resolve) => {
+			const child = spawn(versionNode(layout, current), [script, KEYS_STEP_COMMAND, "installed"], {
+				env: { ...(options.env ?? process.env), HOME: layout.home },
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+			let out = "";
+			let err = "";
+			child.stdout.setEncoding("utf8").on("data", (data: string) => {
+				out += data;
+			});
+			child.stderr.setEncoding("utf8").on("data", (data: string) => {
+				err += data;
+			});
+			child.once("error", (error) => resolve({ status: null, stdout: out, stderr: error.message }));
+			child.once("close", (code) => resolve({ status: code, stdout: out, stderr: err }));
+		},
+	);
+	for (const line of stdout.split("\n").filter(Boolean)) options.log(line);
+	if (status !== 0)
+		options.log(`Castro ${current} could not write its keys: ${stderr.trim() || `it exited with ${status}`}`);
 }
 
 function writeLauncher(layout: InstallLayout): void {
 	mkdirSync(layout.binDir, { recursive: true });
-	writeAtomically(layout.launcher, LAUNCHER);
+	writeFileAtomically(layout.launcher, LAUNCHER);
 	chmodSync(layout.launcher, 0o755);
 }
 
@@ -285,16 +325,6 @@ function listDir(dir: string): string[] {
 		return readdirSync(dir);
 	} catch {
 		return [];
-	}
-}
-
-function writeAtomically(path: string, content: string): void {
-	const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
-	try {
-		writeFileSync(temporary, content);
-		renameSync(temporary, path);
-	} finally {
-		rmSync(temporary, { force: true });
 	}
 }
 

@@ -1,6 +1,8 @@
 // What macOS says about a process by its pid. Castro records the pids of its agents, editors and editor servers, and
 // pids are reused, so it checks what a pid runs, and when it started, before trusting one it recorded.
 import { spawnSync } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
 /** Whether a process with this pid exists, whoever it belongs to. */
 export function processExists(pid: number): boolean {
@@ -29,4 +31,22 @@ export function startedBy(pid: number, time: number): boolean {
 	const startedAt = started ? Date.parse(started) : Number.NaN;
 	// ps gives whole seconds.
 	return Number.isNaN(startedAt) || startedAt <= time + 1000;
+}
+
+/** Where a command is: itself if it names a path, else the first executable of that name on the PATH. */
+export function findExecutable(command: string, path: string | undefined): string | undefined {
+	const candidates = command.includes("/")
+		? [command]
+		: (path ?? "")
+				.split(delimiter)
+				.filter(Boolean)
+				.map((dir) => join(dir, command));
+	return candidates.find((candidate) => {
+		try {
+			accessSync(candidate, constants.X_OK);
+			return statSync(candidate).isFile();
+		} catch {
+			return false;
+		}
+	});
 }

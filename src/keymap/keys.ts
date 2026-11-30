@@ -98,7 +98,7 @@ export function isFunctionKey(key: Key): boolean {
 }
 
 /** A key the keymap may bind: a chord with cmd, ctrl or alt, or a function key, since the rest type text. */
-function isShortcut(key: Key): boolean {
+export function isShortcut(key: Key): boolean {
 	return key.cmd || key.ctrl || key.alt || isFunctionKey(key);
 }
 

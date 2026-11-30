@@ -87,7 +87,11 @@ export function macosTakenKeys(changes: ReadonlyMap<number, HotkeyChange> = read
 		const enabled = change?.enabled ?? shortcut?.enabled ?? false;
 		const key = change?.key === undefined ? shortcut && parsed(shortcut.key) : change.key;
 		if (!enabled || !key) continue;
-		taken.push({ key, by: `macOS (${shortcut?.description ?? "a keyboard shortcut in System Settings"})` });
+		taken.push({
+			key,
+			by: `macOS (${shortcut?.description ?? "a keyboard shortcut in System Settings"})`,
+			fix: "turn it off in System Settings, Keyboard, Keyboard Shortcuts",
+		});
 	}
 	return taken;
 }

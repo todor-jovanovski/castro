@@ -1,5 +1,5 @@
--- The editing plugins of Phase 1's set (docs/phase-1-plan.md), with no shortcuts of Castro's own yet: every shortcut
--- comes from the keymap (ADR-0010), and until it exists the plugins are reached by their commands.
+-- The editing plugins of Phase 1's set (docs/phase-1-plan.md), set up without shortcuts of their own: every shortcut
+-- comes from the keymap (ADR-0010), which castro.keymap maps to the actions in castro.actions.
 local tools = require("castro.tools")
 
 local M = {}

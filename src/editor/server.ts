@@ -19,6 +19,7 @@ import {
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { lock, lockSync } from "proper-lockfile";
+import { keysPaths } from "../keymap/places.ts";
 import { log, logFile } from "../log.ts";
 import { processCommand, processExists, startedBy } from "../processes.ts";
 import { neovimEnvironment, neovimInit } from "./neovim-environment.ts";
@@ -262,6 +263,7 @@ async function start(
 			logFile: logFile(runtime.home),
 			setAsideDir: setAsideDir(workspace.root, runtime.home),
 			idleStopMs: runtime.idleStopMs ?? DEFAULT_IDLE_STOP_MS,
+			keysFile: keysPaths(runtime.home).editor,
 		},
 	);
 	// What the editor server prints, such as an error in the configuration, goes to its own log.

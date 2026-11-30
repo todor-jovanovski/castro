@@ -123,7 +123,7 @@ function fakePackage(
 	node: RuntimePin = pin,
 	editorPlugins = "0123456789abcdef",
 	tools: Record<string, LockedTool> = {},
-	{ herdrPlugin = true }: { herdrPlugin?: boolean } = {},
+	{ herdrPlugin = true, writesKeys = false }: { herdrPlugin?: boolean; writesKeys?: boolean } = {},
 ): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
@@ -147,14 +147,15 @@ function fakePackage(
 			name: "castro",
 			version: "0.1.0",
 			type: "module",
-			castro: { build, node, neovim: neovim.pin, editorPlugins },
+			castro: { build, node, neovim: neovim.pin, editorPlugins, writesKeys },
 		}),
 	);
 	writeFileSync(
 		join(dir, "bin", "castro.js"),
 		`import { readFileSync } from "node:fs";
 const { castro } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-console.log(process.argv[2] === "--version" ? "castro " + castro.build : "ran " + castro.build + " " + process.argv.slice(2).join(" "));
+if (process.argv[2] === "__keys") console.log("wrote the keys of " + castro.build + " in " + process.env.HOME);
+else console.log(process.argv[2] === "--version" ? "castro " + castro.build : "ran " + castro.build + " " + process.argv.slice(2).join(" "));
 `,
 	);
 	return readCastroPackage(dir);
@@ -209,6 +210,17 @@ describe("installVersion", SPAWNS, () => {
 		expect(readPrevious(layout)).toBe("0.1.0+bbbbbbb");
 		await rollback(layout, options());
 		expect(runCastro().stdout).toBe("ran 0.1.0+bbbbbbb \n");
+	});
+
+	it("has the version that becomes current write its own keys, and leaves them to one from before the keymap", async () => {
+		const wroteKeys = (build: string) => `wrote the keys of ${build} in ${home}`;
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", pin, undefined, {}, { writesKeys: true }), options());
+		expect(lines).toContain(wroteKeys("0.1.0+aaaaaaa"));
+		lines = [];
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
+		expect(lines.filter((line) => line.startsWith("wrote the keys"))).toEqual([]);
+		await rollback(layout, options());
+		expect(lines).toContain(wroteKeys("0.1.0+aaaaaaa"));
 	});
 
 	it("says there is nothing to roll back to after the first install", async () => {

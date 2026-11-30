@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test as base, inject } from "vitest";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import { TestHerdr } from "../support/herdr.ts";
+import { answerPlacesQuestion } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 export const test = base.extend<{ herdr: TestHerdr }>({
@@ -16,10 +17,13 @@ export const test = base.extend<{ herdr: TestHerdr }>({
 
 /**
  * Installs castro into herdr's home, as you would, which also links its herdr plugin there: herdr's CLI registers it
- * in the home's registry while no server of its default session runs, and the test's named session reads it.
+ * in the home's registry while no server of its default session runs, and the test's named session reads it. The
+ * one-time question about Castro's places in WezTerm's and herdr's configuration is answered no, which castro keys
+ * --yes overrides.
  */
 export function installCastro(herdr: TestHerdr): void {
 	const castroPackage = inject("castroPackage");
+	answerPlacesQuestion(herdr.home);
 	seedEditorPlugins(herdr.home, castroPackage);
 	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
 		env: {

@@ -13,6 +13,8 @@ export interface Action {
 	description: string;
 	/** The starter keymap's keys for it, as the keymap writes keys. */
 	keys: readonly string[];
+	/** Whether its keys take keys Neovim uses, on purpose, as a Rider shortcut that clashes with Vim does. */
+	overVim?: boolean;
 }
 
 export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
@@ -57,7 +59,8 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{ name: "go-to-line", description: "Go to line", keys: ["cmd+l"] },
 		{ name: "find-action", description: "Find action", keys: ["cmd+shift+a"] },
 		{ name: "close-tab", description: "Close the file, keeping its window", keys: ["cmd+w"] },
-		{ name: "switcher", description: "Switcher: open files", keys: ["ctrl+tab"] },
+		// Vim's Ctrl+Tab goes to the last tab page, and Castro's editor shows no tab pages.
+		{ name: "switcher", description: "Switcher: open files", keys: ["ctrl+tab"], overVim: true },
 		{ name: "file-explorer", description: "File explorer", keys: ["cmd+1"] },
 		{ name: "problems", description: "Problems", keys: ["cmd+6"] },
 		{ name: "git", description: "Git changes", keys: ["cmd+9"] },

@@ -26,6 +26,14 @@ local steps = {
     plugins.load(castro.plugins)
     require("castro.added_servers").install(castro)
   end,
+  -- What an editor server maps, without Castro's keymap, whose keys castro keys checks against it.
+  ["list-keys"] = function()
+    require("castro.options")
+    plugins.load(castro.plugins)
+    require("castro.editing").setup()
+    require("castro.attached").setup()
+    return require("castro.keymap").taken()
+  end,
 }
 local step = steps[castro.mode]
 if step then
@@ -59,5 +67,6 @@ require("castro.editing").setup()
 require("castro.csharp").setup(castro)
 require("castro.languages").setup()
 require("castro.added_servers").setup(castro)
+require("castro.keymap").setup(castro)
 -- Last, so the buffers it restores get everything above, such as their language servers.
 require("castro.set_aside").restore()

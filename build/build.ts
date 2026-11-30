@@ -1,6 +1,6 @@
 // Builds Castro's package into dist/castro (ADR-0014):
 //   package.json     Castro's version, the id of this build, the Node it runs on and the Neovim it runs (ADR-0016,
-//                    ADR-0017)
+//                    ADR-0017), and that it writes its own keys when it becomes current
 //   bin/castro.js    the castro launcher
 //   bin/npm          npm on Castro's own Node, for pi's package installs
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
@@ -188,7 +188,7 @@ function writeCastroPackage(
 		type: "module",
 		bin: { castro: "bin/castro.js" },
 		engines: manifest.engines,
-		castro: { build: castroBuild, node, neovim, editorPlugins },
+		castro: { build: castroBuild, node, neovim, editorPlugins, writesKeys: true },
 	};
 	writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(castroManifest, null, "\t")}\n`);
 

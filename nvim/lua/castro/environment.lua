@@ -6,7 +6,7 @@ local M = {}
 
 --- Castro's settings for this Neovim: what it runs for, and where its plugins are.
 ---@class castro.Neovim
----@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"install-mason"|"lock-plugins"
+---@field mode "editor-server"|"install-plugins"|"list-parsers"|"compile-parsers"|"install-mason"|"lock-plugins"|"list-keys"
 ---@field plugins string the plugin folder, laid out as an XDG data folder
 ---@field castro { node: string, script: string }? for an editor server, how to run castro
 ---@field toolsDir string? for an editor server, where tools are installed
@@ -15,13 +15,14 @@ local M = {}
 ---@field logFile string? for an editor server, Castro's log
 ---@field setAsideDir string? for an editor server, the folder its workspace's set-aside changes live in
 ---@field idleStopMs integer? for an editor server, how long it stays up unused
+---@field keysFile string? for an editor server, the keymap's editor section, which castro keys writes
 ---@field package string? in "install-mason", the package to install
 ---@field masonRoot string? in "install-mason", the mason root to install it into
 ---@field registry string? in "install-mason", the mason registry release to install from
 ---@field update boolean? in "lock-plugins", whether to move every plugin to its newest allowed version
 ---@field languages string[]? in "list-parsers", the languages whose parsers to list; all configured ones if empty
 ---@field sources table<string, string>? in "compile-parsers", each parser's checked source folder
----@field output string? in "list-parsers" and "compile-parsers", the file to write the result to, as JSON
+---@field output string? in "list-parsers", "compile-parsers" and "list-keys", the file to write the result to, as JSON
 
 ---@return castro.Neovim
 function M.setup()

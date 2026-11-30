@@ -6,6 +6,7 @@ import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environme
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { setAsideDir } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
+import { keysPaths } from "../../src/keymap/places.ts";
 import { logFile } from "../../src/log.ts";
 
 export interface TestEditorServerOptions {
@@ -79,6 +80,7 @@ export class TestEditorServer {
 				workspace,
 				logFile: logFile(home),
 				setAsideDir: setAsideDir(workspace.root, home),
+				keysFile: keysPaths(home).editor,
 			},
 		);
 		const child = spawn(options.neovim, ["--headless", "--listen", socketPath, "-u", neovimInit(options.configHome)], {

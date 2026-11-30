@@ -14,6 +14,8 @@ export interface TakenKey {
 	key: Key;
 	/** What takes it, as castro keys names it, such as "Spotlight". */
 	by: string;
+	/** How to free it, when it can be freed, as "turn it off in System Settings". */
+	fix?: string;
 }
 
 /** The keys each layer the keymap's keys pass through takes, besides the keymap's own. */
@@ -31,7 +33,7 @@ export interface Layers {
 export const NO_LAYERS: Layers = { macos: [], terminal: [], herdr: [], neovim: [] };
 
 export type Taker =
-	| { layer: "macos" | "terminal" | "herdr" | "neovim"; by: string }
+	| { layer: "macos" | "terminal" | "herdr" | "neovim"; by: string; fix?: string }
 	/** pi's own key for one of its actions that your keymap file does not change. */
 	| { layer: "pi"; action: string }
 	| { layer: "keymap"; section: Section; action: string; yours: boolean };
@@ -106,9 +108,8 @@ export function resolveKeymap(yours: YourKeymap, layers: Layers): Keymap {
 		for (const action of STARTER_KEYMAP[section]) {
 			const entry = yours[section].get(action.name);
 			const keys = entry ? entry.keys : starterKeys(section, action.name);
-			for (const key of keys) {
-				candidates.push({ section, action: action.name, key, yours: entry !== undefined, overVim: !!entry?.overVim });
-			}
+			const overVim = entry ? entry.overVim : !!action.overVim;
+			for (const key of keys) candidates.push({ section, action: action.name, key, yours: !!entry, overVim });
 		}
 	}
 	for (const [action, entry] of yours.agent) {
@@ -120,7 +121,9 @@ export function resolveKeymap(yours: YourKeymap, layers: Layers): Keymap {
 	const takersOf = (candidate: Candidate): Taker[] => {
 		const id = keyId(candidate.key);
 		const outside = (layer: keyof Layers) =>
-			layers[layer].filter((taken) => keyId(taken.key) === id).map((taken): Taker => ({ layer, by: taken.by }));
+			layers[layer]
+				.filter((taken) => keyId(taken.key) === id)
+				.map((taken): Taker => (taken.fix ? { layer, by: taken.by, fix: taken.fix } : { layer, by: taken.by }));
 		const takers: Taker[] = [...outside("macos"), ...outside("terminal"), ...outside("herdr")];
 		if (candidate.section !== "agent" && !candidate.overVim) takers.push(...outside("neovim"));
 		if (candidate.section === "global") takers.push(...(piTakers.get(id) ?? []));
@@ -166,6 +169,7 @@ export function resolveKeymap(yours: YourKeymap, layers: Layers): Keymap {
 		for (const { name, description, pi } of names) {
 			const own = candidates.filter((candidate) => candidate.section === section && candidate.action === name);
 			const entry = yours[section].get(name);
+			const starter = STARTER_KEYMAP[section].find((action) => action.name === name);
 			const piOwn = pi && !entry;
 			actions.push({
 				section,
@@ -174,7 +178,7 @@ export function resolveKeymap(yours: YourKeymap, layers: Layers): Keymap {
 				keys: piOwn ? piOwnKeys(name) : own.flatMap((candidate) => bound.get(candidate) ?? []),
 				leftOut: own.flatMap((candidate) => leftOut.get(candidate) ?? []),
 				yours: entry !== undefined,
-				overVim: !!entry?.overVim,
+				overVim: entry ? entry.overVim : !!starter?.overVim,
 				pi,
 			});
 		}

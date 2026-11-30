@@ -126,7 +126,13 @@ go-to-type = "cmd+k"
 				section: "editor",
 				action: "go-to-type",
 				key: key("cmd+space"),
-				takenBy: [{ layer: "macos", by: "macOS (Show Spotlight search)" }],
+				takenBy: [
+					{
+						layer: "macos",
+						by: "macOS (Show Spotlight search)",
+						fix: "turn it off in System Settings, Keyboard, Keyboard Shortcuts",
+					},
+				],
 			},
 		]);
 		expect(action(keymap, "editor", "recent-files").leftOut).toEqual([

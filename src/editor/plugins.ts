@@ -235,6 +235,7 @@ const STEP_NAMES: Record<NeovimMode, string> = {
 	"list-parsers": "Listing Tree-sitter parsers",
 	"compile-parsers": "Compiling Tree-sitter parsers",
 	"install-mason": "Installing a language server with mason",
+	"list-keys": "Listing the keys Neovim uses",
 };
 
 /** Runs Neovim to completion, failing with what it printed to stderr. */

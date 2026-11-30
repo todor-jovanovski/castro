@@ -7,6 +7,8 @@ import { showEditor } from "../herdr/editor-pane.ts";
 import { linkTarget } from "../herdr/links.ts";
 import { checkHerdrPlugin, herdrCli } from "../herdr/plugin.ts";
 import { bringBackEditors, tidyEditorServers } from "../herdr/tidy.ts";
+import { thisKeysRuntime } from "../keymap/runtime.ts";
+import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
@@ -54,8 +56,9 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 
 /**
  * When herdr starts: brings back the editors its restart ended, tells every editor server which workspaces are open,
- * and makes castro doctor's check of the plugin's registration, which unlinks a plugin a rollback left registered
- * while herdr was not running, since herdr unlinks plugins only while it runs. Each runs whatever the others do.
+ * and makes castro doctor's checks of the plugin's registration, which unlinks a plugin a rollback left registered
+ * while herdr was not running, since herdr unlinks plugins only while it runs, and of Castro's section in herdr's
+ * configuration, which herdr config reset-keys removes. Each runs whatever the others do.
  */
 async function startup(api: HerdrApi, env: NodeJS.ProcessEnv): Promise<void> {
 	const layout = installLayout();
@@ -65,6 +68,10 @@ async function startup(api: HerdrApi, env: NodeJS.ProcessEnv): Promise<void> {
 		async () => {
 			const finding = await checkHerdrPlugin(layout, herdrCli(env));
 			if (finding.fixed || !finding.ok) log("herdr", finding.message);
+		},
+		async () => {
+			const finding = await checkHerdrKeys(thisKeysRuntime(env));
+			if (finding.fixed || !finding.ok) log("keys", finding.message);
 		},
 	];
 	let failure: unknown;

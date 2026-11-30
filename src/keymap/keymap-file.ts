@@ -2,16 +2,10 @@
 // entry gives an action other keys, or none, which unbinds it, and may take a key from Vim on purpose with
 // over-vim = true. castro keys creates it with only comments when it is missing, and Castro never changes it after.
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { parse, TomlError } from "smol-toml";
 import { closestName, herdrKey, type Key, keyId, parseKey } from "./keys.ts";
 import { PI_ACTIONS } from "./pi-actions.ts";
 import { SECTIONS, type Section, STARTER_KEYMAP } from "./starter.ts";
-
-export function keymapFilePath(home: string = homedir()): string {
-	return join(home, ".castro", "keymap.toml");
-}
 
 /** One action's entry in your keymap file. */
 export interface YourEntry {

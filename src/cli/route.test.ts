@@ -20,6 +20,8 @@ describe("routeCommand", () => {
 		expect(routeCommand(["editor"])).toBe("editor");
 		expect(routeCommand(["editor", "src/main.ts:12"])).toBe("editor");
 		expect(routeCommand(["doctor"])).toBe("doctor");
+		expect(routeCommand(["keys", "--list"])).toBe("keys");
+		expect(routeCommand(["__keys", "installed"])).toBe("keys-step");
 		expect(routeCommand(["__editor", "ensure-tools", "ruff"])).toBe("editor-step");
 		expect(routeCommand(["__herdr", "tidy"])).toBe("herdr-step");
 	});
