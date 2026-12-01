@@ -5,11 +5,13 @@ import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
+import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
 
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
 export function castroExtension(pi: ExtensionAPI): void {
 	herdrReporting(pi);
+	agentAndEditor(pi);
 	checkOnce(pi);
 }
 

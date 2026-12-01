@@ -1,6 +1,7 @@
-// The agent each herdr workspace's switch between the editor and the agent last left (the spec's "Storage"), recorded
-// in ~/.castro/herdr/last-agents, one file per herdr workspace, so the switch goes back to that agent while it is
-// open. A record goes once herdr no longer has its workspace, or its herdr session was deleted.
+// Each herdr workspace's last agent (the spec's "Storage"): the one the switch between the editor and the agent last
+// left, or that you last sent a message from, recorded in ~/.castro/herdr/last-agents, one file per herdr workspace,
+// so the switch, and what the editor sends, go to that agent while it is open. A record goes once herdr no longer has
+// its workspace, or its herdr session was deleted.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,7 +30,7 @@ export function recordLastAgent(record: LastAgent, home: string = homedir()): vo
 	writeFileAtomically(recordFile(record.session, record.workspace, home), `${JSON.stringify(record, null, "\t")}\n`);
 }
 
-/** The pane of the agent the switch last left in a herdr workspace, if one was recorded. */
+/** The pane of a herdr workspace's last agent, if one was recorded. */
 export function lastAgent(session: string, workspace: string, home: string = homedir()): string | undefined {
 	return readRecord(recordFile(session, workspace, home))?.pane;
 }

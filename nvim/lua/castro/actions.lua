@@ -173,6 +173,7 @@ local actions = {
   problems = { run = function() snacks().picker.diagnostics() end },
   git = { run = function() snacks().picker.git_status() end },
   ["switch-solution"] = { run = function() require("castro.csharp").choose() end },
+  ["send-to-agent"] = { run = function() require("castro.send").run() end, insert = true, selection = true },
   -- The searches the global section's shortcuts open here, from any pane, with Castro's own fd and ripgrep.
   ["go-to-file"] = { run = function() search(function() snacks().picker.files() end) end },
   ["find-in-files"] = { run = function() search(function() snacks().picker.grep() end) end },

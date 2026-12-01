@@ -18,6 +18,8 @@ local by_filetype
 local state = {}
 ---@type table<string, boolean> the file types offered in this editor server, which are not offered again until it restarts
 local offered = {}
+--- Whether mason's registry could not be read, so no added server starts until the editor server does again.
+local registry_failed = false
 
 local function save()
   vim.fn.mkdir(vim.fs.dirname(castro.languageServers), "p")
@@ -51,9 +53,10 @@ local function with_registry(callback)
   tools.run_castro({ "ensure-registry" }, function(result, err)
     if not result then
       vim.notify("Could not read mason's registry: " .. err, vim.log.levels.ERROR)
+      registry_failed = true
       return answer(nil)
     end
-    registry, by_filetype = {}, {}
+    registry, by_filetype, registry_failed = {}, {}, false
     for _, pkg in ipairs(vim.json.decode(table.concat(vim.fn.readfile(result.registry), "\n"))) do
       local lspconfig = pkg.neovim and pkg.neovim.lspconfig
       if lspconfig and vim.list_contains(pkg.categories or {}, "LSP") then
@@ -179,6 +182,23 @@ function M.handled(filetype)
     if pkg and vim.list_contains(vim.lsp.config[pkg.neovim.lspconfig].filetypes or {}, filetype) then return true end
   end
   return false
+end
+
+--- How your added servers for a file type are doing, as the agent's editor tools wait for them: "starting" while
+--- mason's registry is read or a server is installed or not yet started, "started", or "failed".
+---@param filetype string
+---@return table<string, "starting"|"started"|"failed">
+function M.states(filetype)
+  local states = {}
+  for _, name in ipairs(choices.added) do
+    local pkg = registry and registry[name]
+    if not registry then
+      states[name] = registry_failed and "failed" or state[name] or "starting"
+    elseif pkg and vim.list_contains(vim.lsp.config[pkg.neovim.lspconfig].filetypes or {}, filetype) then
+      states[name] = state[name] or "starting"
+    end
+  end
+  return states
 end
 
 ---@param settings castro.Neovim

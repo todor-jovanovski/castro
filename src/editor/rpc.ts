@@ -53,6 +53,25 @@ export class EditorConnectionClosedError extends Error {
 	}
 }
 
+/** The caller abandoned a request before Neovim answered it, as a tool does when its call is cancelled. */
+export class EditorRequestAbandonedError extends Error {
+	readonly method: string;
+
+	constructor(method: string, cause?: unknown) {
+		super(`${method}: abandoned before the editor server answered`, { cause });
+		this.name = "EditorRequestAbandonedError";
+		this.method = method;
+	}
+}
+
+export interface RequestOptions {
+	/**
+	 * Abandons the request when aborted: it rejects at once, and Neovim's answer, if it comes, is dropped. Neovim still
+	 * runs it, since msgpack-RPC cannot take a request back, so what it starts must be stopped another way.
+	 */
+	signal?: AbortSignal;
+}
+
 interface PendingRequest {
 	method: string;
 	resolve: (value: unknown) => void;
@@ -102,7 +121,9 @@ export class EditorConnection {
 		return this.#channel;
 	}
 
-	request<T = unknown>(method: string, args: unknown[] = []): Promise<T> {
+	request<T = unknown>(method: string, args: unknown[] = [], options: RequestOptions = {}): Promise<T> {
+		const { signal } = options;
+		if (signal?.aborted) return Promise.reject(new EditorRequestAbandonedError(method, signal.reason));
 		if (this.#isClosed) return Promise.reject(new EditorConnectionClosedError(method));
 		const id = this.#nextRequestId++;
 		// Encoded first, so arguments msgpack cannot carry fail the call without leaving it pending.
@@ -113,7 +134,23 @@ export class EditorConnection {
 			return Promise.reject(error);
 		}
 		return new Promise<T>((resolve, reject) => {
-			this.#pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject });
+			const abandon = () => {
+				if (!this.#pending.delete(id)) return;
+				reject(new EditorRequestAbandonedError(method, signal?.reason));
+			};
+			const settled = () => signal?.removeEventListener("abort", abandon);
+			this.#pending.set(id, {
+				method,
+				resolve: (value) => {
+					settled();
+					resolve(value as T);
+				},
+				reject: (error) => {
+					settled();
+					reject(error);
+				},
+			});
+			signal?.addEventListener("abort", abandon, { once: true });
 			this.#socket.write(encoded);
 		});
 	}

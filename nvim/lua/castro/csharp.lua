@@ -11,6 +11,8 @@ local current
 ---@type fun()[] what waits for the solution to be decided
 local waiting = {}
 local asking = false
+---@type table<integer, boolean> the Roslyns that have loaded their solution, by client id
+local loaded = {}
 
 local EXTENSIONS = { sln = true, slnx = true, slnf = true }
 local SKIPPED = { [".git"] = true, bin = true, obj = true, node_modules = true, packages = true }
@@ -117,7 +119,7 @@ local function choose(solutions, first, prompt, callback)
 end
 
 --- Whether someone is looking at a C# file, and so can be asked.
-local function someone_looking()
+function M.someone_looking()
   if #vim.api.nvim_list_uis() == 0 then return false end
   return vim.bo[vim.api.nvim_get_current_buf()].filetype == "cs"
 end
@@ -138,7 +140,7 @@ end
 
 ask = function()
   if asking then return end
-  if not someone_looking() then return ask_later() end
+  if not M.someone_looking() then return ask_later() end
   asking = true
   local name = vim.fs.basename(workspace.root)
   choose(M.solutions(), nil, "Which C# solution should " .. name .. " load?", function(solution)
@@ -163,6 +165,19 @@ function M.ensure_target(callback)
   if #solutions == 1 then return decide(solutions[1].path) end
   ask()
 end
+
+--- Settles the solution as the agent's pane chose it, when the agent needed C# first; the editor's question, if it
+--- asks later, no longer does.
+---@param solution string
+function M.chosen_in_agent(solution)
+  if current ~= nil then return end
+  remember(solution)
+  decide(solution)
+end
+
+--- Whether the Roslyn of a client has loaded its solution, before which it answers from what it has loaded so far.
+---@param client_id integer
+function M.loaded(client_id) return loaded[client_id] == true end
 
 --- Loads another solution, which reloads Roslyn.
 ---@param solution string
@@ -194,6 +209,32 @@ end
 --- The solution loaded, false in project mode, or nil until decided.
 function M.current() return current end
 
+--- The solutions here that hold a C# file, if the loaded solution does not, or nil if it does.
+---@param buffer integer
+---@return { path: string, projects: integer }[]?
+local function holding(buffer)
+  local discovery = require("roslyn.sln.discovery")
+  local sln_api = require("roslyn.sln.api")
+  local project = discovery.find_project(buffer)
+  if project and sln_api.exists_in_target(current, project) then return nil end
+  if not project then return {} end
+  return vim.tbl_filter(function(solution) return sln_api.exists_in_target(solution.path, project) end, M.solutions())
+end
+
+--- Why the agent's editor tools get no answer for a C# file, if it is outside the loaded solution: which solutions
+--- here hold it.
+---@param buffer integer
+---@return string?
+function M.outside(buffer)
+  if not current then return nil end
+  local others = holding(buffer)
+  if not others then return nil end
+  local message = relative(vim.api.nvim_buf_get_name(buffer)) .. " is not in the loaded solution, " .. relative(current)
+  if #others == 0 then return message .. ", nor in any other solution here" end
+  local names = vim.tbl_map(function(solution) return relative(solution.path) end, others)
+  return message .. "; it is in " .. table.concat(names, ", ") .. ", which you can switch to in the editor"
+end
+
 ---@type table<integer, boolean>
 local checked = {}
 
@@ -202,17 +243,12 @@ local checked = {}
 local function check_membership(buffer)
   if not current or checked[buffer] or #vim.api.nvim_list_uis() == 0 then return end
   checked[buffer] = true
-  local discovery = require("roslyn.sln.discovery")
-  local sln_api = require("roslyn.sln.api")
   local file = relative(vim.api.nvim_buf_get_name(buffer))
-  local project = discovery.find_project(buffer)
-  if project and sln_api.exists_in_target(current, project) then return end
-  local holding = project
-      and vim.tbl_filter(function(solution) return sln_api.exists_in_target(solution.path, project) end, M.solutions())
-    or {}
+  local others = holding(buffer)
+  if not others then return end
   local message = file .. " is not in " .. relative(current)
-  if #holding == 0 then return vim.notify(message .. ", nor in any other solution here", vim.log.levels.WARN) end
-  choose(holding, nil, message .. "; switch to a solution that holds it?", function(solution)
+  if #others == 0 then return vim.notify(message .. ", nor in any other solution here", vim.log.levels.WARN) end
+  choose(others, nil, message .. "; switch to a solution that holds it?", function(solution)
     if solution then M.switch(solution) end
   end)
 end
@@ -221,6 +257,17 @@ end
 function M.setup(settings)
   workspace = settings.workspace
   require("roslyn").setup({ lock_target = true })
+  -- Until Roslyn has loaded the solution it answers from the projects it has loaded so far, which the agent's editor
+  -- tools wait out.
+  local initialized = require("roslyn.lsp.handlers")["workspace/projectInitializationComplete"]
+  vim.lsp.config("roslyn", {
+    handlers = {
+      ["workspace/projectInitializationComplete"] = function(err, result, ctx)
+        loaded[ctx.client_id] = true
+        return initialized(err, result, ctx)
+      end,
+    },
+  })
   -- roslyn.nvim forgets the selected solution when a Roslyn exits, as one does when switching; Castro's choice stands.
   local store = require("roslyn.store")
   local select = store.set_selected_target

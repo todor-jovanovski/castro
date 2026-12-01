@@ -67,6 +67,8 @@ require("castro.editing").setup()
 require("castro.csharp").setup(castro)
 require("castro.languages").setup()
 require("castro.added_servers").setup(castro)
+require("castro.request").setup()
+require("castro.agents").setup()
 require("castro.keymap").setup(castro)
 -- Last, so the buffers it restores get everything above, such as their language servers.
 require("castro.set_aside").restore()

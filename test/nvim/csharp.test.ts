@@ -4,7 +4,10 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { describe, expect } from "vitest";
+import { EditorLink, type SolutionQuestion } from "../../src/agent/editor-link.ts";
+import type { FoundLocations } from "../../src/agent/editor-tools.ts";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
+import type { EditorServerRuntime } from "../../src/editor/server.ts";
 import { withoutRepositoryVariables, workspaceOf } from "../../src/editor/workspace.ts";
 import { TestEditorServer } from "../support/editor-server.ts";
 import { test as base, castroNeovim } from "./fixtures.ts";
@@ -229,6 +232,63 @@ describe("C# solutions", () => {
 					items: ["Everything.sln (3 projects)"],
 				},
 			]);
+		},
+	);
+
+	test(
+		"are asked for in the agent's pane when the agent's tools need C# first, which then say when a file is outside it",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer();
+			server.recordAsWorkspaceEditorServer();
+			const questions: SolutionQuestion[] = [];
+			const agent = new EditorLink({
+				workspace: server.workspace,
+				home: server.home,
+				herdrUse: async () => undefined,
+				runtime: () => ({ home: server.home }) as EditorServerRuntime,
+				onState: () => {},
+				onSend: () => {},
+			});
+			try {
+				const shop = join(server.home, "shop");
+				const found = await agent.request<FoundLocations>(
+					"definition",
+					{ path: join(shop, "src", "App", "Program.cs"), line: 1, symbol: "Greet", occurrence: null },
+					{
+						onSolution: async (question) => {
+							questions.push(question);
+							return question.solutions.find((solution) => solution.label.startsWith("App.slnx"))?.path;
+						},
+					},
+				);
+				expect(questions).toEqual([
+					{
+						prompt: "Which C# solution should shop load?",
+						solutions: [
+							{ path: join(shop, "App.slnx"), label: "App.slnx (2 projects)" },
+							{ path: join(shop, "Everything.sln"), label: "Everything.sln (3 projects)" },
+							{ path: join(shop, "Lib.slnf"), label: "Lib.slnf (1 project)" },
+						],
+					},
+				]);
+				expect(found.files).toMatchObject([{ path: join(shop, "src", "Lib", "Greeter.cs"), line: 5 }]);
+				const { projectDir } = workspaceOf(shop, server.home);
+				expect(JSON.parse(readFileSync(join(projectDir, "csharp.json"), "utf8"))).toEqual({ solution: "App.slnx" });
+
+				await expect(
+					agent.request("usages", {
+						path: join(shop, "tools", "Tool", "Thing.cs"),
+						line: 3,
+						symbol: "Thing",
+						occurrence: null,
+					}),
+				).rejects.toThrow(
+					"tools/Tool/Thing.cs is not in the loaded solution, App.slnx; it is in Everything.sln, which you can switch to in the editor",
+				);
+			} finally {
+				await agent.stop();
+			}
 		},
 	);
 });

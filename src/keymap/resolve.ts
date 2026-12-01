@@ -126,7 +126,11 @@ export function resolveKeymap(yours: YourKeymap, layers: Layers): Keymap {
 				.map((taken): Taker => (taken.fix ? { layer, by: taken.by, fix: taken.fix } : { layer, by: taken.by }));
 		const takers: Taker[] = [...outside("macos"), ...outside("terminal"), ...outside("herdr")];
 		if (candidate.section !== "agent" && !candidate.overVim) takers.push(...outside("neovim"));
-		if (candidate.section === "global") takers.push(...(piTakers.get(id) ?? []));
+		// A global shortcut takes its key from pi, and Castro's own agent shortcuts share pi's keys, so both clash with
+		// the keys pi keeps for its own actions.
+		const isPiAction = PI_ACTIONS.some((action) => action.id === candidate.action);
+		if (candidate.section === "global" || (candidate.section === "agent" && !isPiAction))
+			takers.push(...(piTakers.get(id) ?? []));
 		for (const other of candidates) {
 			if (other === candidate || keyId(other.key) !== id || !clashes(candidate.section, other.section)) continue;
 			if (other.section === candidate.section && other.action === candidate.action) continue;

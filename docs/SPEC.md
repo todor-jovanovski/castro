@@ -78,13 +78,13 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
 - The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits, herdr no longer has the pane or its herdr session is deleted.
-- The agent each herdr workspace's switch between the editor and the agent last left is recorded in `~/.castro/herdr/last-agents`, one file per herdr workspace, until herdr no longer has the workspace or its herdr session is deleted.
+- Each herdr workspace's last agent, the one the switch between the editor and the agent last left or that you last sent a message from, is recorded in `~/.castro/herdr/last-agents`, one file per herdr workspace, until herdr no longer has the workspace or its herdr session is deleted.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
 - User-edited configuration is TOML: the keymap file, the account lists and run files.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
-  They are the editor section in Neovim's notation (`editor.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
+  They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
 - Memory meant for people to read is Markdown: task state, handoffs and lessons.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
@@ -152,7 +152,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   It names the file, line and column, the word under the cursor, the selection, and the file's error count when it has errors, as in `Editor: src/editor/rpc.ts:120:5 on "EditorConnection", lines 118-130 selected, 2 errors`; a selection within one line is quoted, as in `selected "decodeMultiStream(this.#socket)"`.
   Paths are relative to the session's folder, or start with `~` outside it.
   It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message; the system prompt says once, in its cached part, that a location line holds until the next one.
-  So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once.
+  So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once, and `Editor: no file open` when no file window is left open.
   Steering and queued messages carry it too, and messages an extension sends never do.
 - One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
   Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`.
@@ -278,7 +278,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   A picker you are in closes first, as Rider's next search replaces the last; one you are not in, such as the file explorer, stays.
 - `castro keys` writes the WezTerm, herdr, Neovim and pi configurations from the keymap, and refuses a key that is already taken in another layer.
   It says what it wrote, the starter keys it left out and the keys your terminal will not pass on; without a terminal to ask in, it writes only Castro's own files until you agree, which `--yes` does without asking.
-  - Neovim's keys, pi's keybindings and the file the WezTerm line loads are Castro's own, so it writes them whole, and so does every install, `castro update` and `castro rollback`, since the starter keymap changes with the version.
+  - Neovim's keys, pi's keybindings, Castro's agent shortcuts and the file the WezTerm line loads are Castro's own, so it writes them whole, and so does every install, `castro update` and `castro rollback`, since the starter keymap changes with the version.
     Editing them by hand is lost, since your changes belong in your keymap file; a pi `keybindings.json` that Castro did not write is kept as a backup the first time.
   - WezTerm and herdr configuration is yours, so Castro touches it in one marked place each: one line in WezTerm's config file that loads a file Castro generates, and a marked section at the end of herdr's `config.toml`, which herdr cannot include from elsewhere.
     Both are added only once you agree, which the first interactive agent start asks once, before its session, as the import offer does, and `castro keys` asks too; from then on updates, rollbacks and `castro keys` keep the herdr section current without asking.

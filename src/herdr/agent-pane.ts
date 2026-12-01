@@ -1,8 +1,8 @@
 // Switching between the editor and the agent (the spec's "Processes"): from an agent's pane to the editor, as opening
-// it does, and from any other pane to the herdr workspace's agent, the one the switch last left there if it is still
-// open, or else the first herdr lists, Castro's agents before other agents herdr knows. With no agent in the herdr
-// workspace, it opens one in a tab of its own named "agent", running castro as the pane's own program at the root of
-// the workspace of the pane you are in, so quitting the agent closes the pane.
+// it does, and from any other pane to the herdr workspace's agent, the one the switch last left there, or that you last
+// sent a message from, if it is still open, or else the first herdr lists, Castro's agents before other agents herdr
+// knows. With no agent in the herdr workspace, it opens one in a tab of its own named "agent", running castro as the
+// pane's own program at the root of the workspace of the pane you are in, so quitting the agent closes the pane.
 import type { EditorServerRuntime } from "../editor/server.ts";
 import { CASTRO_AGENT } from "./agent-reporting.ts";
 import type { HerdrApi, HerdrPane, HerdrPluginContext } from "./api.ts";
@@ -30,17 +30,34 @@ export async function switchEditorAgent({ api, context, runtime }: SwitchOptions
 		await showEditor({ api, context, runtime, beside: false });
 		return `went to the editor from the agent in ${here.pane_id}`;
 	}
-	const agents = panes.filter((pane) => pane.agent);
 	const last = lastAgent(api.socket, workspace, runtime.home);
-	const agent =
-		agents.find((pane) => pane.pane_id === last) ?? agents.find((pane) => pane.agent === CASTRO_AGENT) ?? agents[0];
+	const agent = chooseAgent(
+		panes.filter((pane) => pane.agent),
+		last,
+	);
 	if (agent) {
 		await api.request("pane.focus", { pane_id: agent.pane_id });
-		return `went to the agent in ${agent.pane_id}, ${agent.pane_id === last ? "the one it last left" : agent.agent}`;
+		return `went to the agent in ${agent.pane_id}, ${agent.pane_id === last ? "the herdr workspace's last" : agent.agent}`;
 	}
 	const folder = context.focused_pane_cwd ?? context.workspace_cwd;
 	const root = folderWorkspace(folder, runtime.home)?.root ?? folder;
 	if (!root) throw new Error("herdr named no folder to start the agent in");
+	await openAgentPane(api, workspace, root);
+	return `opened an agent in ${root}, in a tab of its own`;
+}
+
+/**
+ * The agent the switch goes to among a herdr workspace's agents: the one it last left there, which sending a message
+ * from an agent also makes it, if it is still open, or else the first herdr lists, Castro's agents before others.
+ */
+export function chooseAgent(agents: readonly HerdrPane[], last: string | undefined): HerdrPane | undefined {
+	return (
+		agents.find((pane) => pane.pane_id === last) ?? agents.find((pane) => pane.agent === CASTRO_AGENT) ?? agents[0]
+	);
+}
+
+/** Opens an agent at a folder in a tab of its own named "agent", focused, running castro as the pane's own program. */
+export async function openAgentPane(api: HerdrApi, workspace: string, root: string): Promise<HerdrPane> {
 	const opened = await api.request<{ plugin_pane: { pane: HerdrPane } }>("plugin.pane.open", {
 		plugin_id: HERDR_PLUGIN_ID,
 		entrypoint: AGENT_PANE_ENTRYPOINT,
@@ -51,5 +68,5 @@ export async function switchEditorAgent({ api, context, runtime }: SwitchOptions
 	});
 	await api.request("tab.rename", { tab_id: opened.plugin_pane.pane.tab_id, label: AGENT_TAB });
 	await focusOpened(api, opened.plugin_pane.pane);
-	return `opened an agent in ${root}, in a tab of its own`;
+	return opened.plugin_pane.pane;
 }

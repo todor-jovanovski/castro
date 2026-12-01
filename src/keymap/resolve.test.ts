@@ -189,6 +189,16 @@ go-to-file = "ctrl+p"
 		expect(keysOf(action(freed, "agent", "app.model.cycleForward"))).toEqual(["alt+n (yours)"]);
 	});
 
+	it("checks Castro's own agent keys against pi's own, but not against the editor's", () => {
+		const refused = resolve('[agent]\ntoggle-unfocused = "ctrl+p"\n');
+		expect(refused.refusals[0]).toMatchObject({ section: "agent", action: "toggle-unfocused" });
+		expect(refused.refusals[0]?.takenBy).toContainEqual({ layer: "pi", action: "app.model.cycleForward" });
+		const shared = resolve('[agent]\ntoggle-unfocused = "ctrl+alt+k"\n');
+		expect(shared.refusals).toEqual([]);
+		expect(keysOf(action(shared, "editor", "send-to-agent"))).toEqual(["ctrl+alt+k"]);
+		expect(keysOf(action(shared, "agent", "toggle-unfocused"))).toEqual(["ctrl+alt+k (yours)"]);
+	});
+
 	it("lists pi's own keys for pi's actions your keymap file leaves alone", () => {
 		const keymap = resolve("");
 		const select = action(keymap, "agent", "app.model.select");

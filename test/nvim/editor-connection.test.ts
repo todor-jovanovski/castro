@@ -1,5 +1,10 @@
 import { describe, expect } from "vitest";
-import { EditorConnectionClosedError, EditorHandle, EditorRequestError } from "../../src/editor/rpc.ts";
+import {
+	EditorConnectionClosedError,
+	EditorHandle,
+	EditorRequestAbandonedError,
+	EditorRequestError,
+} from "../../src/editor/rpc.ts";
 import { test } from "./fixtures.ts";
 
 describe("Castro's connection to an editor server", () => {
@@ -48,6 +53,22 @@ describe("Castro's connection to an editor server", () => {
 		await expect(pending).rejects.toThrow(EditorConnectionClosedError);
 		await closing;
 		expect(Date.now() - started).toBeLessThan(1000);
+	});
+
+	test("abandons a request at once while Neovim is busy, drops its late answer, and carries on", async ({ editor }) => {
+		const busy = "local start = vim.uv.hrtime() while vim.uv.hrtime() - start < 1e9 do end return 'late'";
+		const cancel = new AbortController();
+		const pending = editor.request("nvim_exec_lua", [busy, []], { signal: cancel.signal });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const started = Date.now();
+		cancel.abort();
+		await expect(pending).rejects.toThrow(EditorRequestAbandonedError);
+		expect(Date.now() - started).toBeLessThan(500);
+		// Answered in order, once the busy request's late answer has been dropped.
+		expect(await editor.request("nvim_eval", ["1 + 1"])).toBe(2);
+		await expect(editor.request("nvim_eval", ["1"], { signal: AbortSignal.abort() })).rejects.toThrow(
+			EditorRequestAbandonedError,
+		);
 	});
 
 	test("fails a request whose arguments msgpack cannot carry, and carries on", async ({ editor }) => {

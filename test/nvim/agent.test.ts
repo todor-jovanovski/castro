@@ -1,0 +1,259 @@
+// The agent's connection to its workspace's editor server (ADR-0020), driven through Castro's own EditorLink against a
+// real editor server: where you are, pushed as it changes; what you send from the editor; and the editor tools,
+// answered by a real vtsls.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect } from "vitest";
+import { EditorLink, type SentFromEditor } from "../../src/agent/editor-link.ts";
+import type { FileDiagnostics, FoundLocations } from "../../src/agent/editor-tools.ts";
+import type { EditorState } from "../../src/agent/location-line.ts";
+import { type EditorConnection, EditorRequestAbandonedError } from "../../src/editor/rpc.ts";
+import type { EditorServerRuntime } from "../../src/editor/server.ts";
+import { test as base } from "./fixtures.ts";
+
+// A first run installs vtsls from its pinned release.
+const INSTALL = { timeout: 180_000 };
+
+interface Agent {
+	link: EditorLink;
+	states: (EditorState | undefined)[];
+	sent: SentFromEditor[];
+	/** Waits until a state satisfies done, and returns it. */
+	state(done: (state: EditorState | undefined) => boolean): Promise<EditorState | undefined>;
+}
+
+async function eventually<T>(ask: () => T, done: (answer: T) => boolean, ms = 10_000): Promise<T> {
+	const deadline = Date.now() + ms;
+	let answer = ask();
+	while (!done(answer)) {
+		if (Date.now() > deadline) throw new Error(`still ${JSON.stringify(answer)} after ${ms} ms`);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		answer = ask();
+	}
+	return answer;
+}
+
+const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
+	agent: async ({ editorServer }, use) => {
+		editorServer.recordAsWorkspaceEditorServer();
+		const states: (EditorState | undefined)[] = [];
+		const sent: SentFromEditor[] = [];
+		const link = new EditorLink({
+			workspace: editorServer.workspace,
+			home: editorServer.home,
+			herdrUse: async () => undefined,
+			// The editor server runs, so it is claimed, never started.
+			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
+			onState: (state) => states.push(state),
+			onSend: (what) => sent.push(what),
+		});
+		link.start();
+		await eventually(
+			() => link.connected,
+			(connected) => connected,
+		);
+		await use({
+			link,
+			states,
+			sent,
+			state: (done) =>
+				eventually(
+					() => states.at(-1),
+					(state) => done(state),
+				),
+		});
+		await link.stop();
+	},
+	/** An editor attached to the editor server, as castro editor attaches one. */
+	screen: async ({ editorServer }, use) => {
+		const connection = await editorServer.connect();
+		await connection.request("nvim_ui_attach", [100, 30, { ext_linegrid: true }]);
+		await use(connection);
+		await connection.close();
+	},
+});
+
+describe("where you are", () => {
+	test("is pushed to the agent as it changes, and stops when no editor is attached", async ({
+		editorServer,
+		agent,
+		screen,
+	}) => {
+		const file = join(editorServer.home, "notes.txt");
+		writeFileSync(file, "first line\nsecond line here\nthird\n");
+		await screen.request("nvim_command", [`edit ${file}`]);
+		await screen.request("nvim_win_set_cursor", [0, [2, 7]]);
+		const moved = await agent.state((state) => state?.location?.line === 2);
+		expect(moved).toEqual({
+			attached: true,
+			location: { path: file, line: 2, column: 8, word: "line", errors: 0 },
+		});
+
+		await screen.request("nvim_input", ["v"]);
+		await screen.request("nvim_input", ["llll"]);
+		const selected = await agent.state((state) => state?.location?.selection !== undefined);
+		expect(selected?.location?.selection).toEqual({ from: 2, to: 2, text: "line " });
+		await screen.request("nvim_input", ["j"]);
+		const lines = await agent.state((state) => state?.location?.selection?.to === 3);
+		expect(lines?.location?.selection).toEqual({ from: 2, to: 3 });
+		await screen.request("nvim_input", ["<Esc>"]);
+
+		await screen.request("nvim_exec_lua", [
+			"local ns = vim.api.nvim_create_namespace('test') vim.diagnostic.set(ns, 0, { { lnum = 0, col = 0, message = 'broken', severity = vim.diagnostic.severity.ERROR } })",
+			[],
+		]);
+		expect((await agent.state((state) => state?.location?.errors === 1))?.location?.errors).toBe(1);
+
+		await screen.request("nvim_ui_detach", []);
+		expect(await agent.state((state) => state?.attached === false)).toEqual({ attached: false });
+	});
+
+	test("is the file window you were last in, not the window you are in", async ({ editorServer, agent, screen }) => {
+		const file = join(editorServer.home, "code.txt");
+		writeFileSync(file, "alpha beta\n");
+		await screen.request("nvim_command", [`edit ${file}`]);
+		await screen.request("nvim_command", ["botright new"]);
+		await screen.request("nvim_command", ["setlocal buftype=nofile"]);
+		const state = await agent.state((current) => current?.location !== undefined);
+		expect(state?.location?.path).toBe(file);
+	});
+});
+
+describe("sending from the editor", () => {
+	test("delivers the selection to the agent you last sent a message, outside herdr", async ({
+		editorServer,
+		agent,
+		screen,
+	}) => {
+		const file = join(editorServer.home, "app.ts");
+		writeFileSync(file, "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+		await screen.request("nvim_command", [`edit ${file}`]);
+		agent.link.messaged();
+		await screen.request("nvim_input", ["Vj"]);
+		await screen.request("nvim_exec_lua", ["require('castro.actions').run('send-to-agent')", []]);
+		const [sent] = await eventually(
+			() => agent.sent,
+			(sent) => sent.length > 0,
+			30_000,
+		);
+		expect(sent).toMatchObject({
+			path: file,
+			from: 1,
+			to: 2,
+			filetype: "typescript",
+			text: "const a = 1;\nconst b = 2;",
+			diagnostics: [],
+		});
+		expect((await screen.request<{ mode: string }>("nvim_get_mode")).mode).toBe("n");
+	});
+
+	test("delivers the errors under the cursor, with their lines", async ({ editorServer, agent, screen }) => {
+		const file = join(editorServer.home, "app.ts");
+		writeFileSync(file, "const a = 1;\nconst b: number = 'x';\n");
+		await screen.request("nvim_command", [`edit ${file}`]);
+		await screen.request("nvim_exec_lua", [
+			"local ns = vim.api.nvim_create_namespace('test') vim.diagnostic.set(ns, 0, { { lnum = 1, col = 6, end_col = 7, message = 'Type string is not number', code = 2322, source = 'typescript', severity = vim.diagnostic.severity.ERROR } })",
+			[],
+		]);
+		await screen.request("nvim_win_set_cursor", [0, [2, 6]]);
+		await screen.request("nvim_exec_lua", ["require('castro.actions').run('send-to-agent')", []]);
+		const [sent] = await eventually(
+			() => agent.sent,
+			(sent) => sent.length > 0,
+			30_000,
+		);
+		expect(sent?.diagnostics).toEqual([
+			{
+				line: 2,
+				column: 7,
+				severity: "error",
+				code: "2322",
+				source: "typescript",
+				message: "Type string is not number",
+				text: "const b: number = 'x';",
+			},
+		]);
+	});
+});
+
+describe("the editor tools", () => {
+	test(
+		"answer definitions, usages and diagnostics from vtsls, with progress while it loads",
+		INSTALL,
+		async ({ editorServer, agent }) => {
+			const project = join(editorServer.home, "project");
+			mkdirSync(project);
+			writeFileSync(join(project, "tsconfig.json"), '{ "compilerOptions": { "strict": true } }\n');
+			writeFileSync(join(project, "greet.ts"), 'export function greet(name: string) {\n  return "Hi " + name;\n}\n');
+			writeFileSync(
+				join(project, "main.ts"),
+				'import { greet } from "./greet";\ngreet("you");\nconst n: number = greet("me");\n',
+			);
+			const progress: string[] = [];
+			const definition = await agent.link.request<FoundLocations>(
+				"definition",
+				{ path: join(project, "main.ts"), line: 2, symbol: "greet", occurrence: null },
+				{ onProgress: (text) => progress.push(text) },
+			);
+			expect(definition.files).toEqual([
+				{ path: join(project, "greet.ts"), line: 1, column: 17, text: "export function greet(name: string) {" },
+			]);
+			expect(progress.length).toBeGreaterThan(0);
+
+			const usages = await agent.link.request<FoundLocations>("usages", {
+				path: join(project, "greet.ts"),
+				line: 1,
+				symbol: "greet",
+				occurrence: null,
+			});
+			expect(usages.files.map((found) => `${found.path.slice(project.length + 1)}:${found.line}`).sort()).toEqual([
+				"main.ts:1",
+				"main.ts:2",
+				"main.ts:3",
+			]);
+
+			const { files } = await agent.link.request<{ files: FileDiagnostics[] }>("diagnostics", {
+				paths: [join(project, "main.ts"), join(project, "greet.ts")],
+			});
+			expect(files.map((file) => file.path)).toEqual([join(project, "main.ts"), join(project, "greet.ts")]);
+			expect(files[0]?.diagnostics).toMatchObject([{ line: 3, severity: "error", source: "ts" }]);
+			expect(files[1]?.diagnostics).toEqual([]);
+		},
+	);
+
+	test("say so when the symbol is not on the line, or the file type has no language server", async ({
+		editorServer,
+		agent,
+	}) => {
+		const file = join(editorServer.home, "notes.txt");
+		writeFileSync(file, "nothing here\n");
+		await expect(
+			agent.link.request("definition", { path: file, line: 1, symbol: "missing", occurrence: null }),
+		).rejects.toThrow('"missing" is not on line 1 of notes.txt, which reads: nothing here');
+		await expect(
+			agent.link.request("definition", { path: file, line: 1, symbol: "here", occurrence: null }),
+		).rejects.toThrow("There is no language server for text files such as notes.txt");
+	});
+
+	test(
+		"are abandoned when cancelled, which cancels them in the editor server",
+		INSTALL,
+		async ({ editorServer, agent, editor }) => {
+			const file = join(editorServer.home, "slow.ts");
+			writeFileSync(file, "export const slow = 1;\n");
+			const cancel = new AbortController();
+			const asked = agent.link.request(
+				"usages",
+				{ path: file, line: 1, symbol: "slow", occurrence: null },
+				{ signal: cancel.signal, onProgress: () => cancel.abort() },
+			);
+			await expect(asked).rejects.toBeInstanceOf(EditorRequestAbandonedError);
+			// The editor server forgets the request, cancelling what it waited for.
+			const deadline = Date.now() + 10_000;
+			while ((await editor.request<number>("nvim_exec_lua", ["return require('castro.request').pending()", []])) > 0) {
+				if (Date.now() > deadline) throw new Error("the editor server kept the abandoned request");
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+		},
+	);
+});

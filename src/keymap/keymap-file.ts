@@ -178,7 +178,8 @@ export const KEYMAP_FILE_TEMPLATE = `# Your changes to Castro's starter keymap. 
 # file-structure = []
 # go-to-line = { keys = "ctrl+g", over-vim = true }   # over-vim takes a key Vim uses, on purpose
 #
-# [agent]                   # the agent's shortcuts, by pi's own action names
+# [agent]                   # the agent's shortcuts: Castro's own, and pi's by pi's own action names
+# toggle-unfocused = "ctrl+alt+shift+y"
 # "app.model.select" = "alt+m"
 #
 # castro keys --list shows every action's name with its keys, and castro keys writes the changes you make here.

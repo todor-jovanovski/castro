@@ -21,7 +21,7 @@ import { KeymapFileError, NO_CHANGES, readKeymapFile, type YourEntry, type YourK
 import { fromWeztermKey, keyId } from "./keys.ts";
 import { macosTakenKeys } from "./macos.ts";
 import { type CastroNeovim, editorKeyFile, neovimTakenKeys, reloadEditorServers } from "./neovim.ts";
-import { writePiKeybindings } from "./pi.ts";
+import { agentKeyFile, writePiKeybindings } from "./pi.ts";
 import { freeBackupPath, type KeysPaths, type KeysState, readKeysState, updateKeysState } from "./places.ts";
 import {
 	type Keymap,
@@ -210,6 +210,7 @@ export async function writeKeys(runtime: KeysRuntime, options: { refuse: boolean
 
 		const editorChanged = writeFileAtomicallyIfChanged(paths.editor, editorKeyFile(keymap));
 		const pi = writePiKeybindings(paths, keymap);
+		const agentChanged = writeFileAtomicallyIfChanged(paths.agent, agentKeyFile(keymap));
 		const weztermChanged =
 			!!gathered.wezterm &&
 			writeFileAtomicallyIfChanged(
@@ -248,7 +249,14 @@ export async function writeKeys(runtime: KeysRuntime, options: { refuse: boolean
 			);
 		}
 		summary.push(...terminalLines(runtime, gathered, keymap, state));
-		const changed = editorChanged || pi.changed || weztermChanged || sectionChanged || wezterm.changed || herdr.changed;
+		const changed =
+			editorChanged ||
+			pi.changed ||
+			agentChanged ||
+			weztermChanged ||
+			sectionChanged ||
+			wezterm.changed ||
+			herdr.changed;
 		return { refusals, written: true, changed, keymap, summary, details };
 	});
 }

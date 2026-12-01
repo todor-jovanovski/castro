@@ -1,11 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
-import { setAsideDir } from "../../src/editor/server.ts";
-import { workspaceOf } from "../../src/editor/workspace.ts";
+import { editorServerPaths, setAsideDir } from "../../src/editor/server.ts";
+import { type Workspace, workspaceOf } from "../../src/editor/workspace.ts";
 import { keysPaths } from "../../src/keymap/places.ts";
 import { logFile } from "../../src/log.ts";
 
@@ -36,14 +35,17 @@ export class TestEditorServer {
 	readonly socketPath: string;
 	/** The throwaway home folder. */
 	readonly home: string;
+	/** The workspace it serves: that of the folder it started in. */
+	readonly workspace: Workspace;
 	readonly exited: Promise<number | null>;
 	readonly #process: ChildProcess;
 	readonly #root: string;
 	readonly #temporary: string;
 
-	private constructor(root: string, socketPath: string, child: ChildProcess, temporary: string) {
+	private constructor(root: string, socketPath: string, child: ChildProcess, temporary: string, workspace: Workspace) {
 		this.#root = root;
 		this.#temporary = temporary;
+		this.workspace = workspace;
 		this.home = join(root, "home");
 		this.socketPath = socketPath;
 		this.#process = child;
@@ -51,8 +53,9 @@ export class TestEditorServer {
 	}
 
 	static async start(options: TestEditorServerOptions): Promise<TestEditorServer> {
-		// Short, because macOS limits socket paths to 104 bytes.
-		const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-nvim-")));
+		// Short, because macOS limits socket paths to 104 bytes, so the sockets castro derives for the home folder stay in
+		// it, rather than in the folder under /tmp that every editor server of the user shares.
+		const root = realpathSync(mkdtempSync("/tmp/castro-n-"));
 		const home = join(root, "home");
 		mkdirSync(home);
 		options.prepareHome?.(home);
@@ -92,7 +95,7 @@ export class TestEditorServer {
 		child.stderr?.setEncoding("utf8").on("data", (data: string) => {
 			stderr += data;
 		});
-		const server = new TestEditorServer(root, socketPath, child, temporary);
+		const server = new TestEditorServer(root, socketPath, child, temporary, workspace);
 		const deadline = Date.now() + 10_000;
 		while (!existsSync(socketPath)) {
 			if (Date.now() > deadline || child.exitCode !== null) {
@@ -106,6 +109,21 @@ export class TestEditorServer {
 
 	connect(): Promise<EditorConnection> {
 		return EditorConnection.connect(this.socketPath);
+	}
+
+	/**
+	 * Records it as its workspace's editor server, as castro records the editor servers it starts, so castro's code
+	 * finds it where it looks for one, as an agent does.
+	 */
+	recordAsWorkspaceEditorServer(): void {
+		const { pid } = this.#process;
+		if (pid === undefined) throw new Error("Neovim did not start");
+		const paths = editorServerPaths(this.workspace.root, this.home);
+		if (!paths.record.startsWith(`${this.home}/`)) throw new Error(`${paths.record} is outside the test's home folder`);
+		mkdirSync(join(paths.record, ".."), { recursive: true, mode: 0o700 });
+		symlinkSync(this.socketPath, paths.socket);
+		const record = { workspace: this.workspace.root, socket: paths.socket, pid, started: Date.now() };
+		writeFileSync(paths.record, JSON.stringify({ ...record, castro: "test", neovim: "test" }));
 	}
 
 	/** Kills Neovim at once, as a crash would. */

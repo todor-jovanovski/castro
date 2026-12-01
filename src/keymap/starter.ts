@@ -2,7 +2,7 @@
 // keymap" lays it out: Rider's macOS letters on Ctrl+Option chords rather than Cmd (ADR-0019), with Rider's Windows and
 // Linux keys where two of its macOS shortcuts would become one chord, or a chord a terminal sends as another key. Your
 // keymap file holds only your changes to it, so keys for actions a later version adds reach you without touching it.
-// The agent keeps pi's own shortcuts (pi-actions.ts), so the agent section has no actions of Castro's own yet.
+// The agent keeps pi's own shortcuts (pi-actions.ts), beside Castro's own in its agent section.
 
 export type Section = "global" | "editor" | "agent";
 
@@ -71,6 +71,19 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{ name: "problems", description: "Problems", keys: ["ctrl+alt+6"] },
 		{ name: "git", description: "Git changes", keys: ["ctrl+alt+9"] },
 		{ name: "switch-solution", description: "Switch C# solution", keys: ["ctrl+alt+shift+s"] },
+		// K as Claude Code's IDE plugins share a selection, with Cmd+Option+K.
+		{
+			name: "send-to-agent",
+			description: "Send the selection, or the errors under the cursor, to the agent",
+			keys: ["ctrl+alt+k"],
+		},
 	],
-	agent: [],
+	// Castro's own actions in the agent, as pi shortcuts (src/agent/agent-keys.ts).
+	agent: [
+		{
+			name: "toggle-unfocused",
+			description: "Toggle unfocused, which leaves the location line out of your messages",
+			keys: ["ctrl+alt+shift+u"],
+		},
+	],
 };

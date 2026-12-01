@@ -87,6 +87,16 @@ describe("writeKeys", SPAWNS, () => {
 			shortcuts: ["ctrl+alt+b"],
 		});
 		expect(readFileSync(runtime.paths.piKeybindings, "utf8")).toBe("{}\n");
+		// Castro's own agent shortcuts are no pi action, so they have a key file of their own.
+		expect(JSON.parse(readFileSync(runtime.paths.agent, "utf8"))).toEqual({
+			actions: [
+				{
+					name: "toggle-unfocused",
+					description: "Toggle unfocused, which leaves the location line out of your messages",
+					keys: ["ctrl+shift+alt+u"],
+				},
+			],
+		});
 		const castroWezterm = readFileSync(runtime.paths.wezterm, "utf8");
 		expect(castroWezterm).toContain('{ key = "Tab", mods = "CTRL" }, -- ctrl+tab');
 		// WezTerm keeps its Cmd keys, which the keymap leaves alone.

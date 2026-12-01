@@ -333,6 +333,8 @@ describe("editor servers", () => {
 		await other.request("nvim_buf_set_lines", [0, 0, -1, false, ["theirs"]]);
 		expect(await other.request("nvim_call_function", ["swapname", ["%"]])).not.toBe("");
 		expect(await waitUntil(() => readFileSync(shared, "utf8") === "theirs\n")).toBe(true);
+		// The save writes the undo file after the file, which a request answered after it has finished waits for.
+		await other.request("nvim_eval", ["1"]);
 		await editor.request("nvim_command", ["edit shared.txt"]);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["mine"]]);
 		// Written again meanwhile, so autosave leaves this one's changes unsaved.

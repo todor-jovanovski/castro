@@ -58,6 +58,17 @@ function M.ensure(name, callback)
   end)
 end
 
+--- The tools being installed for this editor server, with their versions, as the agent's editor tools report them.
+---@return string[]
+function M.installing()
+  local names = {}
+  for name in pairs(waiting) do
+    table.insert(names, name .. " " .. lockfile.tools[name].version)
+  end
+  table.sort(names)
+  return names
+end
+
 --- What castro is installing or compiling for this editor server, if anything.
 ---@return string?
 function M.working()

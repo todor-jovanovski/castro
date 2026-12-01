@@ -16,6 +16,8 @@ export interface KeysPaths {
 	dir: string;
 	/** The editor section, in Neovim's notation, which castro.keymap maps. */
 	editor: string;
+	/** Castro's own actions of the agent section, in pi's notation, which Castro's agent registers as pi shortcuts. */
+	agent: string;
 	/** The Lua file the line in WezTerm's configuration loads. */
 	wezterm: string;
 	/** Castro's section in herdr's configuration, as Castro last wrote it, which the check of herdr's section expects. */
@@ -34,6 +36,7 @@ export function keysPaths(home: string = homedir(), env: NodeJS.ProcessEnv = pro
 		keymapFile: keymapFilePath(home),
 		dir,
 		editor: join(dir, "editor.json"),
+		agent: join(dir, "agent.json"),
 		wezterm: join(dir, "wezterm.lua"),
 		herdrSection: join(dir, "herdr.toml"),
 		state: join(dir, "state.json"),
