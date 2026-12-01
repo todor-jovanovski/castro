@@ -64,6 +64,7 @@ describe("formatDiagnostics", () => {
 				},
 				{ path: `${cwd}/src/b.ts`, diagnostics: [] },
 				{ path: `${cwd}/src/c.ts`, diagnostics: [], note: "its language server reported nothing about it" },
+				{ path: `${cwd}/src/gone.ts`, diagnostics: [], missing: true },
 			],
 			cwd,
 		);
@@ -76,6 +77,7 @@ describe("formatDiagnostics", () => {
 				"    let x;",
 				"src/b.ts: no errors or warnings",
 				"src/c.ts: no errors or warnings (its language server reported nothing about it)",
+				"src/gone.ts: does not exist",
 			].join("\n"),
 		);
 	});

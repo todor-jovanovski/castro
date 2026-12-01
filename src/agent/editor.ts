@@ -126,6 +126,8 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		const { ui } = runtime;
 		if (!ui) return;
 		const { reference, code } = sentText(sent, runtime.cwd);
+		const what = sent.text !== undefined ? "a selection" : sent.diagnostics.length > 0 ? "errors" : "a line";
+		log("agent", `put ${what} the editor sent into your next message: ${reference.split("\n")[0]}`);
 		const draft = ui.getEditorText();
 		ui.pasteToEditor(`${draft && !draft.endsWith("\n") ? "\n" : ""}${reference}\n`);
 		if (code) ui.pasteToEditor(`${code}\n`);
@@ -145,6 +147,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		"toggle-unfocused": () => {
 			unfocused = !unfocused;
 			pi.appendEntry(UNFOCUSED_ENTRY, { unfocused });
+			log("agent", unfocused ? "the session is unfocused" : "the session is focused again");
 			refreshStatus();
 		},
 	});
@@ -188,11 +191,17 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		void becomeLastAgent();
 		const line = nextLocationLine(currentLine(shared.state, unfocused, ctx.cwd), lastSent);
 		if (!line) return;
+		// Where you are, without the word or selection the line quotes, which come from your files.
+		const where =
+			shared.state?.location && !unfocused ? `${shared.state.location.path}:${shared.state.location.line}` : line;
 		if (runsPromptTemplate(pi, event.text)) {
 			// Queued while the agent works, it waits for your next message instead.
-			if (!event.streamingBehavior) templateLine = line;
+			if (event.streamingBehavior) return;
+			templateLine = line;
+			log("agent", `your prompt template's message carries the location line: ${where}`);
 			return;
 		}
+		log("agent", `your message carries the location line: ${where}`);
 		return { action: "transform", text: `${event.text}\n\n${line}` };
 	});
 

@@ -1,14 +1,14 @@
 // The agent's connection to its workspace's editor server (ADR-0020), driven through Castro's own EditorLink against a
 // real editor server: where you are, pushed as it changes; what you send from the editor; and the editor tools,
 // answered by a real vtsls.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { EditorLink, type SentFromEditor } from "../../src/agent/editor-link.ts";
 import type { FileDiagnostics, FoundLocations } from "../../src/agent/editor-tools.ts";
 import type { EditorState } from "../../src/agent/location-line.ts";
 import { type EditorConnection, EditorRequestAbandonedError } from "../../src/editor/rpc.ts";
-import type { EditorServerRuntime } from "../../src/editor/server.ts";
+import { type EditorServerRuntime, editorServerPaths } from "../../src/editor/server.ts";
 import { test as base } from "./fixtures.ts";
 
 // A first run installs vtsls from its pinned release.
@@ -71,6 +71,36 @@ const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
 		await use(connection);
 		await connection.close();
 	},
+});
+
+describe("the agent's connection", () => {
+	test("is made again a little later when the editor server it found did not take it", async ({ editorServer }) => {
+		editorServer.recordAsWorkspaceEditorServer();
+		// Its socket is not there yet, as when it does not answer.
+		const socket = editorServerPaths(editorServer.workspace.root, editorServer.home).socket;
+		renameSync(socket, `${socket}.away`);
+		const link = new EditorLink({
+			workspace: editorServer.workspace,
+			home: editorServer.home,
+			herdrUse: async () => undefined,
+			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
+			onState: () => {},
+			onSend: () => {},
+		});
+		try {
+			link.start();
+			await new Promise((resolve) => setTimeout(resolve, 1500));
+			expect(link.connected).toBe(false);
+			renameSync(`${socket}.away`, socket);
+			await eventually(
+				() => link.connected,
+				(connected) => connected,
+				15_000,
+			);
+		} finally {
+			await link.stop();
+		}
+	});
 });
 
 describe("where you are", () => {
@@ -233,6 +263,30 @@ describe("the editor tools", () => {
 		await expect(
 			agent.link.request("definition", { path: file, line: 1, symbol: "here", occurrence: null }),
 		).rejects.toThrow("There is no language server for text files such as notes.txt");
+		await expect(
+			agent.link.request("usages", {
+				path: join(editorServer.home, "gone.ts"),
+				line: 1,
+				symbol: "x",
+				occurrence: null,
+			}),
+		).rejects.toThrow("gone.ts does not exist");
+		expect(
+			await agent.link.request<{ files: FileDiagnostics[] }>("diagnostics", {
+				paths: [join(editorServer.home, "gone.ts")],
+			}),
+		).toEqual({ files: [{ path: join(editorServer.home, "gone.ts"), diagnostics: [], missing: true }] });
+	});
+
+	test("fail when the editor server stops before it answers", INSTALL, async ({ editorServer, agent }) => {
+		const file = join(editorServer.home, "dying.ts");
+		writeFileSync(file, "export const dying = 1;\n");
+		const asked = agent.link.request(
+			"usages",
+			{ path: file, line: 1, symbol: "dying", occurrence: null },
+			{ onProgress: () => editorServer.kill() },
+		);
+		await expect(asked).rejects.toThrow("stopped before it answered");
 	});
 
 	test(

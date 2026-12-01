@@ -12,6 +12,9 @@ import { CASTRO_AGENT } from "./agent-reporting.ts";
 import { HerdrApi, type HerdrPane } from "./api.ts";
 import { lastAgent } from "./last-agents.ts";
 
+/** How long the editor server may take to answer, as a claim allows. */
+const EDITOR_ANSWER_MS = 30_000;
+
 /** What the editor server says to choose the agent by (nvim/lua/castro/send.lua). */
 interface SendContext {
 	agents: { pid: number; session?: string; pane?: string }[];
@@ -28,7 +31,9 @@ interface SendContext {
 export async function sendToAgent(socket: string, id: string, home: string): Promise<string | undefined> {
 	const connection = await EditorConnection.connect(socket);
 	try {
-		const lua = <T>(code: string, args: unknown[]) => connection.request<T>("nvim_exec_lua", [code, args]);
+		// While this runs, the editor server waits for it before it stops, so it never waits on a busy one for long.
+		const lua = <T>(code: string, args: unknown[]) =>
+			connection.request<T>("nvim_exec_lua", [code, args], { signal: AbortSignal.timeout(EDITOR_ANSWER_MS) });
 		const context = await lua<SendContext>("return require('castro.send').context()", []);
 		for (const use of context.uses) {
 			// herdr session delete removes the folder holding its socket.

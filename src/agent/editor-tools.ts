@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type Component, getCapabilities, hyperlink, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { log } from "../log.ts";
 import type { EditorLink, SolutionQuestion } from "./editor-link.ts";
 import { castroUrl } from "./links.ts";
 import { displayPath } from "./location-line.ts";
@@ -50,6 +51,8 @@ export interface FoundDiagnostic {
 export interface FileDiagnostics {
 	path: string;
 	diagnostics: FoundDiagnostic[];
+	/** Whether the file does not exist. */
+	missing?: boolean;
 	/** Why there may be more to know, as when the language server reported nothing. */
 	note?: string;
 }
@@ -121,6 +124,7 @@ function truncated(text: string, total: string): string {
 function diagnosticLines(files: FileDiagnostics[], cwd: string, home?: string): AnswerLine[] {
 	return files.flatMap((file) => {
 		const shown = displayPath(file.path, cwd, home);
+		if (file.missing) return [{ text: `${shown}: does not exist` }];
 		const errors = file.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
 		const warnings = file.diagnostics.length - errors;
 		const counts =
@@ -240,13 +244,37 @@ function progressReporter(onUpdate: ((result: AgentToolResult<EditorToolDetails>
 	};
 }
 
+/** Runs a tool's request, saying in Castro's log what it asked, how long it took and how it ended. */
+async function logged<T>(
+	tool: string,
+	what: string,
+	ask: () => Promise<T>,
+	outcome: (answer: T) => string,
+): Promise<T> {
+	const started = Date.now();
+	const took = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+	try {
+		const answer = await ask();
+		log("agent", `${tool} ${what}: ${outcome(answer)} in ${took()}`);
+		return answer;
+	} catch (error) {
+		log("agent", `${tool} ${what} failed after ${took()}: ${(error as Error).message}`);
+		throw error;
+	}
+}
+
 /** Asks you, in the agent's pane, which C# solution the editor server should load. */
 function askForSolution(ctx: ExtensionContext) {
 	return async (question: SolutionQuestion, signal: AbortSignal): Promise<string | undefined> => {
 		if (!ctx.hasUI) return undefined;
 		const labels = question.solutions.map((solution) => solution.label);
 		const chosen = await ctx.ui.select(question.prompt, labels, { signal, blockedKind: "question" });
-		return question.solutions.find((solution) => solution.label === chosen)?.path;
+		const path = question.solutions.find((solution) => solution.label === chosen)?.path;
+		log(
+			"agent",
+			path ? `you chose the C# solution ${path} in the agent's pane` : "no C# solution was chosen in the agent's pane",
+		);
+		return path;
 	};
 }
 
@@ -269,10 +297,16 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 				const path = resolve(ctx.cwd, withoutAt(params.path));
 				const progress = progressReporter(onUpdate);
 				try {
-					const found = await link(ctx).request<FoundLocations>(
+					const found = await logged(
 						name,
-						{ path, line: params.line, symbol: params.symbol, occurrence: params.occurrence ?? null },
-						{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
+						`${path}:${params.line}`,
+						() =>
+							link(ctx).request<FoundLocations>(
+								name,
+								{ path, line: params.line, symbol: params.symbol, occurrence: params.occurrence ?? null },
+								{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
+							),
+						(answer) => `${answer.files.length + answer.others.length} found`,
 					);
 					const where = `${JSON.stringify(params.symbol)} at ${displayPath(path, ctx.cwd)}:${params.line}`;
 					const count = found.files.length + found.others.length;
@@ -317,10 +351,16 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 			const paths = params.paths.map((path) => resolve(ctx.cwd, withoutAt(path)));
 			const progress = progressReporter(onUpdate);
 			try {
-				const found = await link(ctx).request<{ files: FileDiagnostics[] }>(
+				const found = await logged(
 					"diagnostics",
-					{ paths },
-					{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
+					paths.join(", "),
+					() =>
+						link(ctx).request<{ files: FileDiagnostics[] }>(
+							"diagnostics",
+							{ paths },
+							{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
+						),
+					(answer) => `${answer.files.reduce((sum, file) => sum + file.diagnostics.length, 0)} errors and warnings`,
 				);
 				return {
 					content: [{ type: "text", text: formatDiagnostics(found.files, ctx.cwd) }],

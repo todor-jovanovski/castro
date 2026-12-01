@@ -89,6 +89,8 @@ export interface EditorLinkOptions {
 export const NOT_ANSWERING_MS = 30_000;
 /** How often the agent checks whether its workspace's editor server has started, or another replaced it. */
 const WATCH_INTERVAL_MS = 1000;
+/** How soon the agent tries again to connect to an editor server that runs but did not take it, as when it was busy. */
+const RETRY_MS = 5000;
 
 const REGISTER =
 	"local ok, agents = pcall(require, 'castro.agents') if not ok then return false end return agents.register(...)";
@@ -145,6 +147,7 @@ export class EditorLink {
 	#nextRequest = 1;
 	#watching = false;
 	#stopped = false;
+	#retry: NodeJS.Timeout | undefined;
 
 	constructor(options: EditorLinkOptions) {
 		this.#options = options;
@@ -165,6 +168,7 @@ export class EditorLink {
 	async stop(): Promise<void> {
 		this.#stopped = true;
 		this.#watching = false;
+		clearTimeout(this.#retry);
 		unwatchFile(this.#recordPath);
 		const connection = this.#connection;
 		this.#connection = undefined;
@@ -262,18 +266,26 @@ export class EditorLink {
 		return connection;
 	}
 
-	/** Connects to the workspace's editor server if one runs and the agent is not connected to it. */
+	/**
+	 * Connects to the workspace's editor server if one runs and the agent is not connected to it, and tries again a
+	 * little later while it runs without taking the agent, as when it was too busy to answer.
+	 */
 	async #follow(): Promise<void> {
-		if (this.#stopped) return;
+		if (this.#stopped || !this.#watching) return;
 		const record = readRecord(this.#recordPath);
 		if (!record || record.workspace !== this.workspace.root || !isRecordedServerLive(record)) return;
-		await this.#connectTo(record).catch((error: Error) =>
+		try {
+			await this.#connectTo(record);
+		} catch (error) {
 			log(
 				"editor",
-				`could not connect to the editor server for ${this.workspace.root}: ${error.message}`,
+				`could not connect to the editor server for ${this.workspace.root}, trying again: ${(error as Error).message}`,
 				this.#options.home,
-			),
-		);
+			);
+			clearTimeout(this.#retry);
+			this.#retry = setTimeout(() => void this.#follow(), RETRY_MS);
+			this.#retry.unref();
+		}
 	}
 
 	async #connectTo(record: EditorServerRecord): Promise<EditorConnection | undefined> {
@@ -337,6 +349,7 @@ export class EditorLink {
 		this.#record = record;
 		await previous?.close();
 		void connection.closed.then(() => this.#closed(connection));
+		log("agent", `connected to the editor server for ${this.workspace.root}, pid ${record.pid}`, this.#options.home);
 		this.#options.onState(registered.location);
 		for (const sent of registered.sends) this.#options.onSend(sent);
 		return connection;
@@ -349,6 +362,7 @@ export class EditorLink {
 		if (this.#connection !== connection) return;
 		this.#connection = undefined;
 		this.#record = undefined;
+		log("agent", `the editor server for ${this.workspace.root} closed the connection`, this.#options.home);
 		this.#options.onState(undefined);
 		// The next editor server may have started already, and its record with it.
 		void this.#follow();

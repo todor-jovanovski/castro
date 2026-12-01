@@ -97,8 +97,12 @@ end
 --- A file's buffer, loaded without a swap file if it was not, with its file type, which starts its language servers.
 --- A buffer without changes whose file changed on disk is read again, so answers are about what is on disk.
 ---@param path string
----@return integer
+---@return integer? buffer, string? err
 local function load(path)
+  local existing = vim.fn.bufnr(path)
+  if not vim.uv.fs_stat(path) and not (existing ~= -1 and vim.api.nvim_buf_is_loaded(existing)) then
+    return nil, vim.fn.fnamemodify(path, ":.") .. " does not exist"
+  end
   local buffer = vim.fn.bufadd(path)
   if not vim.api.nvim_buf_is_loaded(buffer) then
     -- Another Neovim with the file open leaves a swap file, which none of the agent's buffers needs.
@@ -319,7 +323,8 @@ end
 ---@param kind "definition"|"usages"
 ---@param params { path: string, line: integer, symbol: string, occurrence: integer? }
 local function symbol_request(job, kind, params)
-  local buffer = load(params.path)
+  local buffer, missing = load(params.path)
+  if not buffer then return finish(job, { error = missing }) end
   -- At once, rather than after waiting for the language server.
   local _, wrong = position(buffer, params)
   if wrong then return finish(job, { error = wrong }) end
@@ -380,6 +385,10 @@ local function diagnostics_request(job, params)
   end
   for index, path in ipairs(params.paths) do
     local buffer = load(path)
+    if not buffer then
+      settled(index, { path = path, diagnostics = {}, missing = true })
+      goto continue
+    end
     when_ready(job, buffer, nil, function()
       local ready_at = now_ms()
       poll(job, function()
@@ -397,6 +406,7 @@ local function diagnostics_request(job, params)
         return false
       end)
     end)
+    ::continue::
   end
   if remaining == 0 then finish(job, { result = { files = files } }) end
 end
