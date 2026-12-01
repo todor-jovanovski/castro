@@ -1,6 +1,7 @@
 // Builds Castro's package into dist/castro (ADR-0014):
 //   package.json     Castro's version, the id of this build, the Node it runs on and the Neovim it runs (ADR-0016,
-//                    ADR-0017), and that it writes its own keys when it becomes current
+//                    ADR-0017), that it writes what changes with the version when it becomes current, and where its
+//                    releases come from (ADR-0021)
 //   bin/castro.js    the castro launcher
 //   bin/npm          npm on Castro's own Node, for pi's package installs
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
@@ -9,6 +10,8 @@
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
 //   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
+//   LICENSE          Castro's license
+//   THIRD-PARTY-NOTICES.md  the license notices of every package whose code the package carries
 // It builds in a staging folder and moves the result into place, so a failed or interrupted build leaves the last
 // good package, never half of one.
 import {
@@ -29,8 +32,10 @@ import { editorPluginsId } from "../src/editor/plugins.ts";
 import type { RuntimePin } from "../src/setup/runtimes.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
+import { thirdPartyNotices } from "./notices.ts";
 import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
 import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
+import { releaseSource } from "./release-source.ts";
 import { pinnedNeovim, pinnedNode } from "./runtimes.ts";
 
 await withBuildLock(() => {
@@ -52,6 +57,11 @@ await withBuildLock(() => {
 	);
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
 	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
+	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));
+	writeFileSync(
+		join(staging, "THIRD-PARTY-NOTICES.md"),
+		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8")),
+	);
 	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 
 	rmSync(packageDir, { recursive: true, force: true });
@@ -184,11 +194,22 @@ function writeCastroPackage(
 		name: manifest.name,
 		version: manifest.version,
 		description: manifest.description,
+		license: manifest.license,
+		homepage: manifest.homepage,
+		repository: manifest.repository,
 		private: true,
 		type: "module",
 		bin: { castro: "bin/castro.js" },
 		engines: manifest.engines,
-		castro: { build: castroBuild, node, neovim, editorPlugins, writesKeys: true },
+		castro: {
+			build: castroBuild,
+			node,
+			neovim,
+			editorPlugins,
+			writesKeys: true,
+			currentStep: true,
+			releases: releaseSource(manifest),
+		},
 	};
 	writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(castroManifest, null, "\t")}\n`);
 

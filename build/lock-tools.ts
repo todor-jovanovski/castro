@@ -8,7 +8,9 @@
 // stand for its release assets; everything else is downloaded and hashed here. Run npm run lock-plugins first, since
 // parsers and plugin files follow the plugin lockfile.
 // npm run lock-tools -- <tool>... locks only the tools named, at their newest release, and keeps the rest as they are,
-// as when a tool is added.
+// as when a tool is added. npm run lock-tools -- --tools locks every tool and the mason registry, and -- --plugins
+// the parsers and plugin files, which follow the plugin lockfile; each keeps the rest, so the upgrade job moves the
+// tools and the plugins in upgrades of their own (ADR-0021).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,34 +35,49 @@ const previous = readPrevious();
 const knownHashes = new Map<string, string>();
 for (const file of previousFiles(previous)) knownHashes.set(file.url, file.sha256);
 
-const only = process.argv.slice(2);
+const args = process.argv.slice(2);
+const part = args.includes("--tools") ? "tools" : args.includes("--plugins") ? "plugins" : "all";
+const only = args.filter((arg) => !arg.startsWith("--"));
 const unknown = only.filter((name) => !(name in TOOL_SOURCES));
 if (unknown.length > 0) throw new Error(`build/tool-sources.ts has no ${unknown.join(", ")}`);
-if (only.length > 0 && !previous) throw new Error("There is no tool lockfile to lock some of its tools in");
+if ((only.length > 0 || part !== "all") && !previous) {
+	throw new Error("There is no tool lockfile to lock part of");
+}
 
 const node = await castroNode();
-const tools: Record<string, LockedTool> = {};
-for (const [name, source] of Object.entries(TOOL_SOURCES)) {
-	const kept = previous?.tools[name];
-	tools[name] = only.length > 0 && !only.includes(name) && kept ? kept : await lockTool(name, source);
-	console.log(`${name} ${tools[name].version}`);
-}
 const pluginRevisions = (
 	JSON.parse(readFileSync(pluginLockfile(repoDir), "utf8")) as {
 		plugins: Record<string, { rev: string; src: string }>;
 	}
 ).plugins;
 const lockfile: ToolLockfile =
-	only.length > 0 && previous
-		? { ...previous, tools }
-		: {
-				registry: await lockRegistry(),
-				tools,
-				parsers: await lockParsers(),
-				pluginFiles: await lockPluginFiles(),
-			};
+	previous && (only.length > 0 || part === "plugins")
+		? {
+				...previous,
+				tools: part === "plugins" ? previous.tools : await lockTools(),
+				...(part === "plugins" ? { parsers: await lockParsers(), pluginFiles: await lockPluginFiles() } : {}),
+			}
+		: previous && part === "tools"
+			? { ...previous, registry: await lockRegistry(), tools: await lockTools() }
+			: {
+					registry: await lockRegistry(),
+					tools: await lockTools(),
+					parsers: await lockParsers(),
+					pluginFiles: await lockPluginFiles(),
+				};
 writeFileSync(toolLockfilePath(repoDir), `${JSON.stringify(lockfile, null, "\t")}\n`);
 console.log("nvim/castro-tools-lock.json is up to date; git diff shows what changed.");
+
+/** Every tool, or only those named, keeping the rest as they are. */
+async function lockTools(): Promise<Record<string, LockedTool>> {
+	const tools: Record<string, LockedTool> = {};
+	for (const [name, source] of Object.entries(TOOL_SOURCES)) {
+		const kept = previous?.tools[name];
+		tools[name] = only.length > 0 && !only.includes(name) && kept ? kept : await lockTool(name, source);
+		console.log(`${name} ${tools[name].version}`);
+	}
+	return tools;
+}
 
 function readPrevious(): ToolLockfile | undefined {
 	const path = toolLockfilePath(repoDir);

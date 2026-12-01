@@ -1,0 +1,48 @@
+# What every macOS job of Castro's CI starts from on a clean Mac: Castro's pinned Node for the build and the tests,
+# the .NET SDK and the herdr that build/ci-tools.json pins, each checked, and Castro's npm packages from its lockfile.
+name: Set up Castro's CI
+description: Node, the .NET SDK, herdr and npm packages, as build/ci-tools.json and package-lock.json pin them
+inputs:
+  minimum-herdr:
+    description: Install the oldest herdr the plugin supports rather than herdr's newest release
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        # No cache: every run installs from scratch, so a broken install cannot hide (docs/phase-1-plan.md).
+        package-manager-cache: false
+
+    - id: pins
+      shell: bash
+      env:
+        MINIMUM_HERDR: ${{ inputs.minimum-herdr }}
+      run: |
+        if [ "$MINIMUM_HERDR" = true ]; then
+          node build/ci-tools.ts github-output --minimum-herdr
+        else
+          node build/ci-tools.ts github-output
+        fi
+
+    # The SDK Roslyn builds the C# fixture's projects with.
+    - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ steps.pins.outputs.dotnet-sdk }}
+
+    - name: Install herdr ${{ steps.pins.outputs.herdr-version }}
+      shell: bash
+      env:
+        HERDR_URL: ${{ steps.pins.outputs.herdr-url }}
+        HERDR_SHA256: ${{ steps.pins.outputs.herdr-sha256 }}
+      # It adds a fixed folder of the runner's to the PATH, holding only the herdr just checked.
+      run: | # zizmor: ignore[github-env]
+        mkdir -p "$RUNNER_TEMP/herdr"
+        curl --fail --silent --show-error --location --proto '=https' --output "$RUNNER_TEMP/herdr/herdr" "$HERDR_URL"
+        echo "$HERDR_SHA256  $RUNNER_TEMP/herdr/herdr" | shasum -a 256 -c
+        chmod +x "$RUNNER_TEMP/herdr/herdr"
+        echo "$RUNNER_TEMP/herdr" >> "$GITHUB_PATH"
+
+    - shell: bash
+      run: npm ci

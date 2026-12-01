@@ -4,6 +4,24 @@ An agent-native development environment that lives entirely in the terminal.
 Castro joins herdr, Neovim and the pi agent harness into one environment for coding with agents: navigating code, running and debugging, reviewing changes, and an agent with memory that continues work across sessions.
 
 Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experiment 5 waits until an Android device is at hand.
+Until Castro has a stable version, anything may change between releases.
+
+## Installing
+
+Castro runs on macOS, on Apple silicon and Intel, and needs Xcode's Command Line Tools (`xcode-select --install`).
+It is made to run inside [herdr](https://herdr.dev), in [WezTerm](https://wezterm.org), whose configuration Castro offers to set up for its keys.
+
+```sh
+curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh
+```
+
+The script downloads the newest release and the Node it runs on, checks both against the SHA-256 hashes written into it when the release was made, and installs Castro into `~/.castro`, with `castro` linked into `~/.local/bin`.
+Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH`.
+
+- `castro` starts the agent; `castro editor` attaches an editor to the workspace's editor server.
+- `castro import` brings over what you choose from your pi and Claude Code setups.
+- `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
+- `castro doctor` checks, and fixes, every place Castro reaches into another tool.
 
 ## Where things are
 
@@ -18,10 +36,11 @@ Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experim
 - [build](build/): the build, with pi's build script and Castro's patch to it.
 - [test](test/): the pi integration, Neovim and end-to-end tests, and their harnesses; unit tests sit next to their code.
 - [experiments](experiments/): the throwaway Phase 0 experiments.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a vulnerability.
 
 ## Developing
 
-Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at the version the [CI workflow](.github/workflows/ci.yml) installs, the .NET SDK that `test/fixtures/csharp/global.json` names, and Xcode's Command Line Tools, which compile Tree-sitter parsers.
+Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at a version from the oldest to the newest that `build/ci-tools.json` pins for CI, a .NET SDK of the major version `test/fixtures/csharp/global.json` names, at least that one, and Xcode's Command Line Tools, which compile Tree-sitter parsers.
 The first test run downloads the macOS builds of Castro's pinned Node and Neovim into `.build`, where the tests find them, so the tests never run the `nvim` on your `PATH`.
 
 - `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.
@@ -30,7 +49,9 @@ The first test run downloads the macOS builds of Castro's pinned Node and Neovim
 - `npm run check` runs everything: lint, type checks, the build, the four test levels and the reproduction check.
 - `npm run lock-plugins` brings `nvim/nvim-pack-lock.json` in line with the plugins `nvim/lua/castro/plugins.lua` lists, and `npm run lock-plugins -- --update` also moves every plugin to its newest allowed version.
 - `npm run lock-tools` pins the newest release of every tool Castro configures, every Tree-sitter parser's source and the files plugins would download, with their hashes, in `nvim/castro-tools-lock.json`; run it after `lock-plugins`, since parsers follow the plugin lockfile.
-  `npm run lock-tools -- <tool>...` pins only the tools named and keeps the rest of the lockfile as it is, as when a tool is added to `build/tool-sources.ts`.
+  `npm run lock-tools -- <tool>...` pins only the tools named and keeps the rest of the lockfile as it is, as when a tool is added to `build/tool-sources.ts`; `-- --tools` pins the tools and mason's registry alone, and `-- --plugins` the parsers and plugin files alone.
+- `npm run upgrade -- <component>` moves one thing Castro pins, or CI tests with, to its newest version, as the daily upgrade workflow does; [build/README.md](build/README.md) lists the components.
+- `npm run release -- <patch|minor|major|version>` cuts a release, as [build/README.md](build/README.md) describes.
 - `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.
 
 ## License

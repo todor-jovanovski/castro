@@ -1,0 +1,62 @@
+# Every test level on clean Macs, Apple silicon and Intel, as ci.yml and release.yml run it, and the end-to-end level
+# again on the oldest herdr Castro's plugin supports. For a release, the package the Apple silicon run built and tested
+# is kept for release.yml to publish (ADR-0021).
+name: Check
+
+on:
+  workflow_call:
+    inputs:
+      release-tag:
+        description: The tag a release is built from, which makes the build that release's, identified by its version
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CASTRO_RELEASE_TAG: ${{ inputs.release-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      - run: npm run check
+
+      # As a tarball, since an artifact keeps no file modes and the package's programs must stay executable.
+      - if: inputs.release-tag != '' && matrix.os == 'macos-15'
+        run: tar -czf "$RUNNER_TEMP/castro-package.tar.gz" -C dist castro
+
+      - if: inputs.release-tag != '' && matrix.os == 'macos-15'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: castro-package
+          path: ${{ runner.temp }}/castro-package.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  e2e-minimum-herdr:
+    name: end-to-end on the oldest herdr supported
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        with:
+          minimum-herdr: "true"
+
+      - run: npm run test:e2e

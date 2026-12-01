@@ -1,0 +1,46 @@
+# Daily, the npm packages Castro ships checked against known vulnerabilities and their registry signatures: pi's, from
+# the installer lockfile its bundle is built from, and Castro's own production dependencies.
+name: Audit
+
+on:
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [package.json, package-lock.json, "build/pi/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: audit the shipped packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+
+      - name: Castro's production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Their registry signatures
+        run: npm audit signatures --omit=dev
+
+      - name: pi's packages, as its installer lockfile pins them
+        run: |
+          for lock in build/pi/*/install-lock; do
+            (cd "$lock" && npm audit --omit=dev --audit-level=high --package-lock-only)
+          done

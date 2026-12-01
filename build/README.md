@@ -2,15 +2,17 @@
 
 `npm run build` builds Castro's package into `dist/castro`, as [ADR-0014](../docs/adr/0014-one-bundle-built-with-pis-own-build-script.md) describes:
 
-- `package.json`: Castro's version, and under `castro` the id of this build, the Node it runs on and the Neovim it runs, which installing reads ([ADR-0016](../docs/adr/0016-castro-runs-on-its-own-pinned-node.md), [ADR-0017](../docs/adr/0017-castro-runs-its-own-pinned-neovim.md)).
+- `package.json`: Castro's version, and under `castro` the id of this build, the Node it runs on and the Neovim it runs, which installing reads ([ADR-0016](../docs/adr/0016-castro-runs-on-its-own-pinned-node.md), [ADR-0017](../docs/adr/0017-castro-runs-its-own-pinned-neovim.md)), and where its releases come from, which `castro update` reads ([ADR-0021](../docs/adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
 - `bin/castro.js`: the `castro` launcher.
 - `bin/npm`: npm on the Node an installed version runs on, which pi's package installs use.
 - `pi/`: pi's npm package with its unbundled modules left out, a `piConfig` that names it `castro`, and `dist/bundle`, which holds pi and Castro built by pi's own build script.
 - `node_modules/`: the packages the bundle loads at runtime, copied from pi's installed packages.
 - `nvim/`: Castro's Neovim configuration.
 - `herdr-plugin/`: Castro's herdr plugin, its manifest naming the build's id as its version, which every installed version holds and the current one has linked in herdr.
+- `LICENSE`, and `THIRD-PARTY-NOTICES.md`: the license notices of every package whose code the package carries, those of pi's installer lockfile and Castro's own production dependencies, with pi's license from `pi/<version>/LICENSE` for pi's packages, which ship none.
 
 A build's id is Castro's version and the commit it was built from, such as `0.1.0+3306900`, with `.dirty.` and the time added when the working tree has uncommitted changes, so every such build installs beside the others.
+A release's build is its version alone, such as `0.2.0`: CI makes one when `CASTRO_RELEASE_TAG` names the tag it builds, and only from a clean checkout of that tag.
 
 ## Castro's Node
 
@@ -29,6 +31,7 @@ Castro runs on the Node in `.node-version`, which CI and the tests use too.
 
 - `build-coding-agent-bundle.mjs`: from `scripts/`.
 - `install-lock/`: pi's installer lockfile and its `package.json`, from `packages/coding-agent/install-lock/`.
+- `LICENSE`: pi's license, from the repository's root, which the package's third-party notices give for pi's packages, since they ship none.
 - `castro.patch`: Castro's patch to the build script, the one file here that is Castro's.
 
 The patch points the script at pi's installed packages instead of pi's monorepo, and adds Castro's entry through `castro-build-hooks.ts`.
@@ -48,3 +51,37 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 - `npm run test:reproduce` builds pi without Castro and compares the result with the bundle in pi's npm package.
 - The smoke tests in `test/pi` load every lazily loaded file, the themes and the HTML export templates, and run sessions with pi's scripted test model.
   Like every pi integration test, they run a copy of the package outside the repository, so nothing resolves from the repository's own `node_modules`.
+
+## Releases
+
+`npm run release -- <patch|minor|major|version>` cuts a release ([ADR-0021](../docs/adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
+It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, then sets the version in `package.json`, commits it, which runs the full suite again through the pre-commit hook, and tags the commit `v<version>`.
+The first release, of the version `package.json` already has, tags `HEAD` without a commit.
+Pushing is yours: `git push --atomic origin main v<version>`.
+
+The tag runs [release.yml](../.github/workflows/release.yml):
+
+1. The full suite on clean Macs, Apple silicon and Intel, as CI runs it, with the Apple silicon run's package kept as the release's.
+2. `release-assets.ts` packs that package as `castro-<version>.tar.gz`, writes `install.sh` with the package's SHA-256 and the pinned Node's, and writes the notes from the commits since the previous tag; it runs in a job that can only read.
+3. GitHub's attest action signs the package's build provenance through Sigstore, as release.yml at that tag, and the release is published with the package, the provenance as `castro-<version>.tar.gz.sigstore.json`, and `install.sh`, as a draft first and then for real, by a job that runs neither npm nor the repository's code.
+
+`castro update` verifies that provenance against Sigstore's trust root before it installs a release, and `install.sh` checks the package and Node against the hashes written into it.
+
+## Upgrades
+
+[upgrade.yml](../.github/workflows/upgrade.yml) runs `npm run upgrade -- <component>` for each component daily, on a clean Mac, in a job that can only read, and proposes each upgrade with [propose-upgrade.ts](propose-upgrade.ts) as a pull request on the branch `upgrade/<component>`, which merges itself once CI passes on it, but for those that wait for you:
+
+- `pi`: pi's newest release, its build script, installer lockfile and license from its tag, and the packages Castro shares with pi at pi's versions; the pull request says whether Castro's patch still applies, with pi's change to the script when it does not.
+- `node` and `node-major`: the newest Node of the major version Castro runs on, pinned by `npm run pin-node`, and the newest LTS of a newer major version, which waits.
+- `neovim` and `neovim-minor`: the newest patch release of Castro's Neovim, pinned by `npm run pin-neovim`, and a newer minor version, which waits.
+- `plugins`: `npm run lock-plugins -- --update`, then `npm run lock-tools -- --plugins`.
+- `tools`: `npm run lock-tools -- --tools`.
+- `herdr`, `dotnet` and `dotnet-major`: the herdr and the .NET SDK CI tests with, in `ci-tools.json`, where a newer .NET major version waits.
+
+`npm run upgrade -- <component>` does the same in your checkout, leaving the change for you to commit.
+Dependabot moves Castro's own npm packages and the workflows' Actions under the same rules, but for pi's packages and the ones Castro shares with pi, which the `pi` upgrade moves.
+
+## CI's tools
+
+`ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
+The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.

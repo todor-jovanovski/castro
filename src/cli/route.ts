@@ -4,7 +4,10 @@ export const EDITOR_STEP_COMMAND = "__editor";
 /** What the herdr plugin runs Castro with for its actions, link handler and hooks; not meant for people. */
 export const HERDR_STEP_COMMAND = "__herdr";
 
-/** What castro update and castro rollback run the version that becomes current with, to write its keys. */
+/** What castro update and castro rollback run the version that becomes current with, to write what changes with it. */
+export const CURRENT_STEP_COMMAND = "__current";
+
+/** What installers of versions from before CURRENT_STEP_COMMAND run it as, with `installed`, to write keys alone. */
 export const KEYS_STEP_COMMAND = "__keys";
 
 /** Who handles a command line: Castro itself, without loading pi unless it needs to, or pi's own command line. */
@@ -18,7 +21,7 @@ export type Route =
 	| "keys"
 	| "editor-step"
 	| "herdr-step"
-	| "keys-step"
+	| "current-step"
 	| "pi";
 
 export function routeCommand(args: readonly string[]): Route {
@@ -31,7 +34,8 @@ export function routeCommand(args: readonly string[]): Route {
 	if (args[0] === "keys") return "keys";
 	if (args[0] === EDITOR_STEP_COMMAND) return "editor-step";
 	if (args[0] === HERDR_STEP_COMMAND) return "herdr-step";
-	if (args[0] === KEYS_STEP_COMMAND) return "keys-step";
+	if (args[0] === CURRENT_STEP_COMMAND) return "current-step";
+	if (args[0] === KEYS_STEP_COMMAND) return "current-step";
 	return "pi";
 }
 

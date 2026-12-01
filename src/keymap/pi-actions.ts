@@ -1,5 +1,5 @@
-// pi's own actions, with the keys pi gives them on macOS, for the pi version Castro pins (@earendil-works/pi-coding-agent
-// 1.6.1, core/keybindings.ts). pi does not export them, and castro keys does not load pi, so they are kept here; a test
+// pi's own actions, with the keys pi gives them on macOS, for the pi version Castro pins (core/keybindings.ts in
+// @earendil-works/pi-coding-agent). pi does not export them, and castro keys does not load pi, so they are kept here; a test
 // compares them with pi's own, so a pi upgrade that changes them fails until they are copied again.
 // The keymap's agent section takes these ids, and an entry replaces that action's keys in pi's keybindings.json.
 

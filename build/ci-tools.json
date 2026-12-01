@@ -1,0 +1,17 @@
+{
+	"herdr": {
+		"version": "0.9.4",
+		"sha256": {
+			"darwin-arm64": "ea20bfff9cb8c83a996081c926e6ff9370de8e543baa859bca48d19175d895ff",
+			"darwin-x64": "2015ca1de3e93b84cdcccbfd94fbbd65dd56338cea4d3e57a8660e977a3bd700"
+		}
+	},
+	"herdrMinimum": {
+		"version": "0.9.4",
+		"sha256": {
+			"darwin-arm64": "ea20bfff9cb8c83a996081c926e6ff9370de8e543baa859bca48d19175d895ff",
+			"darwin-x64": "2015ca1de3e93b84cdcccbfd94fbbd65dd56338cea4d3e57a8660e977a3bd700"
+		}
+	},
+	"dotnetSdk": "10.0.100"
+}

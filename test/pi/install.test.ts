@@ -1,7 +1,7 @@
 // Installing the built package as you would, on the real pinned Node (ADR-0004, ADR-0016).
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
@@ -172,9 +172,25 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 				"ok  herdr plugin: herdr is not installed, so Castro registers no herdr plugin.",
 				"ok  herdr keys: Castro has no section in herdr's configuration, since you have not agreed to one; castro keys adds it.",
 				"ok  keymap: Castro's keys match the keymap.",
+				"ok  agent search tools: pi's ripgrep and fd are Castro's own",
 				"",
 			].join("\n"),
 		);
+	});
+
+	test("links pi's ripgrep and fd to the version's own, which castro doctor puts back", async ({ sandbox }) => {
+		const env = shellEnv(sandbox);
+		await install(sandbox, env);
+		const bin = join(sandbox.agentDir, "bin");
+		const tools = realpathSync(join(sandbox.home, ".castro", "tools"));
+		expect(readlinkSync(join(bin, "rg"))).toMatch(new RegExp(`^${tools}/ripgrep@[^/]+/rg$`));
+		expect(readlinkSync(join(bin, "fd"))).toMatch(new RegExp(`^${tools}/fd@[^/]+/fd$`));
+		// As pi leaves its own download there, when it looked before Castro linked its tools.
+		rmSync(join(bin, "rg"));
+		writeFileSync(join(bin, "rg"), "pi's own download");
+		const doctor = await sandbox.exec("castro", ["doctor"], { env });
+		expect(doctor.stdout).toMatch(/^fixed {2}agent search tools: linked pi's rg \(ripgrep [^)]+\) to Castro's own$/m);
+		expect(readlinkSync(join(bin, "rg"))).toMatch(new RegExp(`^${tools}/ripgrep@[^/]+/rg$`));
 	});
 
 	test("writes the keys of the version that becomes current, which agents and editor servers read", async ({
@@ -191,10 +207,7 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		);
 	});
 
-	test("says Castro has no releases to update from yet, and where pi comes from", async ({ sandbox }) => {
-		const update = await sandbox.run(["update"]);
-		expect(update.status).toBe(1);
-		expect(update.stderr).toContain("castro update --from <folder> installs a local build");
+	test("says where pi comes from", async ({ sandbox }) => {
 		const pi = await sandbox.run(["update", "pi"]);
 		expect(pi.status).toBe(1);
 		expect(pi.stderr).toContain("pi comes with Castro");

@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
-import { KEYS_STEP_COMMAND } from "../cli/route.ts";
+import { CURRENT_STEP_COMMAND, KEYS_STEP_COMMAND } from "../cli/route.ts";
 import { installEditorPlugins } from "../editor/plugins.ts";
 import { liveEditorServers } from "../editor/server.ts";
 import { readToolLockfile } from "../editor/tools/lockfile.ts";
@@ -184,26 +184,31 @@ async function finishSwitch(layout: InstallLayout, options: InstallerOptions): P
 		logToFile("update", finding.message);
 		if (finding.fixed || !finding.ok) options.log(finding.message);
 	}
-	await writeCurrentKeys(layout, options);
+	await runCurrentStep(layout, options);
 	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)));
 }
 
 /**
- * Has the version that became current write its own keys, since the starter keymap changes with the version, and
- * relays what it says. A version from before the keymap leaves them as they are, and a failure fails no switch.
+ * Has the version that became current write what changes with the version, such as its starter keymap, and relays
+ * what it says. A version from before the current step writes its keys alone, one from before the keymap nothing, and
+ * a failure fails no switch.
  */
-async function writeCurrentKeys(layout: InstallLayout, options: InstallerOptions): Promise<void> {
+async function runCurrentStep(layout: InstallLayout, options: InstallerOptions): Promise<void> {
 	const current = readCurrent(layout);
 	if (!current) return;
+	let step: string[];
 	try {
-		if (!readCastroPackage(versionDir(layout, current)).writesKeys) return;
+		const pkg = readCastroPackage(versionDir(layout, current));
+		if (pkg.currentStep) step = [CURRENT_STEP_COMMAND];
+		else if (pkg.writesKeys) step = [KEYS_STEP_COMMAND, "installed"];
+		else return;
 	} catch {
 		return;
 	}
 	const script = join(versionDir(layout, current), "bin", "castro.js");
 	const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
 		(resolve) => {
-			const child = spawn(versionNode(layout, current), [script, KEYS_STEP_COMMAND, "installed"], {
+			const child = spawn(versionNode(layout, current), [script, ...step], {
 				env: { ...(options.env ?? process.env), HOME: layout.home },
 				stdio: ["ignore", "pipe", "pipe"],
 			});
@@ -220,8 +225,9 @@ async function writeCurrentKeys(layout: InstallLayout, options: InstallerOptions
 		},
 	);
 	for (const line of stdout.split("\n").filter(Boolean)) options.log(line);
-	if (status !== 0)
-		options.log(`Castro ${current} could not write its keys: ${stderr.trim() || `it exited with ${status}`}`);
+	if (status !== 0) {
+		options.log(`Castro ${current} could not finish becoming current: ${stderr.trim() || `it exited with ${status}`}`);
+	}
 }
 
 function writeLauncher(layout: InstallLayout): void {

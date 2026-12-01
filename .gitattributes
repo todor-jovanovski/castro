@@ -1,0 +1,5 @@
+# Text files keep LF on every platform.
+* text=auto eol=lf
+
+# Castro's patch to pi's build script keeps the whitespace of the lines it patches, which git would flag.
+build/pi/**/castro.patch -whitespace

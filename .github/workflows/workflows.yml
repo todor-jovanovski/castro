@@ -1,0 +1,40 @@
+# The workflows themselves: actionlint for mistakes, and zizmor for what would let a pull request, a dependency or a
+# compromised action reach Castro's releases or repository.
+name: Workflows
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/**"]
+  pull_request:
+    paths: [".github/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint the workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # actionlint 1.7.12 does not know GitHub's self-repository syntax ($/...), which zizmor asks for, so it is told to
+      # let it pass until it does.
+      - name: actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" \
+            -ignore 'specifying action "\$/\.github/[^"]+" in invalid format because ref is missing' \
+            -ignore 'reusable workflow call "\$/\.github/[^"]+" at "uses" is not following the format'
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false

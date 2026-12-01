@@ -123,7 +123,11 @@ function fakePackage(
 	node: RuntimePin = pin,
 	editorPlugins = "0123456789abcdef",
 	tools: Record<string, LockedTool> = {},
-	{ herdrPlugin = true, writesKeys = false }: { herdrPlugin?: boolean; writesKeys?: boolean } = {},
+	{
+		herdrPlugin = true,
+		writesKeys = false,
+		currentStep = false,
+	}: { herdrPlugin?: boolean; writesKeys?: boolean; currentStep?: boolean } = {},
 ): CastroPackage {
 	const dir = join(root, "packages", build);
 	mkdirSync(join(dir, "bin"), { recursive: true });
@@ -147,7 +151,7 @@ function fakePackage(
 			name: "castro",
 			version: "0.1.0",
 			type: "module",
-			castro: { build, node, neovim: neovim.pin, editorPlugins, writesKeys },
+			castro: { build, node, neovim: neovim.pin, editorPlugins, writesKeys, currentStep },
 		}),
 	);
 	writeFileSync(
@@ -155,6 +159,7 @@ function fakePackage(
 		`import { readFileSync } from "node:fs";
 const { castro } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 if (process.argv[2] === "__keys") console.log("wrote the keys of " + castro.build + " in " + process.env.HOME);
+else if (process.argv[2] === "__current") console.log("became current: " + castro.build + " in " + process.env.HOME);
 else console.log(process.argv[2] === "--version" ? "castro " + castro.build : "ran " + castro.build + " " + process.argv.slice(2).join(" "));
 `,
 	);
@@ -212,15 +217,22 @@ describe("installVersion", SPAWNS, () => {
 		expect(runCastro().stdout).toBe("ran 0.1.0+bbbbbbb \n");
 	});
 
-	it("has the version that becomes current write its own keys, and leaves them to one from before the keymap", async () => {
+	it("has the version that becomes current write what changes with it, as far as that version knows how", async () => {
+		const becameCurrent = (build: string) => `became current: ${build} in ${home}`;
 		const wroteKeys = (build: string) => `wrote the keys of ${build} in ${home}`;
-		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", pin, undefined, {}, { writesKeys: true }), options());
-		expect(lines).toContain(wroteKeys("0.1.0+aaaaaaa"));
+		const current = { writesKeys: true, currentStep: true };
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa", pin, undefined, {}, current), options());
+		expect(lines).toContain(becameCurrent("0.1.0+aaaaaaa"));
 		lines = [];
-		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
-		expect(lines.filter((line) => line.startsWith("wrote the keys"))).toEqual([]);
+		// From before the current step, it writes its keys alone.
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb", pin, undefined, {}, { writesKeys: true }), options());
+		expect(lines).toContain(wroteKeys("0.1.0+bbbbbbb"));
+		lines = [];
+		// From before the keymap, nothing.
+		await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
+		expect(lines.filter((line) => line.startsWith("wrote the keys") || line.startsWith("became"))).toEqual([]);
 		await rollback(layout, options());
-		expect(lines).toContain(wroteKeys("0.1.0+aaaaaaa"));
+		expect(lines).toContain(wroteKeys("0.1.0+bbbbbbb"));
 	});
 
 	it("says there is nothing to roll back to after the first install", async () => {

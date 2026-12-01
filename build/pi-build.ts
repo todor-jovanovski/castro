@@ -13,6 +13,8 @@ export interface PiBuild {
 	installDir: string;
 	/** pi's build script with Castro's patch applied. */
 	scriptPath: string;
+	/** pi's license, from its repository at the pinned tag. */
+	licensePath: string;
 }
 
 const piSourcesDir = join(repoDir, "build", "pi");
@@ -41,7 +43,9 @@ export function preparePiBuild(): PiBuild {
 	}
 	const scriptPath = join(versionWorkDir, "build-coding-agent-bundle.mjs");
 	writeFileSync(scriptPath, patchedBuildScript(sourceDir, version));
-	return { version, installDir, scriptPath };
+	const licensePath = join(sourceDir, "LICENSE");
+	if (!existsSync(licensePath)) throw new Error(`build/pi/${version} has no LICENSE from pi's repository`);
+	return { version, installDir, scriptPath, licensePath };
 }
 
 /** Runs pi's patched build script into bundleDir, with Castro's code in the main build or, for the reproduction check, without. */

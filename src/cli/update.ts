@@ -1,9 +1,16 @@
 import { resolve } from "node:path";
 import { styleText } from "node:util";
+// Static rather than imported where used: esbuild gives a CommonJS package imported dynamically no named exports, and
+// this module itself loads only for castro update and castro rollback.
+import { getTrustedRoot } from "@sigstore/tuf";
 import { herdrCli } from "../herdr/plugin.ts";
-import { readCastroPackage } from "../setup/castro-package.ts";
-import { installLayout } from "../setup/install-layout.ts";
+import { log as logToFile } from "../log.ts";
+import { verifyProvenance } from "../setup/attestation.ts";
+import { readCastroPackage, thisPackageDir } from "../setup/castro-package.ts";
+import { installLayout, readCurrent } from "../setup/install-layout.ts";
 import { installVersion, rollback } from "../setup/installer.ts";
+import { downloadRelease, latestRelease } from "../setup/releases.ts";
+import { compareVersions } from "../setup/versions.ts";
 import { includesCastro, parseUpdateArgs, piUpdateArgs } from "./update-args.ts";
 
 const bold = (text: string) => styleText("bold", text, { stream: process.stdout });
@@ -13,7 +20,8 @@ export const UPDATE_HELP = () => `${bold("Usage:")}
                 [--approve|--no-approve] [--force]
 
 Update Castro, installed packages, or model catalogs.
-Castro brings its own pi and Node, so updating Castro updates them too.
+Castro updates to its newest release, checked against the build provenance CI published with it, and brings its own
+pi, Node and Neovim, so updating Castro updates them too.
 
 ${bold("Options:")}
   --self                  Update Castro only (default when no target is given)
@@ -24,7 +32,7 @@ ${bold("Options:")}
   --from <folder>         Install a local build of Castro, such as dist/castro, as a new version
   -a, --approve           Trust project-local files for this command
   -na, --no-approve       Ignore project-local files for this command
-  --force                 Install the build again even if it is already installed
+  --force                 Install the newest release even when it is no newer than yours, or a build again
 
 ${bold("Short forms:")}
   castro update                      Update Castro only
@@ -77,13 +85,54 @@ export async function runUpdate(args: readonly string[]): Promise<string[] | und
 }
 
 async function updateCastro(from: string | undefined, force: boolean): Promise<void> {
-	if (from === undefined) {
+	const log = (line: string) => console.log(line);
+	if (from !== undefined) {
+		await installVersion(installLayout(), readCastroPackage(resolve(from)), { force, log, herdr: herdrCli() });
+		return;
+	}
+	await updateFromRelease(force, log);
+}
+
+/**
+ * Installs the newest release when it is newer than the current version, or whatever it is with --force, once its
+ * package matches the build provenance published beside it (ADR-0021).
+ */
+async function updateFromRelease(force: boolean, log: (line: string) => void): Promise<void> {
+	const layout = installLayout();
+	const running = readCastroPackage(thisPackageDir());
+	if (!running.releases) {
 		throw new Error(
-			"Castro has no published releases to update from yet; castro update --from <folder> installs a local build.",
+			"This build of Castro names nowhere to update from; castro update --from <folder> installs a build.",
 		);
 	}
-	const pkg = readCastroPackage(resolve(from));
-	await installVersion(installLayout(), pkg, { force, log: (line) => console.log(line), herdr: herdrCli() });
+	const current = readCurrent(layout) ?? running.build;
+	const latest = await latestRelease(running.releases);
+	if (!latest) {
+		log(`Castro has no releases yet; ${current} stays current.`);
+		return;
+	}
+	if (!force && compareVersions(latest.version, current) <= 0) {
+		const message =
+			current === latest.version
+				? `Castro ${current} is the newest release.`
+				: `Castro ${current} is as new as the newest release, ${latest.version}, or newer; castro update --force installs that release.`;
+		logToFile("update", `checked the releases: ${message}`);
+		log(message);
+		return;
+	}
+	const trustedRoot = await getTrustedRoot({ cachePath: layout.sigstoreDir });
+	const downloaded = await downloadRelease(
+		running.releases,
+		latest,
+		(bundle, expected) => verifyProvenance(bundle, expected, trustedRoot),
+		{ log },
+	);
+	try {
+		logToFile("update", `verified the build provenance of release ${latest.tag} of ${running.releases.repository}`);
+		await installVersion(layout, downloaded.pkg, { force, log, herdr: herdrCli() });
+	} finally {
+		downloaded.dispose();
+	}
 }
 
 export async function runRollback(args: readonly string[]): Promise<void> {

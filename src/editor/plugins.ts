@@ -258,7 +258,8 @@ export function runNeovim(
 			clearTimeout(timer);
 			reject(new Error(`${options.what} could not start Neovim: ${error.message}`));
 		});
-		child.once("exit", (code, signal) => {
+		// "close" rather than "exit", which can come before the last of what Neovim printed has been read.
+		child.once("close", (code, signal) => {
 			clearTimeout(timer);
 			if (code === 0) return resolve();
 			const why =

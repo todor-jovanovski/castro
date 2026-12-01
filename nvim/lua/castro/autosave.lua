@@ -13,8 +13,9 @@ local tell = require("castro.tell")
 
 local M = {}
 
---- How long after the last change to a file it is saved.
-local DELAY_MS = 1000
+--- How long after the last change to a file it is saved; a test that checks the saves made at once lengthens it, so
+--- only those can save.
+M.delay_ms = 1000
 
 ---@type table<integer, integer> when each watched buffer last changed, in milliseconds of Neovim's monotonic clock
 local changed_at = {}
@@ -110,7 +111,7 @@ local function save_due()
     elseif tried[buffer] == vim.api.nvim_buf_get_changedtick(buffer) then
       changed_at[buffer] = nil
     else
-      local left = at + DELAY_MS - now_ms()
+      local left = at + M.delay_ms - now_ms()
       -- Not in the middle of a mapping, an operator or insert-mode completion, which a write could disturb.
       if left <= 0 and not vim.fn.state():match("[moa]") and not save(buffer) then
         changed_at[buffer] = nil
@@ -126,7 +127,7 @@ end
 ---@param buffer integer
 local function changed(buffer)
   changed_at[buffer] = now_ms()
-  if not timer:is_active() then timer:start(DELAY_MS, 0, vim.schedule_wrap(save_due)) end
+  if not timer:is_active() then timer:start(M.delay_ms, 0, vim.schedule_wrap(save_due)) end
 end
 
 --- Watches a file buffer for changes, whatever makes them.

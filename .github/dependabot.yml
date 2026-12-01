@@ -1,0 +1,35 @@
+# Castro's own npm packages and the Actions its workflows use, moved by Dependabot under the upgrade job's rules
+# (ADR-0021): a pull request that merges itself once CI passes (dependabot-auto-merge.yml), but a major version waits.
+# pi's packages, and those Castro shares with pi at pi's versions, move with pi's build script in the upgrade job.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: daily
+    # A week for a compromised release to be found out before it is proposed.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "@earendil-works/*"
+      - dependency-name: proper-lockfile
+      - dependency-name: typebox
+      - dependency-name: undici
+      # Node's types follow the major version of Node Castro runs on.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+    groups:
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/*]
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        update-types: [minor, patch]

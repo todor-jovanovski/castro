@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { castroHelp } from "./help.ts";
 
-// The Commands section of pi 1.6.1's help, as pi prints it under the name castro.
+// The Commands section of pi's help as it was when this test was written, as pi prints it under the name castro.
 const piHelp = `castro - AI coding assistant with read, bash, edit, write tools
 
 Commands:

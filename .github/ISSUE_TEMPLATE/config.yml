@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/todor-jovanovski/castro/security/advisories/new
+    about: Report it privately, as SECURITY.md describes, never in a public issue.

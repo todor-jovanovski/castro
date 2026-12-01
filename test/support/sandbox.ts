@@ -49,9 +49,10 @@ export class CastroSandbox {
 			HOME: this.home,
 			TMPDIR: temp,
 			LANG: "en_US.UTF-8",
-			// No network and no telemetry from tests.
+			// No network and no telemetry from tests, and Castro's releases from a stand-in for GitHub or nowhere.
 			PI_OFFLINE: "1",
 			PI_TELEMETRY: "0",
+			CASTRO_RELEASES_URL: "http://127.0.0.1:1",
 		};
 	}
 

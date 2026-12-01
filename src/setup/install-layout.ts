@@ -10,6 +10,8 @@
 //     running/<pid>            the version each running castro loads pi's files from, so pruning keeps it
 //     staging/                 versions and runtimes being installed
 //     update.lock              held by castro update and castro rollback
+//     sigstore/                Sigstore's trust root, which castro update checks releases against, as TUF keeps it
+//     release-check.json       what the last check for a newer release found, and when
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH
 //   ~/.castro/tools/<name>@<version>+<hash>/  a tool Castro configures, shared by the versions that pin it (ADR-0018)
 //   ~/.castro/tools/mason/<package>@<version>/  a language server you added, in a mason root of its own
@@ -39,6 +41,10 @@ export interface InstallLayout {
 	runningDir: string;
 	stagingDir: string;
 	lockFile: string;
+	/** Sigstore's trust root, as its TUF client keeps it. */
+	sigstoreDir: string;
+	/** What the last check for a newer release found, and when. */
+	releaseCheck: string;
 	/** The link on the PATH. */
 	entryPoint: string;
 	toolsDir: string;
@@ -62,6 +68,8 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		runningDir: join(root, "running"),
 		stagingDir: join(root, "staging"),
 		lockFile: join(root, "update.lock"),
+		sigstoreDir: join(root, "sigstore"),
+		releaseCheck: join(root, "release-check.json"),
 		entryPoint: join(home, ".local", "bin", "castro"),
 		toolsDir: join(home, ".castro", "tools"),
 		languageServers: join(home, ".castro", "language-servers.json"),

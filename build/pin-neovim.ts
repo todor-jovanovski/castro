@@ -39,8 +39,12 @@ for (const file of readdirSync(dir)) rmSync(join(dir, file));
 writeFileSync(join(dir, `${version}.json`), `${JSON.stringify(pin, null, "\t")}\n`);
 console.log(`Pinned Neovim ${version}'s macOS downloads in build/neovim/${version}.json`);
 
+/** GitHub's API, with the token in GITHUB_TOKEN when there is one, as in CI, whose shared addresses use up its limit. */
 async function getJson(url: string): Promise<unknown> {
-	const response = await fetch(url, { headers: { accept: "application/vnd.github+json" } });
+	const token = process.env.GITHUB_TOKEN;
+	const response = await fetch(url, {
+		headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+	});
 	if (!response.ok) throw new Error(`Could not read ${url}: HTTP ${response.status}`);
 	return response.json();
 }

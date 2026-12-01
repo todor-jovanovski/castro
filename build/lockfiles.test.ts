@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pluginLockfile } from "../src/editor/plugins.ts";
 import { readToolLockfile, toolLockfilePath } from "../src/editor/tools/lockfile.ts";
+import { readCiTools } from "./ci-tools.ts";
 import { repoDir } from "./paths.ts";
 import { PLUGIN_FILE_SOURCES, TOOL_SOURCES } from "./tool-sources.ts";
 
@@ -18,6 +19,20 @@ describe("the repository's lockfiles", () => {
 		const { plugins } = JSON.parse(readFileSync(pluginLockfile(repoDir), "utf8")) as { plugins: object };
 		for (const plugin of Object.keys(readToolLockfile(repoDir).pluginFiles))
 			expect(Object.keys(plugins)).toContain(plugin);
+	});
+
+	it("pin for CI the oldest herdr the plugin supports, and an SDK the C# fixture takes", () => {
+		const manifest = readFileSync(join(repoDir, "herdr-plugin", "herdr-plugin.toml"), "utf8");
+		const minimum = /^min_herdr_version = "([^"]+)"$/m.exec(manifest)?.[1];
+		const tools = readCiTools();
+		expect(tools.herdrMinimum.version).toBe(minimum);
+		const { sdk } = JSON.parse(readFileSync(join(repoDir, "test", "fixtures", "csharp", "global.json"), "utf8")) as {
+			sdk: { version: string; rollForward: string };
+		};
+		expect(sdk.rollForward).toBe("latestFeature");
+		const [fixtureMajor, fixtureMinor] = sdk.version.split(".");
+		const [major, minor] = tools.dotnetSdk.split(".");
+		expect([major, minor]).toEqual([fixtureMajor, fixtureMinor]);
 	});
 
 	it("are refused when an entry could write outside its folder or has no hash", () => {

@@ -1,0 +1,30 @@
+# Dependabot's pull requests merge themselves once CI passes, as the upgrade job's do, but for a major version, which
+# waits for you (ADR-0021).
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: merge once CI passes
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'todor-jovanovski/castro'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # merges the pull request
+      pull-requests: write # turns on its auto-merge
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

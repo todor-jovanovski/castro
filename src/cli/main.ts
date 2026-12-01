@@ -42,9 +42,9 @@ switch (routeCommand(args)) {
 		await runKeys(args.slice(1));
 		break;
 	}
-	case "keys-step": {
-		const { runKeysStep } = await import("./keys-step.ts");
-		await runKeysStep(args.slice(1));
+	case "current-step": {
+		const { runCurrentStep } = await import("./current-step.ts");
+		await runCurrentStep(args);
 		break;
 	}
 	case "editor-step": {
@@ -88,7 +88,26 @@ async function offerPlaces(): Promise<void> {
 }
 
 async function startPi(piArgs: string[]): Promise<void> {
+	await linkSearchTools(piArgs);
 	prepareForPi();
 	const { runPi } = await import("../agent/run-pi.ts");
 	await runPi(piArgs);
+}
+
+/**
+ * Links pi's ripgrep and fd to this version's own before pi looks for them, which it does as it starts, installing
+ * them first unless pi runs offline; one that fails leaves pi to find them as it would.
+ */
+async function linkSearchTools(piArgs: readonly string[]): Promise<void> {
+	const { linkSearchTools, thisVersionSearchTools } = await import("../agent/search-tools.ts");
+	const { log } = await import("../log.ts");
+	try {
+		const offline = piArgs.includes("--offline") || /^(1|true|yes)$/i.test(process.env.PI_OFFLINE ?? "");
+		const target = thisVersionSearchTools({ install: !offline, log: (line) => console.error(line) });
+		if (!target) return;
+		const finding = await linkSearchTools(target);
+		if (finding.fixed || !finding.ok) log("agent", finding.message);
+	} catch (error) {
+		log("agent", `linking pi's ripgrep and fd failed: ${(error as Error).message}`);
+	}
 }

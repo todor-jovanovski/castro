@@ -88,18 +88,20 @@ describe("autosave", () => {
 		writeFileSync(first, "1\n");
 		writeFileSync(second, "2\n");
 		const { ui } = await attach(editorServer.socketPath);
+		// Saves a minute after a change, so only the saves made at once can save within the test.
+		await editor.request("nvim_exec_lua", ["require('castro.autosave').delay_ms = 60000", []]);
 		await editor.request("nvim_command", [`edit ${first}`]);
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["left"]]);
 		await editor.request("nvim_command", [`edit ${second}`]);
-		await waitFor("The buffer left to be saved", () => read(first) === "left\n", 800);
+		await waitFor("The buffer left to be saved", () => read(first) === "left\n");
 
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["unfocused"]]);
 		await ui.request("nvim_ui_set_focus", [false]);
-		await waitFor("The change to be saved as the editor lost focus", () => read(second) === "unfocused\n", 800);
+		await waitFor("The change to be saved as the editor lost focus", () => read(second) === "unfocused\n");
 
 		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["detached"]]);
 		await ui.close();
-		await waitFor("The change to be saved as the editor detached", () => read(second) === "detached\n", 800);
+		await waitFor("The change to be saved as the editor detached", () => read(second) === "detached\n");
 	});
 
 	test("never saves over a file that changed on disk, nor one it may not write or a buffer with no file", async ({

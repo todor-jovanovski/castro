@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in Castro does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short and in your own words; [CONTRIBUTING.md](https://github.com/todor-jovanovski/castro/blob/main/CONTRIBUTING.md) says why.
+        Report a vulnerability privately instead, as [SECURITY.md](https://github.com/todor-jovanovski/castro/blob/main/SECURITY.md) describes.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include any error message, and the lines of `~/.castro/logs/castro.log` from that moment.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: version
+    attributes:
+      label: Versions
+      description: What `castro --version` prints, your macOS version, and your terminal and herdr versions.
+      render: text
+    validations:
+      required: true

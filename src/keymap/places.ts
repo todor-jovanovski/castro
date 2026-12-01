@@ -3,7 +3,8 @@
 // lives in Castro's agent folder, where pi reads it.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { castroAgentDir } from "../setup/agent-dir.ts";
 import { readJsonObject, updateJsonObject } from "../setup/json-file.ts";
 
 export function keymapFilePath(home: string = homedir()): string {
@@ -43,13 +44,6 @@ export function keysPaths(home: string = homedir(), env: NodeJS.ProcessEnv = pro
 		piKeybindings: join(castroAgentDir(home, env), "keybindings.json"),
 		lock: join(dir, "write.lock"),
 	};
-}
-
-/** Castro's agent folder as pi finds it: CASTRO_CODING_AGENT_DIR when set, as pi's piConfig names it, or ~/.castro/agent. */
-function castroAgentDir(home: string, env: NodeJS.ProcessEnv): string {
-	const configured = env.CASTRO_CODING_AGENT_DIR;
-	if (!configured) return join(home, ".castro", "agent");
-	return configured === "~" || configured.startsWith("~/") ? join(home, configured.slice(1)) : resolve(configured);
 }
 
 /** What Castro remembers about the key settings it wrote. */

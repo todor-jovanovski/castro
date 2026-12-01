@@ -117,16 +117,17 @@ The review had the agent connect again to an editor server too busy to take it, 
 
 ### 8. Releases and upgrades
 
-- The repository public before the first release, MIT-licensed, with CI on every push and pull request on both Macs, the end-to-end level again on the oldest herdr the plugin supports, and `install.sh` run from scratch under a throwaway home.
+- The repository public before the first release, MIT-licensed, with CI on every push to `main` and every pull request on both Macs, the end-to-end level again on the oldest herdr the plugin supports, and `install.sh` run from scratch under a throwaway home.
   CI's first run since milestone 4 failed where a clean Mac differs from yours, and the milestone fixes it: pi's `grep` found no ripgrep, and Roslyn did not load the C# fixture's solutions.
 - Releases as the spec's "Releases and updates" section describes ([ADR-0021](adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)): `npm run release`, and the release workflow publishing the package CI tested, with its attestation, notes, license notices and `install.sh`.
-- `castro update` from the newest release, checked against GitHub's SHA-256 and the attestation, and the notice of a newer release when an agent starts.
+- `castro update` from the newest release, read from GitHub's release pages and checked against the build provenance published beside it, and the notice of a newer release when an agent starts.
 - The agent's `grep` and `find` on Castro's own ripgrep and fd, linked into pi's bin folder by every install, update and rollback.
-- The upgrade job, daily: one pull request per upgrade, for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry, herdr and the .NET SDK, merging itself once CI passes, but for a new major version of Node or .NET or a new minor version of Neovim; Dependabot for Castro's own npm packages and the workflows' Actions.
+- The upgrade job, daily: one pull request per upgrade, for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry, herdr and the .NET SDK, merging itself once CI passes, but for a new major version of Node or .NET or a new minor version of Neovim; Dependabot for Castro's own npm packages and the workflows' Actions; a daily audit of the packages Castro ships; and the workflows linted by actionlint and zizmor.
+- What an open-source repository needs: a security policy, contribution guidelines, issue and pull request templates, and the README's install instructions.
 - Before it goes public, at the end of the milestone: a review of all the code for vulnerabilities and unwanted mentions, and your employer's names taken out of the files and out of history with `git filter-repo`, its constraint in `AGENTS.md` moving to your own instructions outside the repository; the force-push and making it public are yours.
 - Once it is public: the GitHub settings the flow needs, applied once you agree (the rule on `main`, auto-merge, workflows allowed to open pull requests, merged branches deleted), then your first release, v0.1.0.
   The check installs it with `castro update --force` over your local build of 0.1.0, runs `install.sh` under a throwaway home and runs the upgrade job, verified from Castro's log and GitHub.
-  Attestations and auto-merge work only on a public repository, so until then the tests cover them with a recorded attestation and a local stand-in for GitHub's API.
+  Attestations and auto-merge work only on a public repository, so until then the tests cover them with a recorded attestation and a local stand-in for GitHub's release pages.
 - The automated upgrade job for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry.
 
 ### 9. A complete TUI revamp
@@ -166,7 +167,7 @@ docs/
   C# runs against a real Roslyn and a fixture in `test/fixtures/csharp`: three projects without package references, so they restore offline, one solution in each of the three formats, a file in none, and a `global.json` pinning the SDK.
 - End-to-end tests: a throwaway herdr server and session under a throwaway home folder, so the plugin they register never reaches your sessions; herdr's CLI drives panes, and mouse clicks are sent to a nested client as terminal mouse reports.
 - The full suite runs locally before every commit.
-- CI runs all four levels on GitHub's hosted macOS runners, Apple silicon and Intel, on every push, pull request and release tag and on the upgrade job's branches, installing pinned versions of Node, herdr and .NET on a clean Mac each time; the end-to-end level runs again on the oldest herdr the plugin supports.
+- CI runs all four levels on GitHub's hosted macOS runners, Apple silicon and Intel, on every push to `main`, every pull request and release tag and on the upgrade job's branches, installing pinned versions of Node, herdr and .NET on a clean Mac each time; the end-to-end level runs again on the oldest herdr the plugin supports.
   The tests themselves download Castro's Neovim, plugins and tools and check them against their pins, as installing Castro does, with nothing cached in CI so a broken install cannot hide; locally they are kept in `.build`, keyed by their pins.
 
 ## Where the Phase 0 findings land

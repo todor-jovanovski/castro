@@ -7,12 +7,14 @@ import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
+import { releaseNotice } from "./release-notice.ts";
 
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
 export function castroExtension(pi: ExtensionAPI): void {
 	herdrReporting(pi);
 	agentAndEditor(pi);
 	checkOnce(pi);
+	releaseNotice(pi);
 }
 
 let checked = false;
