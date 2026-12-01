@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 6 are done, and milestone 7 is next.
+Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 7 are done, and milestone 8 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -109,6 +109,11 @@ The check also had the beside action's log line say what it did.
 - The location line, pushed by the editor server as it changes and shown in the status line, and unfocused, toggled by a key of the keymap's agent section and kept in the session.
 - Sending the selection, the errors under the cursor or the cursor's line from the editor into the next message of the agent the switch would go to, which sending a message from an agent now makes its herdr workspace's last agent.
 - The decisions are in the spec's "Agent and editor" and "Keybindings" sections.
+
+Done: everything above, with its tests at every level and the [findings](SPEC.md#findings).
+The check ran your steps against the installed build in a throwaway herdr session, through a herdr client in a pseudo-terminal that sent the keys as WezTerm sends them and Ctrl+clicked as a terminal reports it, with pi's scripted test model in place of yours; milestone 6's probe had shown WezTerm sending Ctrl+Option chords with a letter, and with Shift, that way.
+It saw the location line added, left out when nothing moved and said once when unfocused, the usages and diagnostics tools answer, Ctrl+clicks on a usage, on a reference in the agent's text and on a read header open the editor at their line while a plain click opens nothing, and the selection, an error and, with no agent, a new agent take what the editor sent, as Castro's log shows.
+The review had the agent connect again to an editor server too busy to take it, the send step give up on one that does not answer, and the tools say when a file does not exist; the build found that editors did not always come back after herdr restarted on a busy Mac, and, once a cleaner had emptied the build caches, that a vtsls just started answers from the file alone, so the tools wait for its first diagnostics of the file.
 
 ### 8. Releases and upgrades
 
