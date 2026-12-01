@@ -66,10 +66,12 @@ The tag runs [release.yml](../.github/workflows/release.yml):
 3. GitHub's attest action signs the package's build provenance through Sigstore, as release.yml at that tag, and the release is published with the package, the provenance as `castro-<version>.tar.gz.sigstore.json`, and `install.sh`, as a draft first and then for real, by a job that runs neither npm nor the repository's code.
 
 `castro update` verifies that provenance against Sigstore's trust root before it installs a release, and `install.sh` checks the package and Node against the hashes written into it.
+When the suite fails on a tag, nothing is published: fix it on `main`, delete the tag (`git push --delete origin v<version>` and `git tag --delete v<version>`) and cut the release again; a run that failed after the suite can be run again from GitHub.
 
 ## Upgrades
 
-[upgrade.yml](../.github/workflows/upgrade.yml) runs `npm run upgrade -- <component>` for each component daily, on a clean Mac, in a job that can only read, and proposes each upgrade with [propose-upgrade.ts](propose-upgrade.ts) as a pull request on the branch `upgrade/<component>`, which merges itself once CI passes on it, but for those that wait for you:
+[upgrade.yml](../.github/workflows/upgrade.yml) runs `npm run upgrade -- <component>` for each component daily, on a clean Mac, in a job that can only read, and proposes each upgrade with [propose-upgrade.ts](propose-upgrade.ts) as a pull request on the branch `upgrade/<component>`, which merges itself once CI passes on it, but for those that wait for you.
+Proposing refuses a change beyond what the component moves, since preparing it ran code the upgrade brought, and closes the pull request of a component found at its newest version:
 
 - `pi`: pi's newest release, its build script, installer lockfile and license from its tag, and the packages Castro shares with pi at pi's versions; the pull request says whether Castro's patch still applies, with pi's change to the script when it does not.
 - `node` and `node-major`: the newest Node of the major version Castro runs on, pinned by `npm run pin-node`, and the newest LTS of a newer major version, which waits.
@@ -81,7 +83,18 @@ The tag runs [release.yml](../.github/workflows/release.yml):
 `npm run upgrade -- <component>` does the same in your checkout, leaving the change for you to commit.
 Dependabot moves Castro's own npm packages and the workflows' Actions under the same rules, but for pi's packages and the ones Castro shares with pi, which the `pi` upgrade moves.
 
+## Audit
+
+`npm run audit`, which [audit.yml](../.github/workflows/audit.yml) runs daily, checks the npm packages Castro ships against known vulnerabilities: Castro's own production dependencies, and pi's, as the installer lockfile its bundle is built from pins them.
+It fails on an advisory unless `audit-exceptions.json` records why it does not reach Castro and until when, and names the exceptions that no longer appear, so they can go.
+pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's lockfile moves.
+
 ## CI's tools
 
 `ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
+
+## GitHub's settings
+
+`node build/github-settings.ts` prints the settings the public repository needs, and `--apply` sets them through `gh`: the rule that `main` takes only what passed CI on a branch up to date with it, release tags that only you create, auto-merge and squash merges, Actions limited to GitHub's own and the two others the workflows use, pinned to a commit, private vulnerability reporting, Dependabot's alerts and security updates, secret scanning, CodeQL and immutable releases.
+They apply to a public repository only, since GitHub keeps rulesets, auto-merge and attestations from private ones on its free plan.

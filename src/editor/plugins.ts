@@ -258,13 +258,20 @@ export function runNeovim(
 			clearTimeout(timer);
 			reject(new Error(`${options.what} could not start Neovim: ${error.message}`));
 		});
-		// "close" rather than "exit", which can come before the last of what Neovim printed has been read.
-		child.once("close", (code, signal) => {
+		child.once("exit", (code, signal) => {
 			clearTimeout(timer);
 			if (code === 0) return resolve();
 			const why =
 				signal === "SIGKILL" ? `took longer than ${options.timeoutMs / 1000} s` : `failed (${code ?? signal})`;
-			reject(new Error(`${options.what} ${why}${printed.trim() ? `:\n${printed.trim()}` : ""}`));
+			// What Neovim printed last can still be on its way when it exits; a program it started may hold the pipes
+			// open, so that wait is short.
+			const ended = [child.stdout, child.stderr].map(
+				(stream) =>
+					new Promise((resolve) => (stream.readableEnded ? resolve(undefined) : stream.once("close", resolve))),
+			);
+			Promise.race([Promise.all(ended), new Promise((resolve) => setTimeout(resolve, 1000))]).then(() =>
+				reject(new Error(`${options.what} ${why}${printed.trim() ? `:\n${printed.trim()}` : ""}`)),
+			);
 		});
 	});
 }

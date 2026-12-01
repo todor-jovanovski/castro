@@ -163,10 +163,20 @@ export async function download(url: string, path: string): Promise<string> {
 	return hash.digest("hex");
 }
 
+/** What failed, with the cause a failed fetch hides behind "fetch failed". */
+export function reason(error: unknown): string {
+	const { message, cause } = error as Error & { cause?: unknown };
+	if (error instanceof Error && error.name === "TimeoutError") return "it did not answer in time";
+	const detail = cause instanceof Error ? cause.message : undefined;
+	return detail && detail !== message ? `${message} (${detail})` : message;
+}
+
 async function openDownload(url: string): Promise<Readable> {
 	if (url.startsWith("file:")) return createReadStream(fileURLToPath(url));
 	// HTTP_PROXY, HTTPS_PROXY and NO_PROXY, as pi's own requests use them.
-	const response = await fetch(url, { dispatcher: new EnvHttpProxyAgent() });
+	const response = await fetch(url, { dispatcher: new EnvHttpProxyAgent() }).catch((error: unknown) => {
+		throw new Error(`Could not download ${url}: ${reason(error)}`);
+	});
 	if (!response.ok || !response.body) throw new Error(`Could not download ${url}: HTTP ${response.status}`);
 	return Readable.fromWeb(response.body);
 }

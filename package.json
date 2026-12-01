@@ -35,7 +35,8 @@
 		"lock-plugins": "node build/lock-plugins.ts",
 		"lock-tools": "node build/lock-tools.ts",
 		"release": "node build/release.ts",
-		"upgrade": "node build/upgrade.ts"
+		"upgrade": "node build/upgrade.ts",
+		"audit": "node build/audit.ts"
 	},
 	"dependencies": {
 		"@earendil-works/pi-ai": "1.6.1",

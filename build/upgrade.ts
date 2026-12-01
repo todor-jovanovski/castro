@@ -1,6 +1,7 @@
 // npm run upgrade -- <component> [--summary <file>]: moves one thing Castro pins, or CI tests with, to its newest
 // version (ADR-0021), leaving the change in the checkout. The upgrade workflow writes its title, description and
-// whether it waits for you into the summary file, and build/propose-upgrade.ts proposes it as a pull request.
+// whether it waits for you, or that it is at its newest version, into the summary file, and build/propose-upgrade.ts
+// proposes it as a pull request, or closes the one left open.
 //   pi            pi's newest release: its build script, installer lockfile and license at its tag, the packages
 //                 Castro shares with it at pi's versions, and whether Castro's patch still applies (ADR-0014)
 //   node          the newest Node of the major version Castro runs on (ADR-0016)
@@ -58,11 +59,10 @@ if (
 	process.exit(2);
 }
 const upgrade = await apply(component);
-if (!upgrade) {
-	console.log(`${component} is at its newest version.`);
-} else {
-	console.log(upgrade.title);
-	if (summaryFile) writeFileSync(summaryFile, `${JSON.stringify({ component, ...upgrade }, null, "\t")}\n`);
+console.log(upgrade ? upgrade.title : `${component} is at its newest version.`);
+if (summaryFile) {
+	const summary = upgrade ? { component, ...upgrade } : { component, upToDate: true };
+	writeFileSync(summaryFile, `${JSON.stringify(summary, null, "\t")}\n`);
 }
 
 function apply(which: Component): Promise<Upgrade | undefined> {

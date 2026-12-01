@@ -1,0 +1,27 @@
+{
+	"GHSA-ghv9-86vm-4v8m": {
+		"package": "cross-spawn",
+		"reason": "pi and pi's MCP client spawn programs with cross-spawn 7.0.6, whose command injection happens only on Windows, when spawning batch files; Castro runs on macOS only.",
+		"until": "pi moves to cross-spawn 7.1.0 or later"
+	},
+	"GHSA-cf2h-pxjq-68xw": {
+		"package": "minimatch",
+		"reason": "pi's find tool, package manager and model resolver compile patterns with minimatch 11.0.3; a long wildcard pattern costs quadratic time, which falls on the session whose settings or agent wrote it.",
+		"until": "pi moves to minimatch 11.0.8 or later"
+	},
+	"GHSA-c859-jr93-m5j4": {
+		"package": "minimatch",
+		"reason": "pi does not call minimatch.escape(), whose output this advisory is about.",
+		"until": "pi moves to minimatch 11.0.8 or later"
+	},
+	"GHSA-hqmv-qgp3-jx75": {
+		"package": "minimatch",
+		"reason": "minimatch's pattern cache grows only with the patterns pi's own session compiles, from your settings and the agent's tool calls.",
+		"until": "pi moves to minimatch 11.0.8 or later"
+	},
+	"GHSA-37g9-w4hg-h9qr": {
+		"package": "ws",
+		"reason": "ws 8.21.0 comes with Google's GenAI SDK, whose WebSocket client connects only to Google's API over TLS; the unbounded pong responses take a server, or someone able to break TLS, sending endless pings.",
+		"until": "pi's lockfile moves to ws 8.23.0 or later"
+	}
+}

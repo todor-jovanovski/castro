@@ -26,4 +26,5 @@ We chose this because every release is then a deliberate act of yours, made only
 - An installed version verifies releases against the repository and workflow it names, so moving the repository or renaming the release workflow needs a release that accepts both names before the move.
 - A new Node major can break the compiled parts of the pi packages that every installed version shares, and a new Neovim minor changes its Lua API and Tree-sitter, so those upgrades open pull requests that wait for whoever finishes them.
 - Public CI runs pull requests from forks without secrets or write access, and Castro's workflows hold no secrets.
-- The jobs that can write the repository or sign run no npm package and none of what an upgrade brings: preparing an upgrade and writing a release's files happen in jobs that can only read.
+- The jobs that can write the repository or sign run no npm package's code and none of what an upgrade brings: preparing an upgrade and writing a release's files happen in jobs that can only read.
+- Code an upgrade brings could change any file while the upgrade is prepared, so proposing it refuses changes beyond what its component moves, since an upgrade merges into `main` without you.

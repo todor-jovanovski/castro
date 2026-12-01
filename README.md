@@ -52,6 +52,7 @@ The first test run downloads the macOS builds of Castro's pinned Node and Neovim
   `npm run lock-tools -- <tool>...` pins only the tools named and keeps the rest of the lockfile as it is, as when a tool is added to `build/tool-sources.ts`; `-- --tools` pins the tools and mason's registry alone, and `-- --plugins` the parsers and plugin files alone.
 - `npm run upgrade -- <component>` moves one thing Castro pins, or CI tests with, to its newest version, as the daily upgrade workflow does; [build/README.md](build/README.md) lists the components.
 - `npm run release -- <patch|minor|major|version>` cuts a release, as [build/README.md](build/README.md) describes.
+- `npm run audit` checks the packages Castro ships against known vulnerabilities, as the daily audit workflow does.
 - `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.
 
 ## License

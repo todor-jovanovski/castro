@@ -10,6 +10,7 @@ import { readCastroPackage, thisPackageDir } from "../setup/castro-package.ts";
 import { installLayout, readCurrent } from "../setup/install-layout.ts";
 import { installVersion, rollback } from "../setup/installer.ts";
 import { downloadRelease, latestRelease } from "../setup/releases.ts";
+import { reason } from "../setup/runtimes.ts";
 import { compareVersions } from "../setup/versions.ts";
 import { includesCastro, parseUpdateArgs, piUpdateArgs } from "./update-args.ts";
 
@@ -120,7 +121,9 @@ async function updateFromRelease(force: boolean, log: (line: string) => void): P
 		log(message);
 		return;
 	}
-	const trustedRoot = await getTrustedRoot({ cachePath: layout.sigstoreDir });
+	const trustedRoot = await getTrustedRoot({ cachePath: layout.sigstoreDir }).catch((error: unknown) => {
+		throw new Error(`Could not fetch Sigstore's trust root, which releases are checked against: ${reason(error)}`);
+	});
 	const downloaded = await downloadRelease(
 		running.releases,
 		latest,

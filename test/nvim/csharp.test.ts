@@ -82,6 +82,33 @@ async function open(editor: EditorConnection, path: string): Promise<number> {
 	return editor.request<number>("nvim_get_current_buf");
 }
 
+/**
+ * Waits for the Roslyn attached to a buffer to load a solution, and fails with what the editor server knows of why it
+ * did not, since only a clean Mac has ever shown that.
+ */
+async function waitForSolution(server: TestEditorServer, editor: EditorConnection, buffer: number, solution: string) {
+	if (await waitFor(editor, ROSLYN_TARGET, [buffer, solution])) return;
+	const state = await editor.request<string>("nvim_exec_lua", [
+		`local buffer = ...
+		local lines = {}
+		for _, client in ipairs(vim.lsp.get_clients()) do
+			table.insert(lines, ('client %s (%d) on buffers %s'):format(client.name, client.id, vim.inspect(vim.tbl_keys(client.attached_buffers))))
+		end
+		table.insert(lines, 'dotnet: ' .. vim.fn.exepath('dotnet') .. ', DOTNET_ROOT ' .. tostring(vim.env.DOTNET_ROOT))
+		table.insert(lines, 'filetype: ' .. vim.bo[buffer].filetype)
+		table.insert(lines, 'messages: ' .. vim.fn.execute('messages'))
+		local log = io.open(vim.lsp.log.get_filename())
+		if log then table.insert(lines, 'lsp.log: ' .. log:read('*a'):sub(-6000)) log:close() end
+		return table.concat(lines, '\n')`,
+		[buffer],
+	]);
+	let castroLog = "";
+	try {
+		castroLog = readFileSync(join(server.home, ".castro", "logs", "castro.log"), "utf8").slice(-4000);
+	} catch {}
+	throw new Error(`Roslyn did not load ${solution}:\n${state}\ncastro.log: ${castroLog}`);
+}
+
 /** The solution the Roslyn attached to a buffer loaded, relative to the shop. */
 const ROSLYN_TARGET = `local client = vim.lsp.get_clients({ bufnr = args[1], name = 'roslyn' })[1]
 	local target = client and require('roslyn.store').get(client.id)
@@ -121,7 +148,7 @@ describe("C# solutions", () => {
 			const editor = await server.connect();
 			await attachEditorAnswering(server, editor, "App.slnx");
 			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
-			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "App.slnx"])).toBe(true);
+			await waitForSolution(server, editor, buffer, "App.slnx");
 			expect(await asked(editor)).toEqual([
 				{
 					prompt: "Which C# solution should shop load?",
@@ -169,7 +196,7 @@ describe("C# solutions", () => {
 			const server = await shopServer({ remember: "Everything.sln" });
 			const editor = await server.connect();
 			const buffer = await open(editor, join(server.home, "shop", "tools", "Tool", "Thing.cs"));
-			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+			await waitForSolution(server, editor, buffer, "Everything.sln");
 		},
 	);
 
@@ -184,7 +211,7 @@ describe("C# solutions", () => {
 			});
 			const oneEditor = await one.connect();
 			const buffer = await open(oneEditor, join(one.home, "shop", "src", "Lib", "Greeter.cs"));
-			expect(await waitFor(oneEditor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+			await waitForSolution(one, oneEditor, buffer, "Everything.sln");
 
 			const none = await shopServer({
 				change: (shop) => {
@@ -207,11 +234,11 @@ describe("C# solutions", () => {
 			const server = await shopServer({ remember: "App.slnx" });
 			const editor = await server.connect();
 			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
-			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "App.slnx"])).toBe(true);
+			await waitForSolution(server, editor, buffer, "App.slnx");
 			await attachEditorAnswering(server, editor, "Everything.sln");
 			await editor.request("nvim_command", ["CastroSolution"]);
 			expect((await asked(editor))[0]?.items[0]).toBe("App.slnx (2 projects)");
-			expect(await waitFor(editor, ROSLYN_TARGET, [buffer, "Everything.sln"])).toBe(true);
+			await waitForSolution(server, editor, buffer, "Everything.sln");
 			const { projectDir } = workspaceOf(join(server.home, "shop"), server.home);
 			expect(JSON.parse(readFileSync(join(projectDir, "csharp.json"), "utf8"))).toEqual({ solution: "Everything.sln" });
 		},

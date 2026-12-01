@@ -97,6 +97,10 @@ jobs:
           version="${TAG#v}"
           release="$RUNNER_TEMP/release"
           cp "$BUNDLE" "$release/castro-$version.tar.gz.sigstore.json"
+          # A draft a failed run left is replaced, so the run can be run again; a published release never is.
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Castro $version" \
             --notes-file "$release/notes.md" \
             "$release/castro-$version.tar.gz" "$release/castro-$version.tar.gz.sigstore.json" "$release/install.sh"

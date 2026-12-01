@@ -12,7 +12,7 @@ Only the newest release gets security fixes; `castro update` installs it.
 
 Report a vulnerability privately through [GitHub's private vulnerability reporting](https://github.com/todor-jovanovski/castro/security/advisories/new), never in a public issue.
 Include what an attacker gains, the steps or a proof of concept, the version (`castro --version`) and anything that limits it.
-Reports are handled as time allows; expect an answer within a week, and a fix, an advisory and credit if you want it once the issue is confirmed.
+Castro is a one-person project, so reports are handled as time allows; a confirmed vulnerability gets a fix and an advisory, with credit if you want it.
 
 ## In scope
 

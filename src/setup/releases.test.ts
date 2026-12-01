@@ -71,6 +71,12 @@ describe("the newest release", () => {
 		expect(await latestRelease(source, { env: env() })).toBeUndefined();
 	});
 
+	it("says why GitHub could not be reached", async () => {
+		await expect(latestRelease(source, { env: { CASTRO_RELEASES_URL: "http://127.0.0.1:1" } })).rejects.toThrow(
+			/^Could not reach GitHub for Castro's newest release: fetch failed \(.+\)$/,
+		);
+	});
+
 	it("fails for a repository GitHub does not show, and a tag that names no version", async () => {
 		server = await startReleasesServer({ repository: "someone/else", latestTag: "v1.0.0" });
 		await expect(latestRelease(source, { env: env() })).rejects.toThrow(

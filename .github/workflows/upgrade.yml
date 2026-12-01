@@ -59,13 +59,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/upgrade/$COMPONENT"
           npm run upgrade -- "$COMPONENT" --summary "$RUNNER_TEMP/upgrade/$COMPONENT/summary.json"
-          if [ -f "$RUNNER_TEMP/upgrade/$COMPONENT/summary.json" ]; then
-            git add --all
-            git diff --cached --binary > "$RUNNER_TEMP/upgrade/$COMPONENT/change.patch"
-          fi
+          git add --all
+          git diff --cached --binary > "$RUNNER_TEMP/upgrade/$COMPONENT/change.patch"
 
-      - if: hashFiles(format('{0}/upgrade/{1}/summary.json', runner.temp, matrix.component)) != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Also when the component is at its newest version, so a pull request left open for it is closed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upgrade-${{ matrix.component }}
           path: ${{ runner.temp }}/upgrade
@@ -103,9 +101,4 @@ jobs:
       - name: Propose the upgrades
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -d "$RUNNER_TEMP/upgrade" ]; then
-            node build/propose-upgrade.ts "$RUNNER_TEMP/upgrade"
-          else
-            echo "Everything is at its newest version."
-          fi
+        run: node build/propose-upgrade.ts "$RUNNER_TEMP/upgrade"

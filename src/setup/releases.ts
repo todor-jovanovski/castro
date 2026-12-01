@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { EnvHttpProxyAgent, fetch } from "undici";
 import type { ExpectedProvenance } from "./attestation.ts";
 import { type CastroPackage, type ReleaseSource, readCastroPackage } from "./castro-package.ts";
-import { download } from "./runtimes.ts";
+import { download, reason } from "./runtimes.ts";
 import { parseVersion } from "./versions.ts";
 
 /** GitHub's web, or a stand-in for it in tests. */
@@ -30,12 +30,17 @@ export interface ReleaseOptions {
 /** The newest release, or undefined when there is none yet. */
 export async function latestRelease(source: ReleaseSource, options: ReleaseOptions = {}): Promise<Release | undefined> {
 	const base = `${githubUrl(options.env ?? process.env)}/${source.repository}/releases`;
-	const response = await fetch(`${base}/latest`, {
-		method: "HEAD",
-		redirect: "manual",
-		dispatcher: new EnvHttpProxyAgent(),
-		signal: options.signal ?? AbortSignal.timeout(30_000),
-	});
+	let response: Awaited<ReturnType<typeof fetch>>;
+	try {
+		response = await fetch(`${base}/latest`, {
+			method: "HEAD",
+			redirect: "manual",
+			dispatcher: new EnvHttpProxyAgent(),
+			signal: options.signal ?? AbortSignal.timeout(30_000),
+		});
+	} catch (error) {
+		throw new Error(`Could not reach GitHub for Castro's newest release: ${reason(error)}`);
+	}
 	// GitHub answers 404 for a repository it does not show, as a private one.
 	if (response.status === 404) throw new Error(`GitHub shows no releases of ${source.repository}`);
 	const location = response.headers.get("location");
