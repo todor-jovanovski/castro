@@ -13,4 +13,4 @@ We chose this for the reasons of [ADR-0016](0016-castro-runs-on-its-own-pinned-n
 
 - Castro's Neovim is never put on the `PATH` of the commands the agent runs, so a `nvim` you run yourself stays your own.
 - Every installed version keeps the Neovim it was released with, so a rollback runs on its own Neovim, and versions that share a Neovim share its install.
-- Neovim's releases reach Castro only through Castro's releases: the automated upgrade job moves Neovim as it moves Node, and adopts a new version only when the tests pass.
+- Neovim's releases reach Castro only through Castro's releases: the automated upgrade job moves Neovim to its new patch releases as it moves Node, adopting one only when the tests pass, while a new minor version, where Neovim's Lua API and Tree-sitter change, waits for you ([ADR-0021](0021-releases-built-by-ci-upgrades-merged-by-tests.md)).

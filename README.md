@@ -32,3 +32,7 @@ The first test run downloads the macOS builds of Castro's pinned Node and Neovim
 - `npm run lock-tools` pins the newest release of every tool Castro configures, every Tree-sitter parser's source and the files plugins would download, with their hashes, in `nvim/castro-tools-lock.json`; run it after `lock-plugins`, since parsers follow the plugin lockfile.
   `npm run lock-tools -- <tool>...` pins only the tools named and keeps the rest of the lockfile as it is, as when a tool is added to `build/tool-sources.ts`.
 - `npm test` runs the unit tests; `npm run test:pi`, `npm run test:nvim` and `npm run test:e2e` build first and run one level each.
+
+## License
+
+MIT, in [LICENSE](LICENSE).

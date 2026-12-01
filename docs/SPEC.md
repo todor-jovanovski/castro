@@ -41,11 +41,27 @@ The commands you and the agent run get the values `castro` was started with, so 
 
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
-- `castro update` updates Castro itself, which brings its pinned pi, Node and Neovim, and `--all` also updates your packages.
+- `castro update` updates Castro itself to its newest release, which brings its pinned pi, Node and Neovim, as the next section describes, and `--all` also updates your packages.
 - `--extensions`, `--extension <source>` and `--models` update packages and refresh model catalogs as pi does.
 - `castro update pi` explains that pi comes with Castro's releases.
 - `castro update --from <build folder>` installs a local build as a new version beside the others, which is how a build is tried during development.
 - `castro rollback` goes back to the version that was current before the last update or rollback.
+
+## Releases and updates
+
+- You cut a release: `npm run release -- <patch|minor|major|version>` checks that `main` is clean, current with GitHub and passed CI, sets the version in `package.json`, commits it and tags the commit `v<version>`; pushing the tag is yours ([ADR-0021](adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
+- The tag runs CI on both Macs, and the package the Apple silicon run built and tested becomes the release: CI attests its build provenance and publishes a GitHub release with the package, `castro-<version>.tar.gz`, one for both Macs, with `install.sh`, and with notes listing the commits since the previous release and the pi, Node and Neovim it pins.
+- A release is identified by its version alone, as `castro 0.2.0`, while a local build adds its commit, as `0.2.0+3c87861`, so a local build of a released commit never passes for the release.
+- The license notices of every package a release ships are part of it.
+- `castro update` installs the newest release, never a draft or a prerelease, when its version is newer than the current version's.
+  A local build counts as its version, so a newer local build is never replaced by an older release, and `--force` installs the newest release anyway.
+  It checks the download against the SHA-256 GitHub recorded for it and against its attestation, which must say that Castro's release workflow built it from that tag in Castro's repository, and installs nothing that fails either check.
+  It then installs it as it installs a local build, Node, Neovim, plugins and keys included, and Castro's log says what it did.
+  GitHub's API needs no token; `castro update` uses `GITHUB_TOKEN` or `GH_TOKEN` when one is set, which only raises its rate limit.
+- An agent starting in your terminal checks for a newer release at most once a day, in the background so the start never waits, and says so: `Castro 0.3.0 is out; castro update installs it.`
+  pi's offline mode and `PI_SKIP_VERSION_CHECK`, pi's own switch for its notice, turn the check off.
+- `curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh` installs Castro on a Mac that has none.
+  It downloads the release and Castro's Node, checks both against SHA-256 hashes written into the script when the release was made, and installs the release as `castro update --from` does, which links `castro` into `~/.local/bin`.
 
 ## Importing a setup
 
@@ -73,7 +89,8 @@ The commands you and the agent run get the values `castro` was started with, so 
 These are defaults chosen while writing the build plan; they are easy to change before Phase 2.
 
 - Castro's settings folder is `~/.castro`; pi's own files (sessions, logins, packages) live in `~/.castro/agent`.
-- Installed versions, their Node and Neovim, and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`.
+- Installed versions, their Node and Neovim, and the launcher live in `~/.castro/install`, linked onto the `PATH` from `~/.local/bin/castro`, with what the last check for a newer release found, and when, in `~/.castro/install/release-check.json`.
+- pi's bin folder, `~/.castro/agent/bin`, where pi looks for ripgrep and fd before the `PATH`, holds links to the current version's own, which every install, update and rollback writes.
 - Castro's Neovim keeps its own data, state and cache, such as undo history, in `~/.castro/nvim`, and never reads or writes your own Neovim's folders; the programs it starts get your environment as `castro` was started with it, but for Castro's own ripgrep and fd first on their `PATH`, which snacks.nvim finds by name for the editor's searches.
 - Neovim plugins live in one folder per plugin lockfile under `~/.castro/install/nvim-plugins`, and tools in one folder per tool, version and lock entry under `~/.castro/tools`, shared by the installed versions that use them ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
@@ -329,7 +346,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - castro.nvim: Castro's own plugin, holding the agent's editor tools, the location line, sending to the agent, applying agent edits and checkpoint review
 - Every shortcut comes from the keymap; plugins are managed by `vim.pack` and its lockfile.
 - `castro update` installs a version's plugins before making it current, so a rollback needs no download.
-- The tools Castro configures (language servers, debug adapters, formatters, linters, and ripgrep and fd for the editor's searches) are pinned in Castro's tool lockfile with a hash for every file they download, and Castro installs them itself, each into its own folder, so versions of Castro running side by side never disturb each other's tools ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
+- The tools Castro configures (language servers, debug adapters, formatters, linters, and ripgrep and fd for the editor's searches and the agent's `grep` and `find`, which pi would otherwise download unchecked) are pinned in Castro's tool lockfile with a hash for every file they download, and Castro installs them itself, each into its own folder, so versions of Castro running side by side never disturb each other's tools ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
   Tools that run on Node run on Castro's own.
 - Tree-sitter parsers are compiled on your Mac by nvim-treesitter, with the tree-sitter CLI from Castro's tool lockfile and the C compiler of Xcode's Command Line Tools, which Castro checks for and asks you to install when missing.
   Each parser's source is pinned to the commit nvim-treesitter names, and Castro checks the downloaded source against a SHA-256 in its tool lockfile before nvim-treesitter builds from it; `npm run lock-tools` downloads only parsers whose commit changed.
@@ -418,12 +435,15 @@ Memory loads once at session start and does not change mid-session, so the provi
   - Neovim tests: a real headless Neovim driven over RPC, covering castro.nvim, edits through the editor server and checkpoints
   - end-to-end tests in a throwaway named herdr session, covering the plugin, runs and helpers
 - macOS only, until there is a reason for Linux.
-- A private GitHub repository until Castro has a stable version, then a public one.
-- CI runs on GitHub's hosted macOS runners, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch.
-  While the repository is private, those runners are paid by the minute beyond a small monthly allowance, so CI runs on merges to `main`, release tags and pi upgrades rather than on every push; the full suite also runs locally before every commit.
-- An automated job moves Castro to each new pi version and merges only when the tests pass, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)).
-  The same job moves Node, Neovim, Neovim plugins, Castro's tools and mason's registry to new versions, also only when the tests pass.
-- Releases are tagged; `castro update` and `castro rollback` keep installed versions side by side, each with its own Node and Neovim, as pi's own installer does for Node.
+- A public GitHub repository, opened before Castro's first release, so releases, CI and the upgrade job need no credentials and have what GitHub gives public repositories: free hosted runners, macOS included, rulesets with required checks, auto-merge and artifact attestations.
+- Castro is MIT-licensed, as pi is, and each release carries the license notices of the packages it ships.
+- CI runs on GitHub's hosted macOS runners, Apple silicon and Intel, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch; each run also installs Castro with `install.sh` under a throwaway home.
+  It runs on every push, pull request and release tag, and the end-to-end level runs again on the oldest herdr the plugin supports, its `min_herdr_version`, which is raised by hand only when Castro starts relying on something newer; the full suite also runs locally before every commit.
+- An automated job, run daily, moves Castro to each new pi version, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)), and moves Node, Neovim, Neovim plugins, Castro's tools and mason's registry, and the herdr and .NET SDK that CI tests with, to their newest versions ([ADR-0021](adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
+  Each upgrade is a pull request of its own that merges itself once CI passes, behind a rule on `main` that requires CI and branches up to date with it, so upgrades merge one at a time, each tested on top of the last; a new major version of Node or .NET, or a new minor version of Neovim, waits for you instead.
+  One that fails stays open with what broke, as a pi build script that Castro's patch no longer applies to, and the job never changes a branch that someone else pushed to.
+  Dependabot moves Castro's own npm packages, but for pi's, which move with pi's build script, and the GitHub Actions its workflows use, under the same rules, with a major version waiting for you.
+- Releases are tagged, as the "Releases and updates" section describes; `castro update` and `castro rollback` keep installed versions side by side, each with its own Node and Neovim, as pi's own installer does for Node.
 
 ## Risks
 

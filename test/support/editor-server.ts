@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
@@ -96,8 +96,9 @@ export class TestEditorServer {
 			stderr += data;
 		});
 		const server = new TestEditorServer(root, socketPath, child, temporary, workspace);
+		// Neovim's socket file appears when it binds, a moment before it listens, so it is ready once a connection is taken.
 		const deadline = Date.now() + 10_000;
-		while (!existsSync(socketPath)) {
+		while (!(await acceptsConnections(socketPath))) {
 			if (Date.now() > deadline || child.exitCode !== null) {
 				await server.stop();
 				throw new Error(`Neovim did not start listening on its socket:\n${stderr}`);
@@ -197,4 +198,11 @@ function descendantsOf(pid: number): number[] {
 		.map(Number)
 		.filter((child) => Number.isSafeInteger(child) && child > 0)
 		.flatMap((child) => [child, ...descendantsOf(child)]);
+}
+
+/** Whether a socket takes a connection now, which it then closes. */
+async function acceptsConnections(socketPath: string): Promise<boolean> {
+	const connection = await EditorConnection.connect(socketPath).catch(() => undefined);
+	await connection?.close();
+	return connection !== undefined;
 }

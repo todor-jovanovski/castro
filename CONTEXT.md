@@ -29,6 +29,26 @@ The program that runs an agent: it calls the model, runs the agent's tools and r
 Castro has exactly one agent harness, pi.
 _Avoid_: agent CLI, coding agent (when meaning the program)
 
+**Installed version**:
+One version of Castro kept on your Mac beside the others, with the pi, Node and Neovim it was tested with; one is current, and `castro rollback` returns to the one before it.
+_Avoid_: installation, build (on its own)
+
+**Release**:
+A version of Castro that CI built from a tag of its repository, tested on a clean Mac and published, which `castro update` installs.
+_Avoid_: build (on its own), local build
+
+**Local build**:
+A version of Castro built on your Mac from a checkout of its repository, installed with `castro update --from`, as when trying a change during development.
+_Avoid_: dev build, release
+
+**Update**:
+Moving your Mac to a newer release of Castro, with `castro update`.
+_Avoid_: upgrade
+
+**Upgrade**:
+Moving something Castro pins, such as pi, Node, Neovim, a plugin or a language server, to a newer version in Castro's repository, which reaches you with the next release.
+_Avoid_: update, bump
+
 **Setup**:
 The configuration you already have in another agent harness, such as pi or Claude Code, for yourself or for one project: settings, packages, skills, prompt templates, MCP servers, logins and sessions.
 Castro starts without it and brings over only what you choose to import.
