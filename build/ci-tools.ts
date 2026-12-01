@@ -7,8 +7,11 @@
 // node build/ci-tools.ts github-output [--minimum-herdr] writes this runner's herdr and .NET SDK as step outputs.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { currentPlatform, PLATFORMS, type Platform } from "../src/setup/runtimes.ts";
+// It runs before npm ci, so it uses Node's built-ins alone.
+import type { Platform } from "../src/setup/runtimes.ts";
 import { repoDir } from "./paths.ts";
+
+const PLATFORMS: readonly Platform[] = ["darwin-arm64", "darwin-x64"];
 
 export interface HerdrPin {
 	version: string;
@@ -50,7 +53,8 @@ if (import.meta.main) {
 	}
 	const tools = readCiTools();
 	const herdr = flags.includes("--minimum-herdr") ? tools.herdrMinimum : tools.herdr;
-	const platform = currentPlatform();
+	// A hosted runner's Node is native to its Mac.
+	const platform: Platform = process.arch === "arm64" ? "darwin-arm64" : "darwin-x64";
 	const file = herdrFile(platform);
 	appendFileSync(
 		output,
