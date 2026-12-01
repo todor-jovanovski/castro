@@ -24,14 +24,16 @@ local working = {}
 local attached = {}
 ---@type table<integer, { tick: integer, at: integer }> each buffer's text when its diagnostics last changed
 local diagnosed = {}
+---@type table<string, integer> when each language server last reported a buffer's diagnostics, by client and buffer
+local reported = {}
 ---@type string? the job whose agent is asked for the C# solution
 local asking_solution
 
 --- How often a job checks whether the language server is ready.
 local POLL_MS = 200
---- How long a language server has after attaching to start reporting work, such as loading the project, before a
---- request trusts its answers.
-local SETTLING_MS = 300
+--- How long a language server has after attaching to a buffer to report its diagnostics, the sign it has loaded what
+--- the file needs, before a request trusts its answers anyway, for a server that reports none.
+local LOADING_MS = 15000
 --- How long diagnostics must stay unchanged to count as settled, after the first set for the file's text.
 local QUIET_MS = 500
 --- How long a ready language server has to report a file's diagnostics, after which the answer says it reported none.
@@ -126,8 +128,14 @@ local function loading(client, buffer)
   for _, title in pairs(working[client.id] or {}) do
     return client.name .. ": " .. title
   end
+  -- Until it has loaded the project, a server such as vtsls answers from the file alone, as with the import that
+  -- brings a name in for its definition; its diagnostics for the file come once it has.
   local since = attached[client.id .. ":" .. buffer]
-  if not since or now_ms() - since < SETTLING_MS then return "starting " .. client.name end
+  if not since then return "starting " .. client.name end
+  local seen = reported[client.id .. ":" .. buffer]
+  if (not seen or seen < since) and now_ms() - since < LOADING_MS then
+    return client.name .. " is loading what " .. vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buffer), ":t") .. " needs"
+  end
   return nil
 end
 
@@ -458,7 +466,26 @@ function M.solution_chosen(channel, id, solution)
   end
 end
 
+--- Notes which language server reports diagnostics for which buffer, pushed or pulled, around Neovim's own handlers.
+local function note_reports()
+  local wrap = function(method, uri_of)
+    local handle = vim.lsp.handlers[method]
+    vim.lsp.handlers[method] = function(err, result, ctx, ...)
+      local uri = uri_of(result, ctx)
+      -- Without making a buffer for a file it reports on that has none.
+      local buffer = not err and uri and uri:match("^file:") and vim.fn.bufnr(vim.uri_to_fname(uri)) or -1
+      if buffer ~= -1 then reported[ctx.client_id .. ":" .. buffer] = now_ms() end
+      return handle(err, result, ctx, ...)
+    end
+  end
+  wrap("textDocument/publishDiagnostics", function(result) return result and result.uri end)
+  wrap("textDocument/diagnostic", function(_, ctx)
+    return ctx.params and ctx.params.textDocument and ctx.params.textDocument.uri
+  end)
+end
+
 function M.setup()
+  note_reports()
   local group = vim.api.nvim_create_augroup("castro.request", {})
   vim.api.nvim_create_autocmd("LspProgress", {
     group = group,
@@ -482,6 +509,7 @@ function M.setup()
     group = group,
     callback = function(event)
       attached[event.data.client_id .. ":" .. event.buf] = nil
+      reported[event.data.client_id .. ":" .. event.buf] = nil
       if #vim.lsp.get_clients({ id = event.data.client_id }) == 0 then working[event.data.client_id] = nil end
     end,
   })

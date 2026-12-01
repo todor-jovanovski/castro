@@ -44,8 +44,8 @@ const lua = <T>(editor: EditorConnection, code: string, ...args: unknown[]) =>
 	editor.request<T>("nvim_exec_lua", [code, args]);
 
 /** Waits for a condition the editor server reaches once the keys sent to it are processed. */
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
-	const deadline = Date.now() + 5000;
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5000): Promise<T> {
+	const deadline = Date.now() + ms;
 	for (;;) {
 		const value = await read();
 		if (done(value) || Date.now() > deadline) return value;
@@ -394,6 +394,8 @@ describe("the global shortcuts' searches", () => {
 					return { source = picker.opts.source or "", items = vim.tbl_map(function(item) return item.file or item.text or "" end, picker:items()) }`,
 				),
 			(open) => open.items.length > 0,
+			// The first search installs Castro's fd and ripgrep, as on a clean Mac.
+			60_000,
 		);
 
 	test("open their pickers in the editor server, with Castro's own fd and ripgrep", async ({

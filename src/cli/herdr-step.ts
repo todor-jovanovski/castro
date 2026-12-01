@@ -52,7 +52,9 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 				did("opened its picker in the editor");
 				break;
 			case "open-link":
-				await reportFailure(api, () => openLink(api, context, env.HERDR_PLUGIN_CLICKED_URL ?? context.clicked_url));
+				did(
+					await reportFailure(api, () => openLink(api, context, env.HERDR_PLUGIN_CLICKED_URL ?? context.clicked_url)),
+				);
 				break;
 			case "tidy":
 				await tidyEditorServers(api, installLayout().home);
@@ -113,12 +115,18 @@ function pluginContext(env: NodeJS.ProcessEnv): HerdrPluginContext {
 	}
 }
 
-async function openLink(api: HerdrApi, context: HerdrPluginContext, link: string | undefined): Promise<void> {
+/** Opens a clicked link's file, and says where, for Castro's log. */
+async function openLink(api: HerdrApi, context: HerdrPluginContext, link: string | undefined): Promise<string> {
 	const target = link ? linkTarget(link) : undefined;
 	if (!target) throw new Error(`Castro opens no file for the link ${link ?? "(none)"}`);
 	const kind = kindOf(target.path);
-	if (kind === "other") return openWithDefaultApp(target.path);
-	await showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, open: { target, kind } });
+	const where = `${target.path}${target.line === undefined ? "" : `:${target.line}`}`;
+	if (kind === "other") {
+		await openWithDefaultApp(target.path);
+		return `opened ${where} in its default app`;
+	}
+	const shown = await showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, open: { target, kind } });
+	return `opened ${where} in the editor, and ${shown}`;
 }
 
 /** Runs what you asked for, and shows why it failed in herdr, since nothing else shows an action's output. */
