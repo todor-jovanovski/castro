@@ -24,7 +24,15 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
  * A herdr that has these panes, each running a shell with nothing in it or another program in its foreground, and
  * records what is typed into them.
  */
-function fakeHerdr(panes: Record<string, { cwd: string; running: "shell" | "program" }>) {
+/** A restored pane: its folder, what runs in its foreground, and the pids herdr gives for its shell and foreground. */
+interface FakePane {
+	cwd: string;
+	running: "shell" | "program";
+	shell?: number;
+	foreground?: number[];
+}
+
+function fakeHerdr(panes: Record<string, FakePane>) {
 	const typed: { pane: string; text: string }[] = [];
 	const api = {
 		socket: SESSION,
@@ -32,11 +40,15 @@ function fakeHerdr(panes: Record<string, { cwd: string; running: "shell" | "prog
 			const pane = panes[id];
 			return pane && { pane_id: id, workspace_id: "w1", tab_id: "w1:t1", cwd: pane.cwd };
 		},
-		processInfo: async (id: string): Promise<HerdrProcessInfo> => ({
-			pane_id: id,
-			shell_pid: 100,
-			foreground_process_group_id: panes[id]?.running === "shell" ? 100 : 200,
-		}),
+		processInfo: async (id: string): Promise<HerdrProcessInfo> => {
+			const shell = panes[id]?.shell ?? 100;
+			return {
+				pane_id: id,
+				shell_pid: shell,
+				foreground_process_group_id: panes[id]?.running === "shell" ? shell : 200,
+				foreground_processes: (panes[id]?.foreground ?? []).map((pid) => ({ pid, name: "node" })),
+			};
+		},
 		request: async (method: string, params: { pane_id: string; text: string }) => {
 			if (method === "pane.send_input") typed.push({ pane: params.pane_id, text: params.text });
 			return {};
@@ -86,11 +98,34 @@ describe("bringBackEditors", () => {
 		try {
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			recordEditorPane({ ...record("w1:p1", true), pid: castro.pid ?? 0, at: Date.now() }, home);
-			// As the pane's own program, castro editor leads the pane's process group, so herdr shows it as the shell.
-			const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "shell" } });
+			recordEditorPane({ ...record("w1:p2", false), pid: castro.pid ?? 0, at: Date.now() }, home);
+			// As the pane's own program, castro editor leads the pane's process group, so herdr shows it as the shell; run
+			// in a shell, it is among the foreground processes.
+			const { api, typed } = fakeHerdr({
+				"w1:p1": { cwd: folder, running: "shell", shell: castro.pid },
+				"w1:p2": { cwd: folder, running: "program", foreground: [castro.pid ?? 0] },
+			});
 			await bringBackEditors(api, home, "/castro");
 			expect(typed).toEqual([]);
-			expect(editorPaneRecords(SESSION, home).map((kept) => kept.pane)).toEqual(["w1:p1"]);
+			expect(
+				editorPaneRecords(SESSION, home)
+					.map((kept) => kept.pane)
+					.sort(),
+			).toEqual(["w1:p1", "w1:p2"]);
+		} finally {
+			castro.kill();
+		}
+	});
+
+	it("brings back the editor of a pane whose castro editor herdr's restart ended but is still exiting", async () => {
+		const castro = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			recordEditorPane({ ...record("w1:p1", false), pid: castro.pid ?? 0, at: Date.now() }, home);
+			// The restored pane runs a new shell, without the castro editor the old one ran.
+			const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "shell" } });
+			await bringBackEditors(api, home, "/castro");
+			expect(typed).toEqual([{ pane: "w1:p1", text: "/castro editor" }]);
 		} finally {
 			castro.kill();
 		}
@@ -100,9 +135,23 @@ describe("bringBackEditors", () => {
 		recordEditorPane(record("w1:p1", false), home);
 		recordEditorPane(record("w1:p9", true), home);
 		const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "program" } });
-		await bringBackEditors(api, home, "/castro");
+		// It waits a while for the shell, which what its startup files run can hold the foreground from for a moment.
+		await bringBackEditors(api, home, "/castro", 300);
 		expect(typed).toEqual([]);
 		expect(editorPaneRecords(SESSION, home).map((kept) => kept.pane)).toEqual(["w1:p1"]);
+	});
+
+	it("waits for a restored shell that is still starting, as what its startup files run holds the foreground", async () => {
+		recordEditorPane(record("w1:p1", false), home);
+		const panes: Record<string, { cwd: string; running: "shell" | "program" }> = {
+			"w1:p1": { cwd: folder, running: "program" },
+		};
+		const { api, typed } = fakeHerdr(panes);
+		setTimeout(() => {
+			panes["w1:p1"] = { cwd: folder, running: "shell" };
+		}, 300);
+		await bringBackEditors(api, home, "/castro", 5000);
+		expect(typed).toEqual([{ pane: "w1:p1", text: "/castro editor" }]);
 	});
 
 	it("leaves the records of another herdr session alone", async () => {

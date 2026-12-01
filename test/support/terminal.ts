@@ -25,11 +25,15 @@ export class TerminalSession {
 	readonly #pty: IPty;
 	readonly #terminal: xterm.Terminal;
 	#running = true;
+	#output = "";
 
 	private constructor(pty: IPty, terminal: xterm.Terminal) {
 		this.#pty = pty;
 		this.#terminal = terminal;
-		pty.onData((data) => terminal.write(data));
+		pty.onData((data) => {
+			this.#output += data;
+			terminal.write(data);
+		});
 		terminal.onData((data) => {
 			if (this.#running) pty.write(data);
 		});
@@ -52,6 +56,11 @@ export class TerminalSession {
 			env: { TERM: "xterm-256color", ...options.env },
 		});
 		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }));
+	}
+
+	/** Everything the program wrote, escape sequences included, such as the hyperlinks the screen does not show. */
+	output(): string {
+		return this.#output;
 	}
 
 	/** The visible screen, one line per row, without trailing spaces. */

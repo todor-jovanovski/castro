@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "no
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { isRecordedServerLive, liveEditorServers } from "../../src/editor/server.ts";
+import type { TestHerdr } from "../support/herdr.ts";
 import { castroTest as test } from "./fixtures.ts";
 import {
 	editorIn,
@@ -18,6 +19,23 @@ import {
 	tabs,
 	waitFor,
 } from "./herdr-session.ts";
+
+/** Waits for an editor to come back in a pane after herdr restarted, saying what Castro did when it does not. */
+async function editorAgain(herdr: TestHerdr, restarted: string): Promise<void> {
+	try {
+		await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+	} catch (error) {
+		const castroLog = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8")
+			.trim()
+			.split("\n");
+		const shown = await herdr
+			.cliText("pane", "process-info", "--pane", restarted)
+			.catch((failed: Error) => failed.message);
+		throw new Error(
+			`${(error as Error).message}; the pane runs ${shown}\nCastro's log ends:\n${castroLog.slice(-10).join("\n")}`,
+		);
+	}
+}
 
 describe("Castro's herdr plugin", () => {
 	test("opens the editor in a tab of its own named editor, and focuses it when it is there", async ({ herdr }) => {
@@ -229,7 +247,7 @@ describe("Castro's herdr plugin", () => {
 			await herdr.stopServer();
 			await herdr.startServer();
 			for (const restarted of [pane, ownPane.pane_id]) {
-				await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+				await editorAgain(herdr, restarted);
 			}
 		}
 		// The editor server outlived herdr, so each editor shows what it showed before.
@@ -296,7 +314,7 @@ describe("Castro's herdr plugin", () => {
 		await herdr.stopServer();
 		await herdr.startServer();
 		for (const restarted of [pane, ownPane.pane_id]) {
-			await waitFor(`The editor again in ${restarted}`, async () => editorIn(herdr, restarted));
+			await editorAgain(herdr, restarted);
 		}
 	});
 });

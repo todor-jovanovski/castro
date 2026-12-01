@@ -9,10 +9,15 @@ import {
 	DEFAULT_MAX_LINES,
 	type ExtensionAPI,
 	type ExtensionContext,
+	type Theme,
+	type ToolDefinition,
+	type ToolRenderResultOptions,
 	truncateHead,
 } from "@earendil-works/pi-coding-agent";
+import { type Component, getCapabilities, hyperlink, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { EditorLink, SolutionQuestion } from "./editor-link.ts";
+import { castroUrl } from "./links.ts";
 import { displayPath } from "./location-line.ts";
 
 /** A place in a file, as the tools answer it. */
@@ -52,8 +57,16 @@ export interface FileDiagnostics {
 export interface EditorToolDetails {
 	/** What the tool is waiting for, while it waits. */
 	progress?: string;
+	/** What a symbol tool's answer starts with. */
+	heading?: string;
 	locations?: FoundLocations;
 	files?: FileDiagnostics[];
+}
+
+/** A line of a tool's answer, with the place it names, which the agent's pane links to. */
+interface AnswerLine {
+	text: string;
+	at?: { path: string; line?: number; column?: number };
 }
 
 /** Some models put an @ before a path they mention. */
@@ -65,23 +78,30 @@ function plural(count: number, what: string, many = `${what}s`): string {
 	return `${count} ${count === 1 ? what : many}`;
 }
 
-/** Locations grouped by file, each with its trimmed line, cut to pi's output limits with the total stated. */
-export function formatLocations(found: FoundLocations, heading: string, cwd: string, home?: string): string {
+/** Locations grouped by file, each with its trimmed line. */
+function locationLines(found: FoundLocations, heading: string, cwd: string, home?: string): AnswerLine[] {
 	const byFile = new Map<string, FoundLocation[]>();
-	for (const location of found.files) {
-		const shown = displayPath(location.path, cwd, home);
-		byFile.set(shown, [...(byFile.get(shown) ?? []), location]);
-	}
-	const lines = [heading];
-	for (const [file, locations] of byFile) {
-		lines.push(file);
-		for (const location of locations) lines.push(`  ${location.line}:${location.column}  ${location.text.trim()}`);
+	for (const location of found.files) byFile.set(location.path, [...(byFile.get(location.path) ?? []), location]);
+	const lines: AnswerLine[] = [{ text: heading }];
+	for (const [path, locations] of byFile) {
+		lines.push({ text: displayPath(path, cwd, home), at: { path } });
+		for (const { line, column, text } of locations) {
+			lines.push({ text: `  ${line}:${column}  ${text.trim()}`, at: { path, line, column } });
+		}
 	}
 	if (found.others.length > 0) {
-		lines.push("Outside the source files:");
-		for (const other of found.others) lines.push(`  ${describeElsewhere(other)}`);
+		lines.push({ text: "Outside the source files:" });
+		for (const other of found.others) lines.push({ text: `  ${describeElsewhere(other)}` });
 	}
-	return truncated(lines.join("\n"), `${found.files.length + found.others.length}`);
+	return lines;
+}
+
+/** Locations grouped by file, each with its trimmed line, cut to pi's output limits with the total stated. */
+export function formatLocations(found: FoundLocations, heading: string, cwd: string, home?: string): string {
+	const text = locationLines(found, heading, cwd, home)
+		.map((line) => line.text)
+		.join("\n");
+	return truncated(text, `${found.files.length + found.others.length}`);
 }
 
 /** An address outside the source files, as Roslyn's decompiled metadata and generated sources have. */
@@ -98,8 +118,8 @@ function truncated(text: string, total: string): string {
 }
 
 /** Each file's errors and warnings, with the line each is on. */
-export function formatDiagnostics(files: FileDiagnostics[], cwd: string, home?: string): string {
-	const sections = files.map((file) => {
+function diagnosticLines(files: FileDiagnostics[], cwd: string, home?: string): AnswerLine[] {
+	return files.flatMap((file) => {
 		const shown = displayPath(file.path, cwd, home);
 		const errors = file.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
 		const warnings = file.diagnostics.length - errors;
@@ -109,19 +129,74 @@ export function formatDiagnostics(files: FileDiagnostics[], cwd: string, home?: 
 				: [errors > 0 && plural(errors, "error"), warnings > 0 && plural(warnings, "warning")]
 						.filter(Boolean)
 						.join(", ");
-		const lines = [`${shown}: ${counts}${file.note ? ` (${file.note})` : ""}`];
+		const lines: AnswerLine[] = [
+			{ text: `${shown}: ${counts}${file.note ? ` (${file.note})` : ""}`, at: { path: file.path } },
+		];
 		for (const diagnostic of file.diagnostics) {
 			const code = diagnostic.code ? ` ${diagnostic.code}` : "";
 			const source = diagnostic.source ? ` (${diagnostic.source})` : "";
-			lines.push(
-				`  ${diagnostic.line}:${diagnostic.column} ${diagnostic.severity}${code}${source}: ${diagnostic.message}`,
-			);
-			lines.push(`    ${diagnostic.text.trim()}`);
+			const at = { path: file.path, line: diagnostic.line, column: diagnostic.column };
+			lines.push({
+				text: `  ${diagnostic.line}:${diagnostic.column} ${diagnostic.severity}${code}${source}: ${diagnostic.message}`,
+				at,
+			});
+			lines.push({ text: `    ${diagnostic.text.trim()}`, at });
 		}
-		return lines.join("\n");
+		return lines;
 	});
+}
+
+/** Each file's errors and warnings, with the line each is on. */
+export function formatDiagnostics(files: FileDiagnostics[], cwd: string, home?: string): string {
+	const text = diagnosticLines(files, cwd, home)
+		.map((line) => line.text)
+		.join("\n");
 	const total = files.reduce((sum, file) => sum + file.diagnostics.length, 0);
-	return truncated(sections.join("\n"), `${total}`);
+	return truncated(text, `${total}`);
+}
+
+/** How many lines of an answer the agent's pane shows until you expand it, as pi shows grep's. */
+const COLLAPSED_LINES = 15;
+
+type RenderContext = Parameters<NonNullable<ToolDefinition<typeof symbolParameters>["renderResult"]>>[3];
+
+/** Draws a tool's answer, linking each line to the place it names, so Ctrl+click opens it in the editor. */
+function renderAnswer(
+	result: AgentToolResult<EditorToolDetails>,
+	{ expanded, isPartial }: ToolRenderResultOptions,
+	theme: Theme,
+	context: Pick<RenderContext, "lastComponent" | "isError" | "cwd" | "keyHint">,
+): Component {
+	const component = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+	const details = result.details;
+	const plain = result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+	if (isPartial) {
+		component.setText(theme.fg("muted", details?.progress ?? plain));
+		return component;
+	}
+	const lines = details?.locations
+		? locationLines(details.locations, details.heading ?? "", context.cwd)
+		: details?.files
+			? diagnosticLines(details.files, context.cwd)
+			: undefined;
+	if (!lines || context.isError) {
+		component.setText(`\n${theme.fg(context.isError ? "error" : "toolOutput", plain)}`);
+		return component;
+	}
+	const shown = expanded ? lines : lines.slice(0, COLLAPSED_LINES);
+	const links = getCapabilities().hyperlinks;
+	let text = shown
+		.map(({ text: line, at }) => {
+			const styled = theme.fg("toolOutput", line);
+			return at && links ? hyperlink(styled, castroUrl(at.path, at.line, at.column)) : styled;
+		})
+		.join("\n");
+	const more = lines.length - shown.length;
+	if (more > 0) {
+		text += `${theme.fg("muted", `\n... (${more} more lines,`)} ${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+	}
+	component.setText(`\n${text}`);
+	return component;
 }
 
 const symbolParameters = Type.Object({
@@ -181,7 +256,7 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 		label: string,
 		description: string,
 		snippet: string,
-		answer: (found: FoundLocations, where: string, cwd: string) => string,
+		heading: (count: number, where: string) => string,
 	) =>
 		pi.registerTool({
 			name,
@@ -189,6 +264,7 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 			description,
 			promptSnippet: snippet,
 			parameters: symbolParameters,
+			renderResult: renderAnswer,
 			async execute(_toolCallId, params, signal, onUpdate, ctx) {
 				const path = resolve(ctx.cwd, withoutAt(params.path));
 				const progress = progressReporter(onUpdate);
@@ -199,7 +275,10 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 						{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
 					);
 					const where = `${JSON.stringify(params.symbol)} at ${displayPath(path, ctx.cwd)}:${params.line}`;
-					return { content: [{ type: "text", text: answer(found, where, ctx.cwd) }], details: { locations: found } };
+					const count = found.files.length + found.others.length;
+					const title = heading(count, where);
+					const text = count === 0 ? title : formatLocations(found, title, ctx.cwd);
+					return { content: [{ type: "text", text }], details: { heading: title, locations: found } };
 				} finally {
 					progress.stop();
 				}
@@ -211,22 +290,15 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 		"Definition",
 		"Where the symbol at a place in a file is defined, from the editor's language server, with the line it is on. Name the symbol as it is written on the line.",
 		"Find where a symbol is defined, from the editor's language server",
-		(found, where, cwd) => {
-			const count = found.files.length + found.others.length;
-			if (count === 0) return `No definition found for ${where}.`;
-			return formatLocations(found, `${plural(count, "definition")} of ${where}:`, cwd);
-		},
+		(count, where) =>
+			count === 0 ? `No definition found for ${where}.` : `${plural(count, "definition")} of ${where}:`,
 	);
 	symbolTool(
 		"usages",
 		"Usages",
 		"Every usage of the symbol at a place in a file, from the editor's language server, with the line each is on, grouped by file. Name the symbol as it is written on the line.",
 		"Find every usage of a symbol, from the editor's language server",
-		(found, where, cwd) => {
-			const count = found.files.length + found.others.length;
-			if (count === 0) return `No usages found of ${where}.`;
-			return formatLocations(found, `${plural(count, "usage")} of ${where}:`, cwd);
-		},
+		(count, where) => (count === 0 ? `No usages found of ${where}.` : `${plural(count, "usage")} of ${where}:`),
 	);
 
 	pi.registerTool({
@@ -240,6 +312,7 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 			"Use diagnostics to check the files you changed for errors before running a build.",
 		],
 		parameters: diagnosticsParameters,
+		renderResult: renderAnswer,
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			const paths = params.paths.map((path) => resolve(ctx.cwd, withoutAt(path)));
 			const progress = progressReporter(onUpdate);

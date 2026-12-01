@@ -124,27 +124,73 @@ function forgetEndedEditors(session: string, home: string, panes: readonly Herdr
 
 /**
  * Runs castro editor again, through the launcher, in each pane it ran in before herdr restarted that came back as a
- * shell with nothing running in it: as the shell's own program where it was the pane's own, as in the plugin's editor
- * pane, so the pane closes with the editor as before, and as a command where it ran in a shell. A pane whose castro
- * editor still runs, as after herdr's live handoff, keeps its record and is left alone.
+ * shell with nothing running in it, once that shell has started: as the shell's own program where it was the pane's
+ * own, as in the plugin's editor pane, so the pane closes with the editor as before, and as a command where it ran in a
+ * shell. A pane whose castro editor still runs, as after herdr's live handoff, keeps its record and is left alone.
  */
-export async function bringBackEditors(api: HerdrApi, home: string, launcher: string): Promise<void> {
-	for (const record of editorPaneRecords(api.socket, home)) {
-		try {
-			await bringBackEditor(api, record, launcher, home);
-		} catch (error) {
-			log("herdr", `could not run castro editor again in ${record.pane}: ${(error as Error).message}`, home);
-		}
+export async function bringBackEditors(
+	api: HerdrApi,
+	home: string,
+	launcher: string,
+	shellStartMs: number = SHELL_START_MS,
+): Promise<void> {
+	await Promise.all(
+		editorPaneRecords(api.socket, home).map(async (record) => {
+			try {
+				await bringBackEditor(api, record, launcher, home, shellStartMs);
+			} catch (error) {
+				log("herdr", `could not run castro editor again in ${record.pane}: ${(error as Error).message}`, home);
+			}
+		}),
+	);
+}
+
+/**
+ * Whether a pane's castro editor still runs in it, as after herdr's live handoff, rather than a castro editor herdr's
+ * restart ended, which may still be exiting as the new server's startup hook runs, on a busy Mac. One that is the
+ * pane's own program looks like the pane's shell in process-info, and one run in a shell is among its foreground
+ * processes, by its pid alone, since castro changes its title.
+ */
+async function stillRuns(api: HerdrApi, record: EditorPaneRecord): Promise<boolean> {
+	if (!isRunningCastro(record.pid, record.at)) return false;
+	const info = await api.processInfo(record.pane).catch(() => undefined);
+	if (!info) return false;
+	return (
+		info.shell_pid === record.pid || (info.foreground_processes ?? []).some((process) => process.pid === record.pid)
+	);
+}
+
+/**
+ * How long a restored pane's shell may take to start, as on a busy Mac, before its editor is left out. While it starts,
+ * what its startup files run, such as macOS's path_helper, can be in the foreground for a moment.
+ */
+const SHELL_START_MS = 60_000;
+
+/** Waits for a restored pane's shell to start and wait for a command, and says whether it did. */
+async function shellStarted(api: HerdrApi, pane: string, timeoutMs: number): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		const info = await api.processInfo(pane).catch(() => undefined);
+		if (info?.shell_pid && info.foreground_process_group_id === info.shell_pid) return true;
+		if (Date.now() > deadline) return false;
+		await new Promise((resolve) => setTimeout(resolve, 200));
 	}
 }
 
-async function bringBackEditor(api: HerdrApi, record: EditorPaneRecord, launcher: string, home: string) {
-	// Its foreground looks like a shell's when castro editor is the pane's own program, so only castro can tell.
-	if (isRunningCastro(record.pid, record.at)) return;
+async function bringBackEditor(
+	api: HerdrApi,
+	record: EditorPaneRecord,
+	launcher: string,
+	home: string,
+	shellStartMs: number,
+) {
+	if (await stillRuns(api, record)) return;
 	const pane = await api.pane(record.pane);
 	if (!pane) return forgetEditorPane(record, home);
-	const info = await api.processInfo(record.pane);
-	if (!info.shell_pid || info.foreground_process_group_id !== info.shell_pid) return;
+	if (!(await shellStarted(api, record.pane, shellStartMs))) {
+		log("herdr", `left out castro editor in ${record.pane}, whose shell did not start or runs something else`, home);
+		return;
+	}
 	const cd = sameFolder(pane.cwd, record.cwd) ? "" : `cd ${shellQuote(record.cwd)} && `;
 	const command = `${cd}${record.ownsPane ? "exec " : ""}${shellQuote(launcher)} editor`;
 	await api.request("pane.send_input", { pane_id: record.pane, text: command, keys: ["Enter"] });

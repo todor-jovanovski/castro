@@ -2,7 +2,7 @@
 // keep running (the spec's "Processes"). So castro editor records each herdr pane it runs in, in
 // ~/.castro/herdr/editor-panes, one file per pane, and forgets it when its editor quits; the herdr plugin's startup
 // hook runs castro editor again in each recorded pane that came back as a shell, and leaves those whose castro editor
-// still runs, as after herdr's live handoff. A record whose editor herdr ended, as when its pane closed, is forgotten
+// still runs in them, as after herdr's live handoff. A record whose editor herdr ended, as when its pane closed, is forgotten
 // once herdr no longer lists its pane, and the records of a herdr session that was deleted with it.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

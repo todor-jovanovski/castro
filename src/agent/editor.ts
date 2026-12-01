@@ -1,6 +1,6 @@
 // The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused,
-// the status line, what you send from the editor, the editor tools, and making the agent you message its herdr
-// workspace's last agent. The connection to the editor server (ADR-0020) lives at module level, so it outlives the
+// the status line, what you send from the editor, the editor tools, file links, and making the agent you message its
+// herdr workspace's last agent. The connection to the editor server (ADR-0020) lives at module level, so it outlives the
 // extension runtime pi rebuilds on /reload and when it replaces the session; each runtime takes over its events.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
@@ -15,6 +15,8 @@ import { log } from "../log.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
 import { registerEditorTools } from "./editor-tools.ts";
+import { registerLinkRenderers } from "./link-renderers.ts";
+import { PathResolver } from "./links.ts";
 import {
 	currentLine,
 	type EditorState,
@@ -130,7 +132,14 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 	};
 
 	registerEditorTools(pi, (ctx) => linkFor(ctx.cwd, false));
-	registerMarkdown(pi, () => runtime.ui);
+	const resolver = new PathResolver();
+	registerMarkdown(
+		pi,
+		() => runtime.ui,
+		() => runtime.cwd,
+		resolver,
+	);
+	registerLinkRenderers(pi, resolver);
 
 	registerAgentKeys(pi, {
 		"toggle-unfocused": () => {

@@ -238,18 +238,21 @@ const STEP_NAMES: Record<NeovimMode, string> = {
 	"list-keys": "Listing the keys Neovim uses",
 };
 
-/** Runs Neovim to completion, failing with what it printed to stderr. */
+/** Runs Neovim to completion, failing with what it printed. */
 export function runNeovim(
 	neovim: string,
 	env: NodeJS.ProcessEnv,
 	options: { args: string[]; timeoutMs: number; what: string; cwd?: string },
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(neovim, options.args, { env, cwd: options.cwd, stdio: ["ignore", "ignore", "pipe"] });
-		let stderr = "";
-		child.stderr.setEncoding("utf8").on("data", (data: string) => {
-			stderr += data;
-		});
+		const child = spawn(neovim, options.args, { env, cwd: options.cwd, stdio: ["ignore", "pipe", "pipe"] });
+		// Headless Neovim prints some errors to stdout, which only a failure shows.
+		let printed = "";
+		for (const stream of [child.stdout, child.stderr]) {
+			stream.setEncoding("utf8").on("data", (data: string) => {
+				printed += data;
+			});
+		}
 		const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs);
 		child.once("error", (error) => {
 			clearTimeout(timer);
@@ -260,7 +263,7 @@ export function runNeovim(
 			if (code === 0) return resolve();
 			const why =
 				signal === "SIGKILL" ? `took longer than ${options.timeoutMs / 1000} s` : `failed (${code ?? signal})`;
-			reject(new Error(`${options.what} ${why}${stderr.trim() ? `:\n${stderr.trim()}` : ""}`));
+			reject(new Error(`${options.what} ${why}${printed.trim() ? `:\n${printed.trim()}` : ""}`));
 		});
 	});
 }

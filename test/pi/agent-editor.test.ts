@@ -3,6 +3,7 @@
 // starts when none runs.
 import { globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test as base, describe, expect, inject } from "vitest";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import { CastroSandbox } from "../support/sandbox.ts";
@@ -145,5 +146,56 @@ describe("the agent and the editor", () => {
 		expect(ended).toMatchObject({ toolName: "definition", isError: true });
 		expect(JSON.stringify(ended.result)).toContain("There is no language server for text files such as notes.txt");
 		expect(liveEditorServers(sandbox.home).map((record) => record.workspace)).toEqual([sandbox.cwd]);
+	});
+
+	test("file references are castro: links, in the agent's text, tool headers and tool output", async ({ sandbox }) => {
+		mkdirSync(join(sandbox.cwd, "src"));
+		writeFileSync(
+			join(sandbox.cwd, "src", "app.ts"),
+			"const first = 1;\nconst second = first + 1;\nconst third = 3;\nconst fourth = 4;\n",
+		);
+		const model = scriptedModel(sandbox, [
+			{ toolCalls: [{ name: "read", arguments: { path: "src/app.ts", offset: 3 } }] },
+			{ toolCalls: [{ name: "grep", arguments: { pattern: "= 1;", path: "src" } }] },
+			{
+				toolCalls: [
+					{
+						name: "edit",
+						arguments: { path: "src/app.ts", edits: [{ oldText: "const fourth = 4;", newText: "const fourth = 40;" }] },
+					},
+				],
+			},
+			{ text: "See `src/app.ts:2` and src/app.ts:1:7, but not src/gone.ts:3." },
+		]);
+		// herdr's panes pass hyperlinks on, as pi finds from TERM_PROGRAM.
+		const agent = sandbox.startTerminal([...model.args, "--tools", "read,grep,edit"], {
+			env: { ...model.env, TERM_PROGRAM: "herdr" },
+		});
+		try {
+			await agent.waitForScreen("test-extension.ts", 30_000);
+			agent.write("Look\r");
+			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
+			const links = agent
+				.output()
+				.split("\x1b]8;;")
+				.slice(1)
+				.map((link) =>
+					link.slice(0, Math.min(...[link.indexOf("\x1b"), link.indexOf("\x07")].filter((at) => at >= 0))),
+				);
+			const file = pathToFileURL(join(sandbox.cwd, "src", "app.ts")).href.replace(/^file:/, "castro:");
+			const screen = agent.screen();
+			// read's header at the line it starts at, grep's folder and the line it found, edit's header at its change,
+			// and the text's references.
+			expect(links, screen).toContain(`${file}#L3`);
+			expect(links, screen).toContain(pathToFileURL(join(sandbox.cwd, "src")).href.replace(/^file:/, "castro:"));
+			expect(links, screen).toContain(`${file}#L1`);
+			expect(links, screen).toContain(`${file}#L4`);
+			expect(links, screen).toContain(`${file}#L2`);
+			expect(links, screen).toContain(`${file}#L1C7`);
+			expect(links.some((link) => link.startsWith("file:"))).toBe(false);
+			expect(links.some((link) => link.includes("gone.ts"))).toBe(false);
+		} finally {
+			agent.dispose();
+		}
 	});
 });

@@ -399,7 +399,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - `castro doctor` checks every place Castro reaches into another tool or keeps state that can drift, says what it found, and fixes it: the herdr plugin's registration, Castro's section in herdr's configuration, and Castro's key files against the keymap.
   Every check Castro makes on its own, such as the plugin check after an agent or herdr starts, is one of `castro doctor`'s, so the two never disagree.
 - When herdr's server restarts, its panes come back as shells in their folders, and editor servers, being detached, keep running.
-  Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, so the editor returns where you left it, showing what you left.
+  Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, once its shell has started, so the editor returns where you left it, showing what you left.
   Where `castro editor` was the pane's own program, as in the plugin's editor pane, it runs as the shell's own program again, so that pane still closes when you quit the editor, however often herdr restarts; where it ran as a command in a shell, it runs as a command, and quitting leaves the shell.
   After herdr's live handoff, which keeps the panes' programs running and runs the startup hook too, a pane whose `castro editor` still runs is left alone.
 
