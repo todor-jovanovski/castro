@@ -654,6 +654,18 @@ The check of the Cmd keymap found Cmd+W lost outside the editor, and a keymap on
 - WezTerm on macOS loses Esc with Cmd or Ctrl, but for Ctrl+Esc alone, so Ctrl+Option+Esc and Cmd+Esc never reach a pane, as the check found: macOS offers such a key to the window as a key equivalent rather than a key press, and WezTerm, in 20240203 and on its main branch, passes on only Ctrl+Esc from there, so no WezTerm key assignment reaches them either.
   Ctrl+Option with a letter, and with Shift and a letter, arrive from it as the Kitty keyboard protocol reports them.
 
+The seventh milestone, the agent and the editor, found more, on pi 1.6.1, herdr 0.9.4, Neovim 0.12.4, vtsls and Roslyn's language server 5.13 ([src/agent](../src/agent/), [nvim/lua/castro](../nvim/lua/castro/)).
+
+- pi runs its `input` handlers before it expands a prompt template, whose arguments run to the end of the message, so nothing can follow them there: a prompt template's location line rides on a custom message of Castro's after it, and one queued while the agent works waits for your next message.
+- pi's TUI draws a user message from `message_start`, so a message `message_end` replaces keeps showing as it was; Castro adds the location line as your input arrives instead, and learns which line a message carried from `message_start`.
+- pi links the paths in the headers of read, edit, write and ls as `file://`, without a line, but not the folder grep and find search, and its default tool set leaves grep, find and ls out unless `--tools` names them.
+- pi's Markdown renderer passes escape sequences in a transformer's Markdown through, with their widths right, so a dimmed location line and the links in it render as one.
+- pi's edit result names the first line it changed (`firstChangedLine`), which reaches the header only through the state its renderers share, since a header is drawn from the call's arguments.
+- Neovim opens a split showing the window's buffer for a moment before a new one replaces it, so "the file window you were last in" is the last of the windows you were in that still shows a file.
+- Roslyn answers from the projects it has loaded until it sends `workspace/projectInitializationComplete`, which Castro's editor tools wait for; other language servers report their loading as LSP work-done progress.
+- A request over msgpack-RPC cannot be taken back, so an abandoned editor tool's request is dropped on Castro's side and cancelled in the language server by a notification of its own.
+- After herdr restarts, what a restored shell's startup files run, such as macOS's `path_helper`, can hold the pane's foreground for a moment, and a `castro editor` the restart ended can still be exiting when the startup hook runs, as on a busy Mac; the hook waits for the shell, and takes an editor for still running only when its process is in the pane.
+
 ### Phase 1: a skeleton for daily use
 
 The order of work, repository layout and test setup are in the [Phase 1 plan](phase-1-plan.md).
