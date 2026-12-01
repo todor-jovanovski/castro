@@ -102,10 +102,13 @@ The check also had the beside action's log line say what it did.
 
 ### 7. The agent and the editor
 
+- Each agent's one connection to its workspace's editor server ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)): made whenever one runs and made again when one starts, registered with the agent's herdr pane, and carrying the location, what the editor sends and the tools.
 - `castro.request`, rewritten from experiment 3, on the msgpack-RPC client from milestone 2, with requests a tool can abandon when its call is cancelled, since a busy editor server answers late or never.
-- The first editor tools: definitions, usages and diagnostics.
-- Clickable file references: `path:line` in the agent's text through pi's Markdown transformer, and the paths in tool headers through renderers that replace only the headers.
-- The location line and unfocused, and sending the selection and errors from the editor to the agent.
+- The first editor tools: `definition`, `usages` and `diagnostics`, a symbol found by its name on a line, with progress rather than a time limit while a language server loads, and asking for the C# solution in the agent's pane when the agent needs it first.
+- Clickable file references: references in the agent's text, its thinking and your messages through pi's Markdown transformer, the paths in tool headers through renderers that replace only the headers, and references in tool output added to the lines pi's renderers draw.
+- The location line, pushed by the editor server as it changes and shown in the status line, and unfocused, toggled by a key of the keymap's agent section and kept in the session.
+- Sending the selection, the errors under the cursor or the cursor's line from the editor into the next message of the agent the switch would go to, which sending a message from an agent now makes its herdr workspace's last agent.
+- The decisions are in the spec's "Agent and editor" and "Keybindings" sections.
 
 ### 8. Releases and upgrades
 
@@ -178,7 +181,6 @@ Global shortcuts, as herdr bindings, work in every pane:
 | Go to file | Ctrl+Option+Shift+O | Cmd+Shift+O |
 | Search everywhere: files, symbols and actions | Ctrl+Option+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
 | Find in files | Ctrl+Option+Shift+F | Cmd+Shift+F |
-| Toggle unfocused | Ctrl+Option+Shift+U | none |
 
 Editor shortcuts work in every Neovim mode:
 
@@ -216,9 +218,13 @@ In Phase 1 these use the plugins Castro has:
 - Find action lists Castro's actions with their keys, then Neovim's commands.
 - Close tab closes the current buffer and keeps its window, since Castro's Neovim has no tab bar.
 - Git is snacks' git status picker until diffview comes with review in Phase 3.
-- Sending the selection and toggling unfocused get their keys in milestone 7, with what they do.
+- Sending to the agent sends the selection, or the errors under the cursor, or with neither the cursor's line, into the next message of the agent the switch would go to, and goes there.
 
-The agent keeps pi's own shortcuts.
+The agent keeps pi's own shortcuts, beside Castro's own:
+
+| Action | Key | Rider on macOS |
+|---|---|---|
+| Toggle unfocused, which leaves the location line out of your messages | Ctrl+Option+Shift+U | none |
 
 Taking these keys removes WezTerm's defaults for Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm keeps its Cmd keys, so its tabs keep Cmd+T, Cmd+W, Cmd+Shift+[ and ] and Cmd+1 to 9, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.

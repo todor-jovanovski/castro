@@ -157,8 +157,12 @@ _Avoid_: commit, stash, backup
 
 **Location line**:
 The one line added to a message you send, saying where you are in the editor: the file and line, the selection and the error count.
-It is left out while you are unfocused, which one key toggles.
+It is left out while the session is unfocused.
 _Avoid_: editor context, cursor info
+
+**Unfocused**:
+A session's state in which the messages you send carry no location line, for prompts unrelated to the editor; one key in the agent toggles it, and each session keeps its own.
+_Avoid_: detached, editor off
 
 ### Keys
 

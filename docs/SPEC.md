@@ -145,19 +145,45 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ## Agent and editor
 
-- A message you send carries a location line: the file and line, the selection range and the error count.
-  It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message.
-- One key toggles unfocused, which leaves the location line out for prompts unrelated to the editor.
-  The status line shows when you are unfocused.
+- Each agent uses the editor server of the workspace its session's folder is in, as `castro editor` run in that folder would, so its tools answer for the checkout it works in ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)).
+  It keeps one connection to it whenever it runs, connecting when one starts and never starting one for that alone.
+  Over it the editor server pushes your location as it changes and delivers what you send from the editor, and the agent's editor tools use it, starting the editor server when there is none.
+- A message you send carries a location line, on a line of its own at its end, which the transcript shows dimmed: where you are in the file window you were last in, as against the explorer, a picker or a terminal.
+  It names the file, line and column, the word under the cursor, the selection, and the file's error count when it has errors, as in `Editor: src/editor/rpc.ts:120:5 on "EditorConnection", lines 118-130 selected, 2 errors`; a selection within one line is quoted, as in `selected "decodeMultiStream(this.#socket)"`.
+  Paths are relative to the session's folder, or start with `~` outside it.
+  It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message; the system prompt says once, in its cached part, that a location line holds until the next one.
+  So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once.
+  Steering and queued messages carry it too, and messages an extension sends never do.
+- One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
+  Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`.
+  The status line shows the location the next message would carry, or that you are unfocused, and nothing while no editor is attached.
 - The agent fetches code through tools when the location line makes it relevant.
 - Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
-- From the editor, one key sends the selection, an error or the current debugger frame into your next message.
-- File references in agent output are links: Ctrl+click opens the file at that line in your editor.
+  - `definition` and `usages` take a file, a line and the symbol's name as written there, with which occurrence when the name appears more than once on the line, since models know the line and the name but miscount columns; a name that is not on the line gets an answer saying so.
+  - They answer grouped by file, each location as `path:line:column` with its trimmed source line, so the agent rarely reads afterwards, cut to pi's output limits with the total stated; a definition outside the source files, such as in a .NET assembly's metadata, is named as such rather than left out.
+  - `diagnostics` takes files and answers their errors and warnings as of their content on disk; checking a whole project stays the build's job, since a language server knows only the files it has loaded.
+  - The editor server answers them by notification, so they never block it.
+    While a tool is installed or a language server loads they report progress, such as "Roslyn is loading the solution, 35 s", with no time limit, and Esc abandons the request and cancels it in the language server; an editor server that does not answer at all fails the call after 30 s, saying it may be busy.
+  - A file type without a language server gets an answer saying so, and C# follows the "C# solutions" section below.
+  - The system prompt has the agent prefer them over text search for symbols in languages with a language server.
+- From the editor, one key sends the selection, the errors under the cursor, or with neither the cursor's line, and the current debugger frame once there is one, into your next message.
+  A selection arrives as a reference, such as `src/editor/rpc.ts:118-130`, followed by the selected lines in a fenced code block, an error as `src/foo.ts:12:5: error TS2322 (typescript): Type 'string' is not assignable to type 'number'.` followed by its line of code, and a line as its reference alone.
+  It goes in at the cursor of pi's editor, whose paste handling folds a long block into a marker it expands as you send, so several sends build one message; the editor goes back to Normal mode.
+  The model sees what you saw, unsaved changes included, without reading the file.
+- What the editor sends goes to the agent the switch between the editor and the agent would go to, and focuses its pane, so you type your question at once.
+  Sending a message from an agent makes it its herdr workspace's last agent, as leaving it by the switch does, so both keys go to the agent you work with.
+  With no agent in the herdr workspace, it opens one as the switch does, with what you sent waiting in its first message.
+  Outside herdr it goes to the agent you last sent a message from, among those connected to the editor server, and the editor says where it went, or that no agent runs.
+- File references are links: Ctrl+click opens the file at that line in your editor.
   It is the editor of the workspace you clicked in, whichever checkout holds the file, so a click never starts a second editor server and each herdr workspace keeps one editor; a file from another checkout gets only what this workspace's language servers make of it.
   A link to a folder shows it in the editor's file explorer, and one to a file the editor cannot show, such as an image or a PDF, opens it in its default app.
   The same `file://` links other programs print, such as `ls --hyperlink`'s, open the same way when they name this Mac.
-  Castro makes every file link itself, both `path:line` references in the agent's text and the paths in tool headers, and gives them a `castro:` address that no app claims.
-  A plain click on one therefore does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
+  Castro makes every file link itself and gives it a `castro:` address that no app claims, so a plain click on one does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
+  - In the agent's text, its thinking and your messages, references in prose and in inline code become links: `path`, `path:line`, `path:line:column`, `path:line-line`, `path#L12` and the compiler style `path(12,5)`, relative to the session's folder, absolute or under `~`.
+    Only paths that exist do, so a file the agent is about to create, or a word that merely looks like a path, is never a dead link; fenced code blocks stay plain, since Markdown holds no links there, and `file://` links become `castro:` ones.
+  - The paths in tool headers, with the line a read starts at, or the first line an edit changed once that is known: `read`, `edit`, `write`, `ls`, `grep` and `find`.
+  - References in tool output: the results of Castro's own tools, `grep`'s lines and `bash`'s output, such as compiler errors and stack traces, so a click on a build error opens it at its line, as Rider's console does.
+    Castro adds them to the lines pi's own renderers draw, rather than drawing those itself.
   The links only change what is displayed: the session and the model's context keep the plain text.
 - When you ask the agent to show you something, it can open a file or highlight lines in your editor.
   While it works on its own, it never moves your cursor or changes what you are looking at.
@@ -230,11 +256,11 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Keybindings
 
 - The keymap has three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, switch account and toggle unfocused.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere and switch account.
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
-  - agent shortcuts belong to the Castro agent.
+  - agent shortcuts belong to the Castro agent: Castro's own, such as toggling unfocused, and pi's, which keep pi's keys unless your keymap file changes them.
 - Each version of Castro ships its starter keymap, and your keymap file, `~/.castro/keymap.toml`, holds only your changes to it: other keys for an action, or none, which unbinds it.
   Updates bring keys for new actions without touching your file, and `castro keys --list` shows the whole keymap by section, each action with its keys, marking those that are yours and the starter keys left out, with what took them.
   When the file is missing, `castro keys` creates it with only comments: how keys are written, an example for each section and where to find the actions' names; Castro never changes it after that.
@@ -267,7 +293,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - A key passes through macOS, then WezTerm, then herdr, then the program in the pane, and one that a layer uses never reaches the layers after it, so editor and agent shortcuts clash with global ones but never with each other.
     Clashes are checked against the keys your WezTerm configuration adds (`wezterm show-keys`), herdr's direct keys, its own and those your herdr configuration adds, the keys macOS takes before any app, and the other layers.
     macOS's own are its app switcher and the like, and the keyboard shortcuts in System Settings that are on, from macOS's defaults with your changes over them.
-    Global shortcuts are checked against pi's own keys too, for the actions your keymap file leaves to pi; giving pi's action other keys, or none, under `[agent]` frees its key.
+    Global shortcuts, and Castro's own agent shortcuts, are checked against pi's own keys too, for the actions your keymap file leaves to pi; giving pi's action other keys, or none, under `[agent]` frees its key.
     WezTerm's own key for a key the keymap uses is removed, except those that follow the Mac's conventions (Cmd+C, Cmd+V, Cmd+Q, Cmd+H, Cmd+M), which count as taken, as do the Esc chords WezTerm loses on macOS: Esc with Cmd or Ctrl, but for Ctrl+Esc alone.
   - A key from your keymap file that is taken makes `castro keys` refuse: it writes nothing and says what took each key and how to free it, where it can be freed.
     A starter key that anything else takes, above all a key of yours in your keymap file or your WezTerm or herdr configuration, is left out and named by `castro keys` and `castro doctor`, so your keys always win, also over a key a later version adds.
@@ -348,7 +374,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   The next editor server of that workspace restores them as unsaved changes, with their undo history, and says so in the first editor that attaches.
   When a file changed on disk since its changes were set aside, as after a `git pull`, or while they were unsaved, Castro never puts them over it silently: it says so and shows the file on disk beside them, in a tab of their own, until you save them.
 - An editor server stops itself after 3 hours with no editor attached and no request from an agent, counting only time the Mac is awake.
-  An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the next request starts a new editor server.
+  An agent that only stays connected does not count, so forgotten agent panes never hold a language server's memory; the agent connects to the next editor server once one starts, and its next tool request starts one.
   It never stops while it holds a debug session, a running terminal job or a tool being installed, or while a session in its workspace is frozen, and checks again later; unsaved changes do not keep it running, since it saves what autosave can and sets the rest aside.
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
