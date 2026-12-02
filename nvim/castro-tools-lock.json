@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-11-27-forked-arm",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-11-27-forked-arm/registry.json.zip",
-		"sha256": "1a0b8b530e9fc969b4850581819c5482a8b90eb960f945615c8eeeb46a070f9b"
+		"tag": "2026-12-02-empty-corn",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-02-empty-corn/registry.json.zip",
+		"sha256": "1251ab2ac966a5285525a8b43bdb0db4299d4b9c5f686e7e3d1b3d1e5a0d0f71"
 	},
 	"tools": {
 		"roslyn-language-server": {
