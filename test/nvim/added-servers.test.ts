@@ -2,26 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import type { EditorConnection } from "../../src/editor/rpc.ts";
 import { TestEditorServer } from "../support/editor-server.ts";
 import { castroNeovim, test } from "./fixtures.ts";
+import { open, waitFor, waitForAttached } from "./language-servers.ts";
 
 // A first run downloads mason's registry release and each server.
 const INSTALL = { timeout: 180_000 };
-
-function waitFor(editor: EditorConnection, condition: string, args: unknown[] = [], ms = 150_000) {
-	return editor.request<boolean>("nvim_exec_lua", [
-		`local args = { ... } return vim.wait(${ms}, function() ${condition} end, 100)`,
-		args,
-	]);
-}
-
-async function open(editor: EditorConnection, path: string): Promise<number> {
-	await editor.request("nvim_command", [`edit ${path}`]);
-	return editor.request<number>("nvim_get_current_buf");
-}
-
-const attached = (name: string) => `return #vim.lsp.get_clients({ bufnr = args[1], name = '${name}' }) > 0`;
 
 describe("language servers you add", () => {
 	test(
@@ -63,7 +49,7 @@ describe("language servers you add", () => {
 		writeFileSync(join(editorServer.home, "settings.toml"), 'name = "castro"\n');
 		await editor.request("nvim_exec_lua", ["require('castro.added_servers').add('taplo')", []]);
 		const buffer = await open(editor, join(editorServer.home, "settings.toml"));
-		expect(await waitFor(editor, attached("taplo"), [buffer])).toBe(true);
+		await waitForAttached(editorServer, editor, buffer, "taplo");
 		const cmd = await editor.request<string[]>("nvim_exec_lua", [
 			"return vim.lsp.get_clients({ name = 'taplo' })[1].config.cmd",
 			[],
@@ -85,7 +71,7 @@ describe("language servers you add", () => {
 		try {
 			const editor = await server.connect();
 			const buffer = await open(editor, join(server.home, "settings.toml"));
-			expect(await waitFor(editor, attached("taplo"), [buffer])).toBe(true);
+			await waitForAttached(server, editor, buffer, "taplo");
 			await editor.close();
 		} finally {
 			await server.stop();
@@ -96,7 +82,7 @@ describe("language servers you add", () => {
 		writeFileSync(join(editorServer.home, "config.yaml"), "name: castro\n");
 		await editor.request("nvim_exec_lua", ["require('castro.added_servers').add('yaml-language-server')", []]);
 		const buffer = await open(editor, join(editorServer.home, "config.yaml"));
-		expect(await waitFor(editor, attached("yamlls"), [buffer])).toBe(true);
+		await waitForAttached(editorServer, editor, buffer, "yamlls");
 		// The server is the editor server's one child process, and the program it runs is Castro's Node.
 		const children = await editor.request<number[]>("nvim_get_proc_children", [
 			await editor.request<number>("nvim_call_function", ["getpid", []]),

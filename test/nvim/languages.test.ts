@@ -5,23 +5,10 @@ import { describe, expect } from "vitest";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
 import { TestEditorServer } from "../support/editor-server.ts";
 import { castroNeovim, test } from "./fixtures.ts";
+import { open, waitFor, waitForAttached } from "./language-servers.ts";
 
 // A first run installs each language server from its pinned release, which takes a while on a slow network.
 const INSTALL = { timeout: 180_000 };
-
-/** Lua run in the editor server, waiting there until a condition holds; returns whether it did. */
-function waitFor(editor: EditorConnection, condition: string, args: unknown[] = [], ms = 150_000) {
-	return editor.request<boolean>("nvim_exec_lua", [
-		`local args = { ... } return vim.wait(${ms}, function() ${condition} end, 100)`,
-		args,
-	]);
-}
-
-/** Opens a file in the editor server, as the agent and the editor do, and returns its buffer number. */
-async function open(editor: EditorConnection, path: string): Promise<number> {
-	await editor.request("nvim_command", [`edit ${path}`]);
-	return editor.request<number>("nvim_get_current_buf");
-}
 
 /** Asks again until the answer satisfies done, for up to a minute, and returns the last answer. */
 async function eventually<T>(ask: () => Promise<T>, done: (answer: T) => boolean): Promise<T> {
@@ -33,8 +20,6 @@ async function eventually<T>(ask: () => Promise<T>, done: (answer: T) => boolean
 	}
 	return answer;
 }
-
-const attached = (name: string) => `return #vim.lsp.get_clients({ bufnr = args[1], name = '${name}' }) > 0`;
 
 /** The LSP definitions of the symbol at a position (0-based), as "file:line" strings. */
 async function definitions(editor: EditorConnection, buffer: number, line: number, character: number) {
@@ -66,7 +51,7 @@ describe("languages", () => {
 			writeFileSync(join(project, "greet.ts"), 'export function greet(name: string) {\n  return "Hi " + name;\n}\n');
 			writeFileSync(join(project, "main.ts"), 'import { greet } from "./greet";\ngreet("you");\n');
 			const buffer = await open(editor, join(project, "main.ts"));
-			expect(await waitFor(editor, attached("vtsls"), [buffer])).toBe(true);
+			await waitForAttached(editorServer, editor, buffer, "vtsls");
 			// Until vtsls has loaded the project, it answers with the import, the only definition it knows yet.
 			expect(
 				await eventually(
@@ -94,8 +79,8 @@ describe("languages", () => {
 			writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "sample"\nversion = "0.1.0"\n');
 			writeFileSync(join(project, "main.py"), "import os\n\n\ndef greet(name):\n    return name\n\n\ngreet('you')\n");
 			const buffer = await open(editor, join(project, "main.py"));
-			expect(await waitFor(editor, attached("basedpyright"), [buffer])).toBe(true);
-			expect(await waitFor(editor, attached("ruff"), [buffer])).toBe(true);
+			await waitForAttached(editorServer, editor, buffer, "basedpyright");
+			await waitForAttached(editorServer, editor, buffer, "ruff");
 			expect(await definitions(editor, buffer, 7, 1)).toContain("main.py:3");
 			// ruff reports the unused import.
 			expect(

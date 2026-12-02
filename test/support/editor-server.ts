@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
@@ -110,6 +110,35 @@ export class TestEditorServer {
 
 	connect(): Promise<EditorConnection> {
 		return EditorConnection.connect(this.socketPath);
+	}
+
+	/**
+	 * What the editor server knows of a buffer's language servers, for a test to fail with when one did not attach or
+	 * load: the clients, the buffer's file type, the tools being installed, the .NET Roslyn runs on, the messages, and the
+	 * ends of the language servers' log and Castro's.
+	 */
+	async languageServersState(editor: EditorConnection, buffer: number): Promise<string> {
+		const state = await editor.request<string>("nvim_exec_lua", [
+			`local buffer = ...
+			local lines = {}
+			for _, client in ipairs(vim.lsp.get_clients()) do
+				table.insert(lines, ('client %s (%d) on buffers %s'):format(client.name, client.id, vim.inspect(vim.tbl_keys(client.attached_buffers))))
+			end
+			table.insert(lines, 'filetype: ' .. vim.bo[buffer].filetype)
+			local tools = require('castro.tools')
+			table.insert(lines, 'installing: ' .. table.concat(tools.installing(), ', ') .. ', ' .. tostring(tools.working()))
+			table.insert(lines, 'dotnet: ' .. vim.fn.exepath('dotnet') .. ', DOTNET_ROOT ' .. tostring(vim.env.DOTNET_ROOT))
+			table.insert(lines, 'messages: ' .. vim.fn.execute('messages'))
+			local log = io.open(vim.lsp.log.get_filename())
+			if log then table.insert(lines, 'lsp.log: ' .. log:read('*a'):sub(-6000)) log:close() end
+			return table.concat(lines, '\\n')`,
+			[buffer],
+		]);
+		let castroLog = "";
+		try {
+			castroLog = readFileSync(logFile(this.home), "utf8").slice(-4000);
+		} catch {}
+		return `${state}\ncastro.log: ${castroLog}`;
 	}
 
 	/**

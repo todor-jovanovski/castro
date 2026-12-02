@@ -101,25 +101,7 @@ async function open(editor: EditorConnection, path: string): Promise<number> {
  */
 async function waitForSolution(server: TestEditorServer, editor: EditorConnection, buffer: number, solution: string) {
 	if (await waitFor(editor, ROSLYN_TARGET, [buffer, solution])) return;
-	const state = await editor.request<string>("nvim_exec_lua", [
-		`local buffer = ...
-		local lines = {}
-		for _, client in ipairs(vim.lsp.get_clients()) do
-			table.insert(lines, ('client %s (%d) on buffers %s'):format(client.name, client.id, vim.inspect(vim.tbl_keys(client.attached_buffers))))
-		end
-		table.insert(lines, 'dotnet: ' .. vim.fn.exepath('dotnet') .. ', DOTNET_ROOT ' .. tostring(vim.env.DOTNET_ROOT))
-		table.insert(lines, 'filetype: ' .. vim.bo[buffer].filetype)
-		table.insert(lines, 'messages: ' .. vim.fn.execute('messages'))
-		local log = io.open(vim.lsp.log.get_filename())
-		if log then table.insert(lines, 'lsp.log: ' .. log:read('*a'):sub(-6000)) log:close() end
-		return table.concat(lines, '\\n')`,
-		[buffer],
-	]);
-	let castroLog = "";
-	try {
-		castroLog = readFileSync(join(server.home, ".castro", "logs", "castro.log"), "utf8").slice(-4000);
-	} catch {}
-	throw new Error(`Roslyn did not load ${solution}:\n${state}\ncastro.log: ${castroLog}`);
+	throw new Error(`Roslyn did not load ${solution}:\n${await server.languageServersState(editor, buffer)}`);
 }
 
 /** The solution the Roslyn attached to a buffer loaded, relative to the shop. */
