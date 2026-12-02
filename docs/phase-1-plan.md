@@ -128,7 +128,6 @@ The review had the agent connect again to an editor server too busy to take it, 
 - Once it is public: the GitHub settings the flow needs, applied once you agree (the rule on `main`, auto-merge, workflows allowed to open pull requests, merged branches deleted), then your first release, v0.1.0.
   The check installs it with `castro update --force` over your local build of 0.1.0, runs `install.sh` under a throwaway home and runs the upgrade job, verified from Castro's log and GitHub.
   Attestations and auto-merge work only on a public repository, so until then the tests cover them with a recorded attestation and a local stand-in for GitHub's release pages.
-- The automated upgrade job for pi, Node, Neovim, Neovim plugins, Castro's tools and mason's registry.
 
 ### 9. A complete TUI revamp
 

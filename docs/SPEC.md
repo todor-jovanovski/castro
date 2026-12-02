@@ -60,6 +60,7 @@ The commands you and the agent run get the values `castro` was started with, so 
   It then installs it as it installs a local build, Node, Neovim, plugins and keys included, and Castro's log says what it did.
   It reads GitHub's release pages rather than its API, whose hourly limit for requests without a token is shared by everyone behind one address and often used up, so it needs no token.
 - An agent starting in your terminal checks for a newer release at most once a day, in the background so the start never waits, and says so: `Castro 0.3.0 is out; castro update installs it.`
+  Castro's log says what each check found.
   pi's offline mode and `PI_SKIP_VERSION_CHECK`, pi's own switch for its notice, turn the check off.
 - `curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh` installs Castro on a Mac that has none.
   It downloads the release and Castro's Node, checks both against SHA-256 hashes written into the script when the release was made, and installs the release as `castro update --from` does, which links `castro` into `~/.local/bin`.
@@ -688,6 +689,24 @@ The seventh milestone, the agent and the editor, found more, on pi 1.6.1, herdr 
 - Roslyn answers from the projects it has loaded until it sends `workspace/projectInitializationComplete`, which Castro's editor tools wait for; other language servers report their loading as LSP work-done progress, but not at once: a vtsls that has just started answers from the file alone, as with the import that brings a name in for its definition, so the tools also wait for a language server's first diagnostics of the file, for up to 15 s, as the sign it has loaded what the file needs.
 - A request over msgpack-RPC cannot be taken back, so an abandoned editor tool's request is dropped on Castro's side and cancelled in the language server by a notification of its own.
 - After herdr restarts, what a restored shell's startup files run, such as macOS's `path_helper`, can hold the pane's foreground for a moment, and a `castro editor` the restart ended can still be exiting when the startup hook runs, as on a busy Mac; the hook waits for the shell, and takes an editor for still running only when its process is in the pane.
+
+The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 runners, Apple silicon and Intel, with herdr 0.9.4, Neovim 0.12.4 and .NET SDK 10 ([build](../build/), [.github/workflows](../.github/workflows/)).
+
+- Roslyn's language server is an apphost, which finds .NET only through `DOTNET_ROOT_<ARCH>` or `DOTNET_ROOT`, or where Microsoft's installer puts it, `/usr/local/share/dotnet`, never through the `PATH`.
+  GitHub's macOS runners keep .NET in `~/.dotnet`, with `/usr/local/bin/dotnet` linking to it, so Castro gives Roslyn the .NET of the `dotnet` on the `PATH` unless `DOTNET_ROOT` names one, and says when it is too old.
+- Neovim 0.12 fires no UIEnter or UILeave for an editor that attaches or detaches while another autocommand runs and waits, as a busy Mac showed, so Castro also counts the attached editors four times a second.
+- `actions/download-artifact` extracts a single artifact without its folder, even when `pattern` finds it, and one it downloads by `artifact-ids` lands directly in `path`.
+- Dependabot's security updates read every manifest in the repository, pi's installer lockfile included, whatever its `directory` entries say; an entry for that folder that ignores every dependency stops them, and zizmor's `dependabot-cooldown` audit asks for a cooldown on that entry too.
+- A release's build is its version alone, so a test that expects a local build's id, `<version>+<commit>`, fails only on a tag's run; the tests that read the build id accept both.
+- Pushing a tag past the ruleset that keeps release tags to the repository's admin prints "Cannot create ref due to creations being restricted" and creates the tag anyway, since the admin bypasses the rule.
+- GitHub's `$/` syntax for a workflow of the same repository works with `sha_pinning_required` on and only selected actions allowed.
+- GitHub keeps a record of a repository's activity, force-pushes included, so the rewritten history went to a new repository rather than over the old one.
+- herdr's registry lists a plugin as linked before `herdr plugin link` returns to its caller, which on CI's Intel Mac a test saw before the agent that linked it had logged it, so the test waits for the log.
+- The check's first run of the upgrade job opened its pull requests, but none can merge itself.
+  A workflow run that `workflow_dispatch` started reports checks that a pull request never counts, even passing ones on its head commit, since GitHub counts the checks of runs started by `push`, `pull_request`, `pull_request_review`, `pull_request_target`, `deployment` and `deployment_status` alone, so the CI the job starts on its branches leaves the pull request blocked.
+  Since June 2026, a pull request that `github-actions[bot]` opens has its `pull_request` runs created, but waiting for the approval of someone with write access to the repository, with no jobs until then.
+  A merge that auto-merge makes, once a workflow's token turned it on, is a push by that token, which starts no workflow on `main`, as GitHub documents and others found, though the check saw no merge to confirm it; CI would then never run on such a commit, which `npm run release` asks for.
+- While GitHub's macOS runners for Apple silicon were short of capacity, jobs waited for one for 20 minutes and more, and those that found none in 40 cancelled themselves; `npm ci` there also failed once on the npm registry's idle timeout.
 
 ### Phase 1: a skeleton for daily use
 
