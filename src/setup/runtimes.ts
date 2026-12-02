@@ -118,7 +118,12 @@ export async function ensureRuntime(
 	const { file, sha256 } = pin.downloads[platform];
 	const mirror = (options.mirror ?? process.env[runtime.mirrorVariable] ?? runtime.defaultMirror).replace(/\/+$/, "");
 	const url = `${mirror}/v${pin.version}/${file}`;
-	options.log?.(`Downloading ${runtime.name} ${pin.version} for ${platform} from ${url}`);
+	// install.sh hands Castro the Node it has just downloaded, from a file: mirror.
+	options.log?.(
+		url.startsWith("file:")
+			? `Installing ${runtime.name} ${pin.version} for ${platform} from ${fileURLToPath(url)}`
+			: `Downloading ${runtime.name} ${pin.version} for ${platform} from ${url}`,
+	);
 
 	mkdirSync(stagingDir, { recursive: true });
 	const staging = mkdtempSync(join(stagingDir, `${runtime.dir}-`));

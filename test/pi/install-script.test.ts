@@ -57,6 +57,10 @@ describe("install.sh", { timeout: 240_000 }, () => {
 		const installed = runInstallScript(sandbox, release(sandbox));
 		expect(installed.status, installed.stderr).toBe(0);
 		expect(installed.stdout).toContain(`Castro ${pkg.build} is now the current version.`);
+		// Castro's installer takes the Node install.sh downloaded, rather than download it again.
+		expect(installed.stdout).toMatch(
+			new RegExp(`^Installing Node ${pkg.node.version} for darwin-\\w+ from /\\S+/node-mirror/`, "m"),
+		);
 		// What castro needs to run from this PATH ends what it says, right before it says it is installed.
 		const entryDir = join(sandbox.home, ".local", "bin");
 		expect(installed.stdout.trim().split("\n").slice(-2)).toEqual([
