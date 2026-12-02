@@ -1,6 +1,7 @@
 # Castro's own npm packages and the Actions its workflows use, moved by Dependabot under the upgrade job's rules
 # (ADR-0021): a pull request that merges itself once CI passes (dependabot-auto-merge.yml), but a major version waits.
-# pi's packages, and those Castro shares with pi at pi's versions, move with pi's build script in the upgrade job.
+# pi's packages, and those Castro shares with pi at pi's versions, move with pi's build script in the upgrade job, as
+# pi's installer lockfile does.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -23,6 +24,16 @@ updates:
       development:
         dependency-type: development
         update-types: [minor, patch]
+
+  # pi's installer lockfile, kept as pi's own at its tag, which only the pi upgrade moves: no pull request of
+  # Dependabot's, its security updates' included. Its advisories are reviewed in build/audit-exceptions.json.
+  - package-ecosystem: npm
+    directories: [/build/pi/*/install-lock]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
 
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/*]

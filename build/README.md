@@ -83,7 +83,7 @@ Proposing also closes the pull request of a component found at its newest versio
 - `herdr`, `dotnet` and `dotnet-major`: the herdr and the .NET SDK CI tests with, in `ci-tools.json`, where a newer .NET major version waits.
 
 `npm run upgrade -- <component>` does the same in your checkout, leaving the change for you to commit.
-Dependabot moves Castro's own npm packages and the workflows' Actions under the same rules, but for pi's packages and the ones Castro shares with pi, which the `pi` upgrade moves.
+Dependabot moves Castro's own npm packages and the workflows' Actions under the same rules, but for pi's packages and the ones Castro shares with pi, which the `pi` upgrade moves, and pi's installer lockfile, which stays pi's own at its tag, even for a security update.
 
 ## Audit
 
