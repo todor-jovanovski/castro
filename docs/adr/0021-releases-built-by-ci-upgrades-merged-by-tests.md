@@ -27,4 +27,4 @@ We chose this because every release is then a deliberate act of yours, made only
 - A new Node major can break the compiled parts of the pi packages that every installed version shares, and a new Neovim minor changes its Lua API and Tree-sitter, so those upgrades open pull requests that wait for whoever finishes them.
 - Public CI runs pull requests from forks without secrets or write access, and Castro's workflows hold no secrets.
 - The jobs that can write the repository or sign run no npm package's code and none of what an upgrade brings: preparing an upgrade and writing a release's files happen in jobs that can only read.
-- Code an upgrade brings could change any file while the upgrade is prepared, so proposing it refuses changes beyond what its component moves, since an upgrade merges into `main` without you.
+- Code an upgrade brings could change any file while the upgrade is prepared, so proposing it takes only what its own component's job prepared and refuses changes beyond what that component moves, since an upgrade merges into `main` without you.

@@ -70,9 +70,9 @@ When the suite fails on a tag, nothing is published: fix it on `main`, delete th
 
 ## Upgrades
 
-[upgrade.yml](../.github/workflows/upgrade.yml) runs `npm run upgrade -- <component>` for each component daily, on a clean Mac, in a job that can only read, and proposes each upgrade with [propose-upgrade.ts](propose-upgrade.ts) as a pull request on the branch `upgrade/<component>`, which merges itself once CI passes on it, but for those that wait for you.
+[upgrade.yml](../.github/workflows/upgrade.yml) runs [upgrade-component.yml](../.github/workflows/upgrade-component.yml) for each component daily: `npm run upgrade -- <component>` on a clean Mac, in a job that can only read, then [propose-upgrade.ts](propose-upgrade.ts), which proposes the upgrade as a pull request on the branch `upgrade/<component>` that merges itself once CI passes on it, but for those that wait for you.
 Proposing refuses a change beyond what the component moves, since preparing it ran code the upgrade brought: a file outside the component's, one made anything but a plain file, and in an allowed file anything but the versions it moves.
-Whether an upgrade waits for you is the component's to say, in `upgrade-components.ts`, not what the preparing job wrote, and each job's upgrade travels as an artifact of its own.
+Proposing takes the artifact its own preparing job uploaded, by the id that job reported, and the component from the workflow, so whatever another component's preparing job ran cannot pass for this component's upgrade; whether an upgrade waits for you is the component's to say, in `upgrade-components.ts`, not what the preparing job wrote.
 Proposing also closes the pull request of a component found at its newest version:
 
 - `pi`: pi's newest release, its build script, installer lockfile and license from its tag, and the packages Castro shares with pi at pi's versions; the pull request says whether Castro's patch still applies, with pi's change to the script when it does not.

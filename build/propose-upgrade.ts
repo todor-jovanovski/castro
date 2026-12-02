@@ -1,16 +1,17 @@
-// node build/propose-upgrade.ts <folder>: proposes each upgrade the upgrade workflow prepared (ADR-0021), from a folder
-// holding one folder per upgrade, upgrade-<component>, with its change.patch and summary.json, as build/upgrade.ts
-// writes them. Each goes on the branch upgrade/<component>, rebuilt on main, with a pull request that merges itself
-// once CI passes, but for those that wait for you; CI is started on the branch, since a push with a workflow's token
-// starts no workflow.
+// node build/propose-upgrade.ts <component> <folder>: proposes the upgrade of a component that the upgrade workflow
+// prepared (ADR-0021), from a folder holding its change.patch and summary.json, as build/upgrade.ts writes them. It goes
+// on the branch upgrade/<component>, rebuilt on main, with a pull request that merges itself once CI passes, but for
+// the components that wait for you; CI is started on the branch, since a push with a workflow's token starts no
+// workflow.
 // A branch with commits of anyone else's is left alone, and one already holding the upgrade on main is not pushed again;
 // a component found at its newest version has its pull request closed, as when it was moved by hand.
 // Preparing an upgrade runs code it brings, such as plugins' updates, which could change any file of the checkout, so
 // a change outside the files its component moves, such as a workflow, is refused rather than proposed, as is one that
-// moves more than its versions, and whether it waits for you is the component's to say, not the prepared summary's.
+// moves more than its versions; the component comes from the workflow, and whether it waits for you is the
+// component's to say, never what the job that prepared it wrote.
 // It uses node's built-ins alone, so the job that can write the repository installs no packages and runs no others.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Component, isComponent, WAITING } from "./upgrade-components.ts";
 
@@ -38,30 +39,26 @@ const ALLOWED: Record<Component, RegExp[]> = {
 
 const BOT = { name: "github-actions[bot]", email: "41898282+github-actions[bot]@users.noreply.github.com" };
 
-const folder = process.argv[2];
-if (!folder) throw new Error("Usage: node build/propose-upgrade.ts <folder of prepared upgrades>");
-// The commit every upgrade was prepared on, which main may have moved past since.
-const base = git("rev-parse", "HEAD");
-let failed = false;
-for (const name of readdirSync(folder).sort()) {
-	const dir = join(folder, name);
-	const component = name.replace(/^upgrade-/, "");
-	try {
-		const summary = JSON.parse(readFileSync(join(dir, "summary.json"), "utf8")) as Summary;
-		if (name === component || !isComponent(component) || summary.component !== component) {
-			throw new Error(`${name} is no component's upgrade`);
-		}
-		if ("upToDate" in summary) closeStale(component);
-		else await propose(component, summary, join(dir, "change.patch"));
-	} catch (error) {
-		console.error(`Proposing ${component} failed: ${(error as Error).message}`);
-		failed = true;
-	} finally {
-		// Whatever an upgrade left, refused or proposed, never reaches the next one.
-		resetToBase();
-	}
+const [component, folder] = process.argv.slice(2);
+if (!component || !isComponent(component) || !folder) {
+	throw new Error("Usage: node build/propose-upgrade.ts <component> <folder of its prepared upgrade>");
 }
-if (failed) process.exitCode = 1;
+// The commit the upgrade was prepared on, which main may have moved past since.
+const base = git("rev-parse", "HEAD");
+try {
+	const summary = JSON.parse(readFileSync(join(folder, "summary.json"), "utf8")) as Summary;
+	if (summary.component !== component) {
+		throw new Error(`what was prepared is an upgrade of ${JSON.stringify(summary.component)}`);
+	}
+	if ("upToDate" in summary) closeStale(component);
+	else await propose(component, summary, join(folder, "change.patch"));
+} catch (error) {
+	console.error(`Proposing ${component} failed: ${(error as Error).message}`);
+	process.exitCode = 1;
+} finally {
+	// The checkout as it was, whatever the upgrade left in it.
+	resetToBase();
+}
 
 /** Whether the branch exists and holds only the upgrade workflow's commits, which it may replace or close. */
 function ownBranch(branch: string): { exists: boolean; own: boolean } {

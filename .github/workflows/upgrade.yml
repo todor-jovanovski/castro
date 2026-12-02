@@ -1,8 +1,7 @@
 # The upgrade job (ADR-0021): daily, each thing Castro pins or CI tests with is moved to its newest version on a clean
 # Mac by npm run upgrade, and proposed as a pull request of its own that merges itself once CI passes, but for a new
-# major version of Node or .NET or a new minor version of Neovim, which wait for you.
-# Preparing runs third-party code, such as pi's new lockfile and the plugins' updates, so it can only read; proposing
-# can write, and runs no package and nothing the upgrades brought.
+# major version of Node or .NET or a new minor version of Neovim, which wait for you. Each component is upgraded by
+# upgrade-component.yml, whose jobs see only that component's.
 name: Upgrade
 
 on:
@@ -23,81 +22,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: prepare ${{ matrix.component }}
+  upgrade:
+    name: upgrade ${{ matrix.component }}
     strategy:
       fail-fast: false
       matrix:
         # Every component, or the one a run started by hand names.
         component: ${{ fromJSON((inputs.component == '' || inputs.component == 'all') && '["pi", "node", "node-major", "neovim", "neovim-minor", "plugins", "tools", "herdr", "dotnet", "dotnet-major"]' || format('["{0}"]', inputs.component)) }}
-    runs-on: macos-15
-    timeout-minutes: 30
     permissions:
-      contents: read
-    env:
-      COMPONENT: ${{ matrix.component }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-
-      # npm run pin-node checks the signature of Node's SHASUMS256.txt with gpg.
-      - if: matrix.component == 'node' || matrix.component == 'node-major'
-        run: command -v gpg >/dev/null || brew install gnupg
-
-      - run: npm ci --ignore-scripts
-
-      - name: Prepare the upgrade
-        env:
-          # For the GitHub API, which lock-tools and pin-neovim read release digests from.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/upgrade/$COMPONENT"
-          npm run upgrade -- "$COMPONENT" --summary "$RUNNER_TEMP/upgrade/$COMPONENT/summary.json"
-          git add --all
-          git diff --cached --binary > "$RUNNER_TEMP/upgrade/$COMPONENT/change.patch"
-
-      # Also when the component is at its newest version, so a pull request left open for it is closed. Only this
-      # component's folder, so nothing this job ran can pass for another component's upgrade by writing beside it.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: upgrade-${{ matrix.component }}
-          path: ${{ runner.temp }}/upgrade/${{ matrix.component }}
-          retention-days: 3
-          if-no-files-found: error
-
-  propose:
-    name: propose the upgrades
-    needs: prepare
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write # pushes each upgrade's branch
+      contents: write # pushes the upgrade's branch
       pull-requests: write # opens its pull request and has it merge once CI passes
-      actions: write # downloads the prepared upgrades, and starts CI on the branch, which a push with this token does not
-    steps:
-      # The whole history, to tell whether an upgrade's branch already holds it on main. The credentials stay for
-      # pushing the branches.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-
-      # Each artifact into a folder named after it, upgrade-<component>, which tells propose-upgrade.ts whose it is; gh
-      # does so even for one artifact, where download-artifact would not.
-      - name: Propose the upgrades
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'upgrade-*' --dir "$RUNNER_TEMP/upgrade"
-          node build/propose-upgrade.ts "$RUNNER_TEMP/upgrade"
+      actions: write # starts CI on the branch, which a push with a workflow's token does not
+    uses: $/.github/workflows/upgrade-component.yml
+    with:
+      component: ${{ matrix.component }}
