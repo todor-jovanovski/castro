@@ -2,10 +2,11 @@
 // release in the agent. Installing a release whose provenance verifies needs a real attestation by Castro's release
 // workflow, which only a published release has, so these cover what castro update decides before downloading; the
 // download and its checks are covered by src/setup/releases.test.ts and src/setup/attestation.test.ts.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
+import { compareVersions } from "../../src/setup/versions.ts";
 import { startReleasesServer } from "../support/releases-server.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
@@ -73,6 +74,45 @@ describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
 		} finally {
 			await hidden.close();
 		}
+	});
+
+	test("an agent checks the releases, logs what it found and says only a newer one is out", async ({ sandbox }) => {
+		await install(sandbox);
+		const castroLog = join(sandbox.home, ".castro", "logs", "castro.log");
+		const logged = (line: string) =>
+			existsSync(castroLog) && readFileSync(castroLog, "utf8").includes(`update: ${line}\n`);
+		const releaseCheck = join(sandbox.home, ".castro", "install", "release-check.json");
+		/** Runs an agent that finds the newest release on GitHub, until it logs what it found; returns all it wrote. */
+		const agentFinding = async (latest: string, found: string): Promise<string> => {
+			rmSync(releaseCheck, { force: true });
+			const server = await startReleasesServer({ repository, latestTag: `v${latest}` });
+			const model = scriptedModel(sandbox, [{ text: "Hello." }]);
+			const agent = sandbox.startTerminal(model.args, {
+				env: { ...model.env, PI_OFFLINE: "", CASTRO_RELEASES_URL: server.url },
+			});
+			try {
+				const deadline = Date.now() + 30_000;
+				while (!logged(`an agent checked the releases: ${found}`)) {
+					if (Date.now() > deadline) throw new Error(`Castro never logged that ${found}:\n${agent.screen()}`);
+					await new Promise((resolve) => setTimeout(resolve, 100));
+				}
+				if (compareVersions(latest, pkg.build) > 0) {
+					await agent.waitForScreen(`Castro ${latest} is out; castro update installs it.`);
+				}
+				agent.write("\x04");
+				await agent.waitForExit();
+				expect(server.requests).toEqual([`/${repository}/releases/latest`]);
+				expect(JSON.parse(readFileSync(releaseCheck, "utf8"))).toMatchObject({ latest });
+				return agent.output();
+			} finally {
+				agent.dispose();
+				await server.close();
+			}
+		};
+		expect(await agentFinding(pkg.version, `the newest, ${pkg.version}, is no newer than ${pkg.build}`)).not.toContain(
+			"is out;",
+		);
+		await agentFinding("99.0.0", `Castro 99.0.0 is out, newer than ${pkg.build}`);
 	});
 
 	test("an agent says a newer release is out, from what the last check found", async ({ sandbox }) => {

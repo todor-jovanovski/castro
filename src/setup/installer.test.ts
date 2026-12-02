@@ -430,9 +430,9 @@ describe("installVersion", SPAWNS, () => {
 		);
 	});
 
-	it("says when the link's folder is not on the PATH, or another castro comes first", async () => {
+	it("says last when the link's folder is not on the PATH, or another castro comes first", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options({ path: "/usr/bin" }));
-		expect(lines).toContain(`Add ${entryDir()} to your PATH to run castro: export PATH="${entryDir()}:$PATH"`);
+		expect(lines.at(-1)).toBe(`Add ${entryDir()} to your PATH to run castro: export PATH="${entryDir()}:$PATH"`);
 
 		const other = join(root, "other-bin");
 		mkdirSync(other);

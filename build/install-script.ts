@@ -83,7 +83,7 @@ install_castro() {
   # twice.
   CASTRO_NODE_MIRROR=$(printf 'file://%s/node-mirror' "$tmp" | sed 's/ /%20/g')
   export CASTRO_NODE_MIRROR
-  "$tmp/\${node_file%.tar.xz}/bin/node" "$tmp/package/castro/bin/castro.js" update --from "$tmp/package/castro" ||
+  "$tmp/\${node_file%.tar.xz}/bin/node" "$tmp/package/castro/bin/castro.js" update --self --from "$tmp/package/castro" ||
     fail "Castro's installer stopped; what it printed above says why."
   printf 'Castro %s is installed. Run castro in a terminal, best inside herdr: https://herdr.dev\\n' "$castro_version"
 }

@@ -57,7 +57,12 @@ describe("install.sh", { timeout: 240_000 }, () => {
 		const installed = runInstallScript(sandbox, release(sandbox));
 		expect(installed.status, installed.stderr).toBe(0);
 		expect(installed.stdout).toContain(`Castro ${pkg.build} is now the current version.`);
-		expect(installed.stdout).toContain(`Castro ${pkg.version} is installed.`);
+		// What castro needs to run from this PATH ends what it says, right before it says it is installed.
+		const entryDir = join(sandbox.home, ".local", "bin");
+		expect(installed.stdout.trim().split("\n").slice(-2)).toEqual([
+			`Add ${entryDir} to your PATH to run castro: export PATH="${entryDir}:$PATH"`,
+			`Castro ${pkg.version} is installed. Run castro in a terminal, best inside herdr: https://herdr.dev`,
+		]);
 
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const version = spawnSync(castro, ["--version"], {

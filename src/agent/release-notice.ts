@@ -1,7 +1,7 @@
 // The notice of a newer release (ADR-0021), as pi's own notice of a newer pi, which Castro turns off: an agent starting
 // in your terminal checks GitHub at most once a day, in the background so the start never waits, and says when a
-// release newer than the current version is out. PI_SKIP_VERSION_CHECK, pi's switch for its notice, turns it off, and
-// pi's offline mode keeps it to what the last check found.
+// release newer than the current version is out, logging what each check found. PI_SKIP_VERSION_CHECK, pi's switch for
+// its notice, turns it off, and pi's offline mode keeps it to what the last check found.
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeFileAtomically } from "../atomic-write.ts";
@@ -58,7 +58,15 @@ async function checkForRelease(notify: (latest: string, current: string) => void
 	const latest = await latestRelease(running.releases, { signal: AbortSignal.timeout(15_000) });
 	const check: ReleaseCheck = { checkedAt: new Date().toISOString(), latest: latest?.version ?? null };
 	writeFileAtomically(layout.releaseCheck, `${JSON.stringify(check)}\n`);
+	log("update", `an agent checked the releases: ${releaseFound(check.latest, current)}`);
 	if (check.latest) notify(check.latest, current);
+}
+
+function releaseFound(latest: string | null, current: string): string {
+	if (!latest) return "there are none yet";
+	return compareVersions(latest, current) > 0
+		? `Castro ${latest} is out, newer than ${current}`
+		: `the newest, ${latest}, is no newer than ${current}`;
 }
 
 function readReleaseCheck(path: string): ReleaseCheck | undefined {

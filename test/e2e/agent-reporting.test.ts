@@ -149,19 +149,17 @@ describe("castro in a herdr pane", () => {
 		const { build } = (
 			JSON.parse(readFileSync(join(inject("castroPackage"), "package.json"), "utf8")) as { castro: { build: string } }
 		).castro;
-		const registered = async () =>
-			(await herdr.cli<{ plugins: { manifest_path: string }[] }>("plugin", "list", "--json")).plugins;
+		// The agent logs the link once herdr's command returns, which can be a while after herdr has registered it.
+		const linked = `herdr: herdr has no plugin of Castro's registered; linked it from Castro ${build}.\n`;
+		const log = join(herdr.home, ".castro", "logs", "castro.log");
 		const deadline = Date.now() + 15_000;
-		while ((await registered()).length === 0) {
+		while (!readFileSync(log, "utf8").includes(linked)) {
 			if (Date.now() > deadline) throw new Error("castro never linked its herdr plugin again");
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
-		const plugins = await registered();
+		const { plugins } = await herdr.cli<{ plugins: { manifest_path: string }[] }>("plugin", "list", "--json");
 		expect(plugins.map((plugin) => plugin.manifest_path)).toEqual([
 			join(herdr.home, ".castro", "install", "versions", build, "herdr-plugin", "herdr-plugin.toml"),
 		]);
-		expect(readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
-			`herdr: herdr has no plugin of Castro's registered; linked it from Castro ${build}.\n`,
-		);
 	});
 });

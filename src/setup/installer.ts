@@ -72,17 +72,18 @@ export async function installVersion(
 		cleanStaging(layout);
 		const previous = readCurrent(layout);
 		makeCurrent(layout, pkg.build, previous === pkg.build ? readPrevious(layout) : previous);
-		await finishSwitch(layout, options);
+		const reaching = await finishSwitch(layout, options);
 		const rollback = readPrevious(layout);
 		logToFile(
 			"update",
-			`installed ${pkg.build} from ${pkg.dir}; it is current, and rollback returns to ${rollback ?? "nothing"}`,
+			`installed ${pkg.build} from ${pkg.dir}; it is current${rollback ? `, and rollback returns to ${rollback}` : ""}`,
 		);
 		log(
 			rollback
 				? `Castro ${pkg.build} is now the current version; castro rollback returns to ${rollback}.`
 				: `Castro ${pkg.build} is now the current version.`,
 		);
+		if (reaching) log(reaching);
 	});
 }
 
@@ -141,13 +142,14 @@ export async function rollback(layout: InstallLayout, options: InstallerOptions)
 		const problem = versionProblem(layout, previous);
 		if (problem) throw new Error(`Castro ${previous}, the version to roll back to, does not start: ${problem}`);
 		makeCurrent(layout, previous, current);
-		await finishSwitch(layout, options);
-		logToFile("update", `rolled back from ${current ?? "nothing"} to ${previous}`);
+		const reaching = await finishSwitch(layout, options);
+		logToFile("update", current ? `rolled back from ${current} to ${previous}` : `made ${previous} current`);
 		options.log(
 			current
 				? `Rolled back from Castro ${current} to ${previous}; castro rollback returns to ${current}.`
 				: `Castro ${previous} is now the current version.`,
 		);
+		if (reaching) options.log(reaching);
 	});
 }
 
@@ -175,10 +177,13 @@ function makeCurrent(layout: InstallLayout, current: string, previous: string | 
 	writeFileAtomically(layout.currentFile, `${current}\n`);
 }
 
-/** What every switch of the current version ends with. The caller holds the install lock. */
-async function finishSwitch(layout: InstallLayout, options: InstallerOptions): Promise<void> {
+/**
+ * What every switch of the current version ends with, returning what keeps castro from running from the PATH, which the
+ * caller says last. The caller holds the install lock.
+ */
+async function finishSwitch(layout: InstallLayout, options: InstallerOptions): Promise<string | undefined> {
 	writeLauncher(layout);
-	linkEntryPoint(layout, options);
+	const reaching = linkEntryPoint(layout, options);
 	if (options.herdr) {
 		const finding = await registerHerdrPlugin(layout, options.herdr);
 		logToFile("update", finding.message);
@@ -186,6 +191,7 @@ async function finishSwitch(layout: InstallLayout, options: InstallerOptions): P
 	}
 	await runCurrentStep(layout, options);
 	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)));
+	return reaching;
 }
 
 /**
@@ -237,29 +243,25 @@ function writeLauncher(layout: InstallLayout): void {
 }
 
 /**
- * Links the launcher onto the PATH, without replacing a file there that is not Castro's, and says what is still needed
- * for `castro` to reach it.
+ * Links the launcher onto the PATH, without replacing a file there that is not Castro's, and returns what is still
+ * needed for `castro` to reach it, if anything.
  */
-function linkEntryPoint(layout: InstallLayout, options: InstallerOptions): void {
+function linkEntryPoint(layout: InstallLayout, options: InstallerOptions): string | undefined {
 	const { entryPoint, launcher } = layout;
 	const existing = linkTarget(entryPoint);
 	if (existing === undefined) {
 		mkdirSync(dirname(entryPoint), { recursive: true });
 		symlinkSync(launcher, entryPoint);
 	} else if (existing !== launcher) {
-		options.log(`${entryPoint} is not Castro's, so it was left as it is; Castro's launcher is ${launcher}.`);
-		return;
+		return `${entryPoint} is not Castro's, so it was left as it is; Castro's launcher is ${launcher}.`;
 	}
 	const path = options.path ?? process.env.PATH ?? "";
 	const entries = path.split(delimiter).filter(Boolean);
 	const entryDir = dirname(entryPoint);
-	if (!entries.includes(entryDir)) {
-		options.log(`Add ${entryDir} to your PATH to run castro: export PATH="${entryDir}:$PATH"`);
-		return;
-	}
+	if (!entries.includes(entryDir)) return `Add ${entryDir} to your PATH to run castro: export PATH="${entryDir}:$PATH"`;
 	const first = entries.map((dir) => join(dir, "castro")).find(existsSync);
-	if (first && first !== entryPoint)
-		options.log(`${first} comes before ${entryPoint} on your PATH, so castro runs it.`);
+	if (first && first !== entryPoint) return `${first} comes before ${entryPoint} on your PATH, so castro runs it.`;
+	return undefined;
 }
 
 /** Where a symlink points, the path itself for anything else, or undefined when nothing is there. */
