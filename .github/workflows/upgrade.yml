@@ -62,11 +62,12 @@ jobs:
           git add --all
           git diff --cached --binary > "$RUNNER_TEMP/upgrade/$COMPONENT/change.patch"
 
-      # Also when the component is at its newest version, so a pull request left open for it is closed.
+      # Also when the component is at its newest version, so a pull request left open for it is closed. Only this
+      # component's folder, so nothing this job ran can pass for another component's upgrade by writing beside it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: upgrade-${{ matrix.component }}
-          path: ${{ runner.temp }}/upgrade
+          path: ${{ runner.temp }}/upgrade/${{ matrix.component }}
           retention-days: 3
           if-no-files-found: error
 
@@ -79,7 +80,7 @@ jobs:
     permissions:
       contents: write # pushes each upgrade's branch
       pull-requests: write # opens its pull request and has it merge once CI passes
-      actions: write # starts CI on the branch, which a push with this token does not
+      actions: write # downloads the prepared upgrades, and starts CI on the branch, which a push with this token does not
     steps:
       # The whole history, to tell whether an upgrade's branch already holds it on main. The credentials stay for
       # pushing the branches.
@@ -92,13 +93,11 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: upgrade-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/upgrade
-
+      # Each artifact into a folder named after it, upgrade-<component>, which tells propose-upgrade.ts whose it is; gh
+      # does so even for one artifact, where download-artifact would not.
       - name: Propose the upgrades
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node build/propose-upgrade.ts "$RUNNER_TEMP/upgrade"
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'upgrade-*' --dir "$RUNNER_TEMP/upgrade"
+          node build/propose-upgrade.ts "$RUNNER_TEMP/upgrade"

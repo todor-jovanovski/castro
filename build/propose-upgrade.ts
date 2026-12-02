@@ -1,25 +1,28 @@
 // node build/propose-upgrade.ts <folder>: proposes each upgrade the upgrade workflow prepared (ADR-0021), from a folder
-// holding one folder per upgrade with its change.patch and summary.json, as build/upgrade.ts writes them. Each goes on
-// the branch upgrade/<component>, rebuilt on main, with a pull request that merges itself once CI passes, but for
-// those that wait for you; CI is started on the branch, since a push with a workflow's token starts no workflow.
+// holding one folder per upgrade, upgrade-<component>, with its change.patch and summary.json, as build/upgrade.ts
+// writes them. Each goes on the branch upgrade/<component>, rebuilt on main, with a pull request that merges itself
+// once CI passes, but for those that wait for you; CI is started on the branch, since a push with a workflow's token
+// starts no workflow.
 // A branch with commits of anyone else's is left alone, and one already holding the upgrade on main is not pushed again;
 // a component found at its newest version has its pull request closed, as when it was moved by hand.
 // Preparing an upgrade runs code it brings, such as plugins' updates, which could change any file of the checkout, so
-// a change outside the files its component moves, such as a workflow, is refused rather than proposed.
+// a change outside the files its component moves, such as a workflow, is refused rather than proposed, as is one that
+// moves more than its versions, and whether it waits for you is the component's to say, not the prepared summary's.
 // It uses node's built-ins alone, so the job that can write the repository installs no packages and runs no others.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Component, isComponent, WAITING } from "./upgrade-components.ts";
 
 /** What build/upgrade.ts found: an upgrade to propose, or that the component is at its newest version. */
-type Summary = { component: string } & ({ upToDate: true } | { title: string; body: string; waits: boolean });
+type Summary = { component: string } & ({ upToDate: true } | { title: string; body: string });
 
 /** The files each component's upgrade may change. */
-const ALLOWED: Record<string, RegExp[]> = {
+const ALLOWED: Record<Component, RegExp[]> = {
 	pi: [
 		/^package\.json$/,
 		/^package-lock\.json$/,
-		/^build\/pi\/\d+\.\d+\.\d+\/[^/]+$/,
+		/^build\/pi\/\d+\.\d+\.\d+\/(build-coding-agent-bundle\.mjs|castro\.patch|LICENSE)$/,
 		/^build\/pi\/\d+\.\d+\.\d+\/install-lock\/package(-lock)?\.json$/,
 	],
 	node: [/^\.node-version$/, /^package\.json$/, /^build\/node\/\d+\.\d+\.\d+\.json$/],
@@ -42,13 +45,16 @@ const base = git("rev-parse", "HEAD");
 let failed = false;
 for (const name of readdirSync(folder).sort()) {
 	const dir = join(folder, name);
+	const component = name.replace(/^upgrade-/, "");
 	try {
 		const summary = JSON.parse(readFileSync(join(dir, "summary.json"), "utf8")) as Summary;
-		if (summary.component !== name || !(name in ALLOWED)) throw new Error(`${name} is no component's upgrade`);
-		if ("upToDate" in summary) closeStale(name);
-		else await propose(summary, join(dir, "change.patch"));
+		if (name === component || !isComponent(component) || summary.component !== component) {
+			throw new Error(`${name} is no component's upgrade`);
+		}
+		if ("upToDate" in summary) closeStale(component);
+		else await propose(component, summary, join(dir, "change.patch"));
 	} catch (error) {
-		console.error(`Proposing ${name} failed: ${(error as Error).message}`);
+		console.error(`Proposing ${component} failed: ${(error as Error).message}`);
 		failed = true;
 	} finally {
 		// Whatever an upgrade left, refused or proposed, never reaches the next one.
@@ -66,8 +72,9 @@ function ownBranch(branch: string): { exists: boolean; own: boolean } {
 	return { exists, own: authors.every((author) => author === BOT.email) };
 }
 
-async function propose(summary: Extract<Summary, { title: string }>, patch: string): Promise<void> {
-	const { component, title, body, waits } = summary;
+async function propose(component: Component, summary: Extract<Summary, { title: string }>, patch: string) {
+	const { title, body } = summary;
+	const waits = WAITING.has(component);
 	const branch = `upgrade/${component}`;
 	const remote = `refs/remotes/origin/${branch}`;
 	const { exists, own } = ownBranch(branch);
@@ -79,12 +86,13 @@ async function propose(summary: Extract<Summary, { title: string }>, patch: stri
 		.split("\0")
 		.filter(Boolean)
 		.map((line) => line.split("\t")[2] ?? "");
-	const outside = changed.filter((path) => !ALLOWED[component]?.some((allowed) => allowed.test(path)));
+	const outside = changed.filter((path) => !ALLOWED[component].some((allowed) => allowed.test(path)));
 	if (changed.length === 0 || outside.length > 0) {
 		throw new Error(`the upgrade changes files it may not: ${outside.join(", ") || "none at all"}`);
 	}
 	resetToBase();
 	git("apply", "--index", patch);
+	checkModes();
 	await checkContent(component);
 	// The workflow's own name, whatever the environment says, since it tells the branch is the workflow's alone.
 	const identity = {
@@ -116,12 +124,21 @@ async function propose(summary: Extract<Summary, { title: string }>, patch: stri
 	console.log(`Proposed "${title}" on ${branch}${waits ? ", where it waits for you" : ""}.`);
 }
 
+/** Refuses a change that makes a file anything but a plain file, such as a symlink or a program. */
+function checkModes(): void {
+	for (const line of git("diff", "--cached", "--raw", "--no-renames", base).split("\n").filter(Boolean)) {
+		const [, mode] = line.split(" ");
+		const path = line.split("\t")[1];
+		if (mode !== "100644" && mode !== "000000") throw new Error(`the upgrade makes ${path} a file of mode ${mode}`);
+	}
+}
+
 /**
  * Refuses what an allowed file may still carry beyond its upgrade: package.json changes but for the versions the
  * component moves, the tool lockfile's other part, and pi's files other than those at its tag. pi's package-lock.json
  * is written here again by npm from package.json, running no package, rather than taken from the prepared change.
  */
-async function checkContent(component: string): Promise<void> {
+async function checkContent(component: Component): Promise<void> {
 	const before = (path: string) => {
 		const shown = spawnSync("git", ["show", `${base}:${path}`], { encoding: "utf8" });
 		if (shown.status !== 0) throw new Error(`git show ${path} failed: ${shown.stderr.trim()}`);
@@ -129,15 +146,23 @@ async function checkContent(component: string): Promise<void> {
 	};
 	const after = (path: string) => readFileSync(path, "utf8");
 	const changed = git("diff", "--cached", "--name-only", base).split("\n").filter(Boolean);
+	const manifest = {
+		old: JSON.parse(before("package.json")) as Manifest,
+		now: JSON.parse(after("package.json")) as Manifest,
+	};
 	if (changed.includes("package.json")) {
-		const old = JSON.parse(before("package.json")) as Record<string, unknown>;
-		const now = JSON.parse(after("package.json")) as Record<string, unknown>;
 		const moves = component === "pi" ? "dependencies" : "engines";
-		const { [moves]: oldMoved, ...oldRest } = old;
-		const { [moves]: newMoved, ...newRest } = now;
+		const { [moves]: oldMoved, ...oldRest } = manifest.old;
+		const { [moves]: newMoved, ...newRest } = manifest.now;
 		const sameKeys = JSON.stringify(Object.keys(oldMoved ?? {})) === JSON.stringify(Object.keys(newMoved ?? {}));
 		if (JSON.stringify(oldRest) !== JSON.stringify(newRest) || !sameKeys) {
 			throw new Error(`the upgrade changes package.json beyond the versions in its ${moves}`);
+		}
+	}
+	if (component === "node" || component === "node-major") {
+		const version = after(".node-version").trim();
+		if (!/^\d+\.\d+\.\d+$/.test(version) || manifest.now.engines?.node !== `>=${version}`) {
+			throw new Error(`the upgrade asks for Node ${manifest.now.engines?.node}, not the ${version} it pins`);
 		}
 	}
 	if (changed.includes("nvim/castro-tools-lock.json")) {
@@ -151,9 +176,8 @@ async function checkContent(component: string): Promise<void> {
 		}
 	}
 	if (component === "pi") {
-		const version = (JSON.parse(after("package.json")) as { dependencies: Record<string, string> }).dependencies[
-			"@earendil-works/pi-coding-agent"
-		];
+		const version = manifest.now.dependencies?.["@earendil-works/pi-coding-agent"] ?? "";
+		if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`the upgrade moves pi to ${version}, which is no version`);
 		const raw = `https://raw.githubusercontent.com/earendil-works/pi/v${version}`;
 		const piFiles: [string, string][] = [
 			["scripts/build-coding-agent-bundle.mjs", "build-coding-agent-bundle.mjs"],
@@ -168,6 +192,15 @@ async function checkContent(component: string): Promise<void> {
 				throw new Error(`build/pi/${version}/${target} is not pi's ${source} at v${version}`);
 			}
 		}
+		// Each package Castro shares with pi at the version pi's lockfile has, as build/upgrade.ts moves them, and the
+		// rest as they were.
+		const piLock = JSON.parse(after(`build/pi/${version}/install-lock/package-lock.json`)) as {
+			packages: Record<string, { version?: string }>;
+		};
+		for (const [name, moved] of Object.entries(manifest.now.dependencies ?? {})) {
+			const expected = piLock.packages[`node_modules/${name}`]?.version ?? manifest.old.dependencies?.[name];
+			if (moved !== expected) throw new Error(`the upgrade moves ${name} to ${moved}, not pi's ${expected}`);
+		}
 		const patches = changed.filter((path) => path.endsWith("/castro.patch"));
 		const oldPatch = git("ls-tree", "-r", "--name-only", base, "build/pi")
 			.split("\n")
@@ -180,8 +213,13 @@ async function checkContent(component: string): Promise<void> {
 	}
 }
 
+interface Manifest {
+	dependencies?: Record<string, string>;
+	engines?: Record<string, string>;
+}
+
 /** Closes the open pull request of a component found at its newest version, and deletes its branch. */
-function closeStale(component: string): void {
+function closeStale(component: Component): void {
 	const branch = `upgrade/${component}`;
 	const { exists, own } = ownBranch(branch);
 	if (!exists || !own) return;

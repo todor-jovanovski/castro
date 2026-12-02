@@ -1,7 +1,16 @@
 // build/propose-upgrade.ts against a throwaway repository with a bare origin, and a stand-in gh that records what it
 // was asked, so nothing reaches GitHub.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -65,19 +74,19 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-/** Prepares an upgrade as the workflow's prepare job does: a change to the checkout, as a patch and a summary. */
-function prepare(component: string, change: () => void, waits = false): string {
+/**
+ * Prepares an upgrade as the workflow's prepare job does, a change to the checkout as a patch and a summary, in the
+ * folder the propose job downloads its artifact to.
+ */
+function prepare(component: string, change: () => void): string {
 	const prepared = join(root, "prepared");
-	const dir = join(prepared, component);
+	const dir = join(prepared, `upgrade-${component}`);
 	mkdirSync(dir, { recursive: true });
 	change();
 	git(checkout, "add", "--all");
 	writeFileSync(join(dir, "change.patch"), `${git(checkout, "diff", "--cached", "--binary")}\n`);
 	git(checkout, "reset", "--quiet", "--hard", "origin/main");
-	writeFileSync(
-		join(dir, "summary.json"),
-		JSON.stringify({ component, title: `Upgrade ${component}`, body: "Why.", waits }),
-	);
+	writeFileSync(join(dir, "summary.json"), JSON.stringify({ component, title: `Upgrade ${component}`, body: "Why." }));
 	return prepared;
 }
 
@@ -112,17 +121,18 @@ describe("proposing upgrades", () => {
 		expect(() => readFileSync(ghCalls)).toThrow();
 	});
 
-	it("leaves an upgrade that waits for you to merge by hand", () => {
-		const prepared = prepare(
-			"node-major",
-			() =>
-				writeFileSync(
-					join(checkout, "package.json"),
-					readFileSync(join(checkout, "package.json"), "utf8").replace(">=24.16.0", ">=26.14.0"),
-				),
-			true,
-		);
-		expect(propose(prepared).status).toBe(0);
+	it("leaves an upgrade that waits for you to merge by hand, whatever its summary says", () => {
+		const prepared = prepare("node-major", () => {
+			writeFileSync(join(checkout, ".node-version"), "26.14.0\n");
+			writeFileSync(
+				join(checkout, "package.json"),
+				readFileSync(join(checkout, "package.json"), "utf8").replace(">=24.16.0", ">=26.14.0"),
+			);
+		});
+		const summary = join(prepared, "upgrade-node-major", "summary.json");
+		writeFileSync(summary, JSON.stringify({ ...JSON.parse(readFileSync(summary, "utf8")), waits: false }));
+		const result = propose(prepared);
+		expect(result.status, result.stderr).toBe(0);
 		expect(calls()).not.toContain("pr merge upgrade/node-major --auto --squash");
 		expect(calls()).toContain("workflow run ci.yml --ref upgrade/node-major");
 	});
@@ -151,6 +161,32 @@ describe("proposing upgrades", () => {
 			),
 		);
 		expect(propose(scripts).stderr).toContain("the upgrade changes package.json beyond the versions in its engines");
+		rmSync(join(root, "prepared"), { recursive: true });
+
+		const engines = prepare("node", () => {
+			writeFileSync(join(checkout, ".node-version"), "24.17.0\n");
+			writeFileSync(
+				join(checkout, "package.json"),
+				readFileSync(join(checkout, "package.json"), "utf8").replace(">=24.16.0", ">=0.0.1"),
+			);
+		});
+		expect(propose(engines).stderr).toContain("the upgrade asks for Node >=0.0.1, not the 24.17.0 it pins");
+		rmSync(join(root, "prepared"), { recursive: true });
+
+		const link = prepare("tools", () => {
+			rmSync(join(checkout, "nvim", "castro-tools-lock.json"));
+			symlinkSync("../.github/workflows/ci.yml", join(checkout, "nvim", "castro-tools-lock.json"));
+		});
+		expect(propose(link).stderr).toContain("the upgrade makes nvim/castro-tools-lock.json a file of mode 120000");
+		rmSync(join(root, "prepared"), { recursive: true });
+
+		// What one component's job prepared never passes for another's.
+		const other = prepare("tools", () =>
+			writeFileSync(join(checkout, "nvim", "castro-tools-lock.json"), lockfile("2.0", "a")),
+		);
+		const summary = join(other, "upgrade-tools", "summary.json");
+		writeFileSync(summary, JSON.stringify({ ...JSON.parse(readFileSync(summary, "utf8")), component: "plugins" }));
+		expect(propose(other).stderr).toContain("Proposing tools failed: upgrade-tools is no component's upgrade");
 		expect(() => git(checkout, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/upgrade/tools")).toThrow();
 	});
 
@@ -165,10 +201,10 @@ describe("proposing upgrades", () => {
 		);
 		expect(propose(prepared).stdout).toContain("upgrade/tools has commits from someone else, so it is left as it is.");
 
-		const herdr = join(prepared, "herdr");
+		const herdr = join(prepared, "upgrade-herdr");
 		mkdirSync(herdr);
 		writeFileSync(join(herdr, "summary.json"), JSON.stringify({ component: "herdr", upToDate: true }));
-		rmSync(join(prepared, "tools"), { recursive: true });
+		rmSync(join(prepared, "upgrade-tools"), { recursive: true });
 		git(checkout, "push", "--quiet", "origin", "main:refs/heads/upgrade/herdr");
 		writeFileSync(join(root, "gh-open"), '[{"number":7}]');
 		expect(propose(prepared).status).toBe(0);

@@ -69,6 +69,17 @@ describe("install.sh", { timeout: 240_000 }, () => {
 		expect(readdirSync(sandbox.env.TMPDIR ?? "").filter((name) => name.startsWith("castro-install."))).toEqual([]);
 	});
 
+	test("runs nothing when its download was cut short", async ({ sandbox }) => {
+		const script = release(sandbox);
+		const whole = readFileSync(script, "utf8");
+		for (const cut of [whole.indexOf("\n  download "), whole.lastIndexOf("install_castro")]) {
+			writeFileSync(script, whole.slice(0, cut));
+			const installed = runInstallScript(sandbox, script);
+			expect(installed.stdout).toBe("");
+			expect(existsSync(join(sandbox.home, ".castro", "install"))).toBe(false);
+		}
+	});
+
 	test("installs nothing from a package that is not the one it names", async ({ sandbox }) => {
 		const installed = runInstallScript(sandbox, release(sandbox, "0".repeat(64)));
 		expect(installed.status).toBe(1);

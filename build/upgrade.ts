@@ -1,7 +1,7 @@
 // npm run upgrade -- <component> [--summary <file>]: moves one thing Castro pins, or CI tests with, to its newest
-// version (ADR-0021), leaving the change in the checkout. The upgrade workflow writes its title, description and
-// whether it waits for you, or that it is at its newest version, into the summary file, and build/propose-upgrade.ts
-// proposes it as a pull request, or closes the one left open.
+// version (ADR-0021), leaving the change in the checkout. The upgrade workflow writes its title and description, or
+// that it is at its newest version, into the summary file, and build/propose-upgrade.ts proposes it as a pull request,
+// or closes the one left open.
 //   pi            pi's newest release: its build script, installer lockfile and license at its tag, the packages
 //                 Castro shares with it at pi's versions, and whether Castro's patch still applies (ADR-0014)
 //   node          the newest Node of the major version Castro runs on (ADR-0016)
@@ -24,35 +24,20 @@ import { compareVersions, parseVersion } from "../src/setup/versions.ts";
 import { CI_TOOLS, type CiTools, herdrFile, readCiTools } from "./ci-tools.ts";
 import { repoDir } from "./paths.ts";
 import { pinnedNeovim, pinnedNodeVersion } from "./runtimes.ts";
-
-const COMPONENTS = [
-	"pi",
-	"node",
-	"node-major",
-	"neovim",
-	"neovim-minor",
-	"plugins",
-	"tools",
-	"herdr",
-	"dotnet",
-	"dotnet-major",
-] as const;
-type Component = (typeof COMPONENTS)[number];
+import { COMPONENTS, type Component, isComponent } from "./upgrade-components.ts";
 
 interface Upgrade {
 	title: string;
 	body: string;
-	/** Whether it waits for you rather than merging once CI passes. */
-	waits: boolean;
 }
 
 const WAITS =
 	"This upgrade waits for you: it does not merge on its own, since what it changes reaches beyond what the tests cover.";
 
-const [component, summaryFlag, summaryFile] = process.argv.slice(2) as [Component | undefined, ...string[]];
+const [component, summaryFlag, summaryFile] = process.argv.slice(2);
 if (
 	!component ||
-	!COMPONENTS.includes(component) ||
+	!isComponent(component) ||
 	(summaryFlag !== undefined && (summaryFlag !== "--summary" || !summaryFile))
 ) {
 	console.error(`Usage: npm run upgrade -- <${COMPONENTS.join("|")}> [--summary <file>]`);
@@ -159,7 +144,6 @@ async function upgradePi(): Promise<Upgrade | undefined> {
 			"",
 			`Packages Castro shares with pi, at pi's versions: ${moved.length > 0 ? moved.join(", ") : "none moved"}.`,
 		].join("\n"),
-		waits: false,
 	};
 }
 
@@ -186,7 +170,6 @@ async function upgradeNode(major: boolean): Promise<Upgrade | undefined> {
 		return {
 			title: `Upgrade Node from ${current} to ${latest.version}`,
 			body: `Moves Castro to ${notes}, pinned with the SHA-256 of its macOS downloads from its signed SHASUMS256.txt.`,
-			waits: false,
 		};
 	}
 	return {
@@ -197,7 +180,6 @@ async function upgradeNode(major: boolean): Promise<Upgrade | undefined> {
 			WAITS,
 			"Before merging: the compiled parts of pi packages, which every installed version shares, must work across the move and a rollback; `@types/node` moves with it; and ADR-0013 and the spec name Node's major version.",
 		].join("\n"),
-		waits: true,
 	};
 }
 
@@ -214,7 +196,6 @@ async function upgradeNeovim(minor: boolean): Promise<Upgrade | undefined> {
 		return {
 			title: `Upgrade Neovim from ${current} to ${latest}`,
 			body: `Moves Castro to ${notes}, pinned with the SHA-256 GitHub recorded for its macOS downloads.`,
-			waits: false,
 		};
 	}
 	return {
@@ -225,7 +206,6 @@ async function upgradeNeovim(minor: boolean): Promise<Upgrade | undefined> {
 			WAITS,
 			"Before merging: Neovim's Lua API and Tree-sitter change between minor versions, so the plugins and the parsers may need moving with it, and the editor checked by hand.",
 		].join("\n"),
-		waits: true,
 	};
 }
 
@@ -251,7 +231,6 @@ async function upgradeLockfiles(part: "plugins" | "tools"): Promise<Upgrade | un
 				"",
 				...(changes.length > 0 ? changes : ["- only the parsers and plugin files moved"]),
 			].join("\n"),
-			waits: false,
 		};
 	}
 	const versions = (text: string) => {
@@ -271,7 +250,6 @@ async function upgradeLockfiles(part: "plugins" | "tools"): Promise<Upgrade | un
 			"",
 			...(changes.length > 0 ? changes : ["- the same versions, with files that changed"]),
 		].join("\n"),
-		waits: false,
 	};
 }
 
@@ -291,7 +269,6 @@ async function upgradeHerdr(): Promise<Upgrade | undefined> {
 	return {
 		title: `Test with herdr ${latest}, up from ${current}`,
 		body: `Moves the herdr CI tests with to [herdr ${latest}](https://github.com/herdrdev/herdr/releases/tag/v${latest}), its newest release, which users run. The end-to-end level still runs on herdr ${tools.herdrMinimum.version} too, the oldest the plugin supports.`,
-		waits: false,
 	};
 }
 
@@ -316,7 +293,6 @@ async function upgradeDotnet(major: boolean): Promise<Upgrade | undefined> {
 		return {
 			title: `Test with the .NET SDK ${latest}, up from ${current}`,
 			body: `Moves the .NET SDK CI builds the C# fixture with to ${latest}, the newest of .NET ${currentMajor}.`,
-			waits: false,
 		};
 	}
 	// The fixture takes any SDK of the major version its global.json names, at least as new as that one.
@@ -332,7 +308,6 @@ async function upgradeDotnet(major: boolean): Promise<Upgrade | undefined> {
 			WAITS,
 			"Before merging: developers need this SDK for the tests, and Roslyn's behaviour with it is worth a look in the editor.",
 		].join("\n"),
-		waits: true,
 	};
 }
 
