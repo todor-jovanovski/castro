@@ -94,14 +94,9 @@ function M.remembered() return vim.deepcopy(used) end
 
 function M.setup()
   -- An editor that detaches after its workspace closed, as when herdr ends its pane, was what kept it running.
-  vim.api.nvim_create_autocmd("UILeave", {
-    group = vim.api.nvim_create_augroup("castro.herdr", {}),
-    callback = function()
-      vim.schedule(function()
-        if used_from_herdr and not in_use() then M.check() end
-      end)
-    end,
-  })
+  require("castro.editors").on_change(function(attached, before)
+    if attached < before and used_from_herdr and not in_use() then M.check() end
+  end)
 end
 
 return M

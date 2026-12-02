@@ -104,7 +104,8 @@ const calls = () =>
 		.split("\n")
 		.filter((line) => /^(pr|workflow) /.test(line));
 
-describe("proposing upgrades", () => {
+// Each test runs git and node many times over, which takes a while on a Mac busy with the whole suite.
+describe("proposing upgrades", { timeout: 60_000 }, () => {
 	it("pushes an upgrade to its branch, opens its pull request to merge once CI passes, and starts CI", () => {
 		const prepared = prepare("tools", () =>
 			writeFileSync(join(checkout, "nvim", "castro-tools-lock.json"), lockfile("2.0", "a")),

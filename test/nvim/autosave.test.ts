@@ -104,6 +104,21 @@ describe("autosave", () => {
 		await waitFor("The change to be saved as the editor detached", () => read(second) === "detached\n");
 	});
 
+	test("saves at once when an editor detaches unsaid, as Neovim does not say while another autocommand waits", async ({
+		editorServer,
+		editor,
+	}) => {
+		const file = join(editorServer.home, "file.txt");
+		writeFileSync(file, "1\n");
+		const { ui } = await attach(editorServer.socketPath);
+		await editor.request("nvim_exec_lua", ["require('castro.autosave').delay_ms = 60000", []]);
+		await editor.request("nvim_command", [`edit ${file}`]);
+		await editor.request("nvim_buf_set_lines", [0, 0, -1, false, ["detached"]]);
+		await editor.request("nvim_set_option_value", ["eventignore", "UILeave", {}]);
+		await ui.close();
+		await waitFor("The change to be saved as the editor detached", () => read(file) === "detached\n");
+	});
+
 	test("never saves over a file that changed on disk, nor one it may not write or a buffer with no file", async ({
 		editorServer,
 		editor,

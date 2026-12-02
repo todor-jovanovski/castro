@@ -125,21 +125,31 @@ function M.someone_looking()
 end
 
 local ask
+--- Which wait for someone to look ask_later set last, the only one that may ask.
+local waits = 0
 
---- Asks once someone next looks at a C# file: after what opens the current one, whose own window events would
---- otherwise ask again at once.
+--- Asks once someone next looks at a C# file, as a buffer enters a window or an editor attaches: after what opens the
+--- current one, whose own window events would otherwise ask again at once.
 local function ask_later()
+  waits = waits + 1
+  local this_wait = waits
+  local function looked()
+    if this_wait ~= waits then return end
+    waits = waits + 1
+    vim.schedule(ask)
+  end
   vim.schedule(function()
-    vim.api.nvim_create_autocmd({ "BufWinEnter", "UIEnter" }, {
+    vim.api.nvim_create_autocmd("BufWinEnter", {
       group = vim.api.nvim_create_augroup("castro.csharp.ask", {}),
       once = true,
-      callback = function() vim.schedule(ask) end,
+      callback = looked,
     })
+    require("castro.editors").on_next_attach(looked)
   end)
 end
 
 ask = function()
-  if asking then return end
+  if asking or current ~= nil then return end
   if not M.someone_looking() then return ask_later() end
   asking = true
   local name = vim.fs.basename(workspace.root)

@@ -191,10 +191,13 @@ function M.setup()
       end)
     end,
   })
-  vim.api.nvim_create_autocmd({ "FocusLost", "UILeave" }, {
+  vim.api.nvim_create_autocmd("FocusLost", {
     group = group,
     callback = function() vim.schedule(M.flush) end,
   })
+  require("castro.editors").on_change(function(attached, before)
+    if attached < before then M.flush() end
+  end)
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
     watch(buffer)
   end

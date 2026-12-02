@@ -161,12 +161,11 @@ function M.setup()
     "WinClosed",
     "BufFilePost",
     "DiagnosticChanged",
-    "UIEnter",
-    "UILeave",
   }, {
     group = vim.api.nvim_create_augroup("castro.agents", {}),
     callback = schedule_push,
   })
+  require("castro.editors").on_change(schedule_push)
 end
 
 return M

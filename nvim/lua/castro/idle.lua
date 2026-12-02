@@ -149,10 +149,7 @@ end
 function M.setup(settings)
   castro = settings
   castro.idleStopMs = castro.idleStopMs or 3 * 60 * 60 * 1000
-  vim.api.nvim_create_autocmd({ "UIEnter", "UILeave" }, {
-    group = vim.api.nvim_create_augroup("castro.idle", {}),
-    callback = M.touch,
-  })
+  require("castro.editors").on_change(M.touch)
   local timer = assert(vim.uv.new_timer())
   local every = math.min(CHECK_EVERY_MS, math.max(100, math.floor(castro.idleStopMs / 4)))
   timer:start(every, every, vim.schedule_wrap(check))
