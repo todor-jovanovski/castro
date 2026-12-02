@@ -13,6 +13,8 @@ local M = {}
 ---@field config vim.lsp.Config? what Castro adds to the configuration nvim-lspconfig or the server's plugin provides
 ---@field needs (fun(): string?)? why the server cannot start on this Mac, if it cannot
 ---@field before (fun(callback: fun()))? what must be settled before it starts, such as the C# solution
+---@field environment (fun(cmd: string[], callback: fun(env: table<string, string>?, problem: string?)))? what the
+--- installed server needs in its environment besides yours, or why it cannot start
 
 local function dotnet_missing()
   if vim.fn.executable("dotnet") == 0 then return "Roslyn needs the .NET SDK, and no dotnet is on the PATH" end
@@ -33,6 +35,9 @@ M.servers = {
     },
     needs = dotnet_missing,
     before = function(callback) require("castro.csharp").ensure_target(callback) end,
+    environment = function(cmd, callback)
+      require("castro.dotnet").environment(cmd[1] .. ".runtimeconfig.json", callback)
+    end,
   },
   vtsls = {
     tool = "vtsls",
@@ -78,6 +83,15 @@ M.servers = {
 
 ---@type table<string, "starting"|"started"|"failed">
 local state = {}
+---@type table<string, string> why each server that failed could not start
+local problems = {}
+
+---@param name string
+---@param problem string
+local function fail(name, problem)
+  state[name] = "failed"
+  problems[name] = problem
+end
 
 --- Installs a server's tool if needed, then configures and enables the server, which starts it in every buffer of
 --- its file types.
@@ -87,7 +101,7 @@ function M.start(name)
   local server = M.servers[name]
   local problem = server.needs and server.needs()
   if problem then
-    state[name] = "failed"
+    fail(name, problem)
     return vim.notify(problem, vim.log.levels.WARN)
   end
   state[name] = "starting"
@@ -98,21 +112,32 @@ end
 ---@param name string
 ---@param server castro.Server
 function M.install_and_enable(name, server)
-  tools.ensure(server.tool, function(folder)
-    if not folder then
-      state[name] = "failed"
-      return
-    end
+  -- tools.ensure says itself why a tool could not be installed.
+  tools.ensure(server.tool, function(folder, err)
+    if not folder then return fail(name, "Could not install " .. server.tool .. ": " .. tostring(err)) end
     local cmd = vim.list_extend(tools.command(server.tool, server.command), server.args)
-    vim.lsp.config(name, vim.tbl_extend("force", server.config or {}, { cmd = cmd }))
-    state[name] = "started"
-    vim.lsp.enable(name)
+    local environment = server.environment or function(_, callback) callback({}) end
+    environment(cmd, function(env, problem)
+      if not env then
+        fail(name, assert(problem))
+        return vim.notify(problem, vim.log.levels.WARN)
+      end
+      local settings = { cmd = cmd, cmd_env = next(env) and env or nil }
+      vim.lsp.config(name, vim.tbl_extend("force", server.config or {}, settings))
+      state[name] = "started"
+      vim.lsp.enable(name)
+    end)
   end)
 end
 
 --- Whether a server has been started, is being installed, or could not be.
 ---@param name string
 function M.state(name) return state[name] end
+
+--- Why a server could not start, if it could not.
+---@param name string
+---@return string?
+function M.problem(name) return problems[name] end
 
 function M.setup()
   -- Completion's capabilities, for every server.

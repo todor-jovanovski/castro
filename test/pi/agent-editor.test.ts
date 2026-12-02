@@ -1,13 +1,13 @@
 // The agent and the editor, with Castro installed as you would install it: the location line your messages carry
 // from an attached editor, unfocused by its key, and the editor tools, answered through an editor server the agent
 // starts when none runs.
-import { globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test as base, describe, expect, inject } from "vitest";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import { CastroSandbox } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
+import { seedEditorPlugins, seedSearchTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -149,6 +149,8 @@ describe("the agent and the editor", () => {
 	});
 
 	test("file references are castro: links, in the agent's text, tool headers and tool output", async ({ sandbox }) => {
+		// pi's grep runs Castro's ripgrep, which an offline castro links only when it is installed.
+		seedSearchTools(sandbox.home, castroPackage);
 		mkdirSync(join(sandbox.cwd, "src"));
 		writeFileSync(
 			join(sandbox.cwd, "src", "app.ts"),
@@ -194,6 +196,9 @@ describe("the agent and the editor", () => {
 			expect(links, screen).toContain(`${file}#L1C7`);
 			expect(links.some((link) => link.startsWith("file:"))).toBe(false);
 			expect(links.some((link) => link.includes("gone.ts"))).toBe(false);
+			expect(readlinkSync(join(sandbox.agentDir, "bin", "rg"))).toContain(
+				join(sandbox.home, ".castro", "tools", "ripgrep@"),
+			);
 		} finally {
 			agent.dispose();
 		}

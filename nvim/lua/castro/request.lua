@@ -219,7 +219,11 @@ local function readiness(job, buffer, method)
     return "failed", string.format("%s, the language server for %s, does not answer %s", names, file, method)
   end
   if #failed > 0 then
-    return "failed", string.format("%s, the language server for %s, could not start", table.concat(failed, ", "), file)
+    local languages = require("castro.languages")
+    local problems = vim.iter(failed):map(languages.problem):totable()
+    local why = #problems > 0 and ": " .. table.concat(problems, "; ") or ""
+    return "failed",
+      string.format("%s, the language server for %s, could not start%s", table.concat(failed, ", "), file, why)
   end
   if filetype == "" then return "failed", "Castro does not know what language " .. file .. " is in" end
   return "failed",

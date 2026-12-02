@@ -1,7 +1,7 @@
 // C# solutions against the fixture in test/fixtures/csharp, with a real Roslyn: Everything.sln holds App, Lib and Tool,
 // App.slnx holds App and Lib, Lib.slnf holds Lib, and scratch/Loose.cs is in no project.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { describe, expect } from "vitest";
 import { EditorLink, type SolutionQuestion } from "../../src/agent/editor-link.ts";
@@ -48,15 +48,28 @@ function rememberSolution(home: string, shop: string, solution: string): void {
 	writeFileSync(join(projectDir, "csharp.json"), JSON.stringify({ solution }));
 }
 
+/** The .NET folder of the dotnet on the PATH, as dotnet reports it. */
+function dotnetRoot(): string {
+	const listed = execFileSync("dotnet", ["--list-runtimes"], { encoding: "utf8" });
+	const folder = /Microsoft\.NETCore\.App \S+ \[([^\]]+)\]/.exec(listed)?.[1];
+	if (!folder) throw new Error(`dotnet lists no runtime:\n${listed}`);
+	return resolve(folder, "..", "..");
+}
+
 const test = base.extend<{
-	shopServer: (options?: { change?: (shop: string) => void; remember?: string }) => Promise<TestEditorServer>;
+	shopServer: (options?: {
+		change?: (shop: string) => void;
+		remember?: string;
+		env?: Record<string, string>;
+	}) => Promise<TestEditorServer>;
 }>({
 	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
 	shopServer: async ({}, use) => {
 		const servers: TestEditorServer[] = [];
-		await use(async ({ change, remember } = {}) => {
+		await use(async ({ change, remember, env } = {}) => {
 			const server = await TestEditorServer.start({
 				...castroNeovim,
+				env,
 				cwd: "shop",
 				prepareHome: (home) => {
 					const shop = prepareShop(home, change);
@@ -99,7 +112,7 @@ async function waitForSolution(server: TestEditorServer, editor: EditorConnectio
 		table.insert(lines, 'messages: ' .. vim.fn.execute('messages'))
 		local log = io.open(vim.lsp.log.get_filename())
 		if log then table.insert(lines, 'lsp.log: ' .. log:read('*a'):sub(-6000)) log:close() end
-		return table.concat(lines, '\n')`,
+		return table.concat(lines, '\\n')`,
 		[buffer],
 	]);
 	let castroLog = "";
@@ -197,8 +210,48 @@ describe("C# solutions", () => {
 			const editor = await server.connect();
 			const buffer = await open(editor, join(server.home, "shop", "tools", "Tool", "Thing.cs"));
 			await waitForSolution(server, editor, buffer, "Everything.sln");
+			// Roslyn's program finds .NET through DOTNET_ROOT, which the editor server's environment lacks here, as it does
+			// wherever .NET is not where Microsoft's installer puts it, such as on CI.
+			expect(
+				await editor.request("nvim_exec_lua", [
+					"return vim.lsp.get_clients({ name = 'roslyn' })[1].config.cmd_env.DOTNET_ROOT",
+					[],
+				]),
+			).toBe(dotnetRoot());
 		},
 	);
+
+	test("say why Roslyn cannot start when the dotnet on the PATH is too old for it", ROSLYN, async ({ shopServer }) => {
+		const bin = realpathSync(mkdtempSync("/tmp/castro-dotnet-"));
+		try {
+			writeFileSync(
+				join(bin, "dotnet"),
+				'#!/bin/sh\necho "Microsoft.NETCore.App 8.0.20 [/opt/old-dotnet/shared/Microsoft.NETCore.App]"\n',
+				{ mode: 0o755 },
+			);
+			const server = await shopServer({ remember: "App.slnx", env: { PATH: `${bin}:${process.env.PATH}` } });
+			const editor = await server.connect();
+			await editor.request("nvim_exec_lua", [
+				"_G.notified = {} vim.notify = function(message) table.insert(_G.notified, message) end",
+				[],
+			]);
+			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+			const problem = "Roslyn needs .NET 10 or newer, and the .NET at /opt/old-dotnet has only 8.0.20";
+			expect(await waitFor(editor, "return require('castro.languages').state('roslyn') == 'failed'")).toBe(true);
+			expect(await editor.request("nvim_exec_lua", ["return require('castro.languages').problem('roslyn')", []])).toBe(
+				problem,
+			);
+			expect(await editor.request("nvim_exec_lua", ["return _G.notified", []])).toContain(problem);
+			expect(
+				await editor.request("nvim_exec_lua", [
+					"return #vim.lsp.get_clients({ bufnr = ..., name = 'roslyn' })",
+					[buffer],
+				]),
+			).toBe(0);
+		} finally {
+			rmSync(bin, { recursive: true, force: true });
+		}
+	});
 
 	test(
 		"are not asked for when the workspace has one, and Roslyn's project mode serves one with none",
