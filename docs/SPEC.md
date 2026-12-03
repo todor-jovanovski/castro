@@ -10,6 +10,9 @@ The agent keeps short- and long-term memory, renews its context before it bloats
 Providers and subscriptions are easy to switch, and usage is visible per provider.
 Everything runs inside herdr.
 
+Castro's value is how these pieces work as one: herdr, pi and the editor bound together so that everything works without leaving the terminal, with a terminal UI of Castro's own and an orchestrator that oversees and manages every open session.
+It works in whatever terminal you already use: setting up a terminal's own keys is a convenience Castro offers where it can, never something the rest depends on.
+
 Castro is the environment for all of its user's work, so it aims for a seamless experience and broad support for the languages, project types and tools developers use, and never settles for the quickest solution where a thorough one exists.
 
 ## Architecture
@@ -328,7 +331,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   It uses no function keys, so the actions Rider puts on them (usages, stepping and breakpoints) get one chord each: stepping is pressed over and over, and every IDE action must work in every Neovim mode.
   Text editing stays Vim, and where a Rider shortcut clashes with Vim, such as Ctrl+R for run against Vim's redo, the keymap makes the choice explicit.
 - Ctrl+Option with a letter reaches a pane from any terminal that passes Option on as Alt, but with a digit, a symbol, Shift, Esc, or I or M, as Ctrl+Tab does, it needs the Kitty keyboard protocol turned on in the terminal, which `castro keys` does.
-- Castro is meant to work in any terminal that can pass its keys on, so the terminal is one writer among several: WezTerm's comes first, and each other terminal gets its own once its Ctrl+Option chords are proven to reach herdr, Neovim and pi.
+- Castro works in whatever terminal you use, so a terminal's configuration is a convenience and one writer among several: WezTerm's exists, and another terminal gets one only once its Ctrl+Option chords are proven to reach herdr, Neovim and pi, with no priority over the rest of Castro.
   In a terminal Castro cannot configure yet, `castro keys` and `castro doctor` say so, and what the terminal needs to pass the keys on: Option acting as Alt for the keys with Option, and the Kitty keyboard protocol for those that need it; the rest of the keymap is written as usual.
 - Cmd+click becomes Ctrl+click, and Rider's Shift Shift becomes a regular shortcut, because terminals cannot pass either on.
 
@@ -720,7 +723,7 @@ The order of work, repository layout and test setup are in the [Phase 1 plan](ph
 - The location line, unfocused, sending the selection and errors to the agent, and clickable file references.
 - The first editor tools for the agent: definitions, usages and diagnostics.
 - The keymap file and `castro keys`, with a starter set.
-- A complete revamp of Castro's terminal UI, with extended choices when setting up the keys.
+- A complete revamp of Castro's terminal UI.
 - herdr reporting: the agent's state and its resume command.
 
 Done when Castro replaces plain pi for daily work.
@@ -763,4 +766,4 @@ Done when Rider is no longer needed to run and debug the web projects.
 ### Phase 7: the full keymap and remaining editor tools
 
 - The full Rider-style keymap, and the remaining editor tools: implementations, symbols and rename.
-- Writers for the terminals besides WezTerm that can pass Castro's keys on, such as Ghostty, kitty and Alacritty, each after its own proof; Ghostty needs a choice about its Option key, which types special characters unless it acts as Alt.
+- As conveniences, never requirements: writers for the terminals besides WezTerm that can pass Castro's keys on, such as Ghostty, kitty and Alacritty, each after its own proof, where Ghostty needs a choice about its Option key, which types special characters unless it acts as Alt; and extended choices when setting up the keys, first among them which of WezTerm's own keys the keymap takes, each with what it costs, since WezTerm sees a key before herdr and cannot hand most of the keymap's keys on to a pane, so a key taken from WezTerm is lost in every pane but the one that uses it.

@@ -9,7 +9,7 @@ Until Castro has a stable version, anything may change between releases.
 ## Installing
 
 Castro runs on macOS, on Apple silicon and Intel, and needs Xcode's Command Line Tools (`xcode-select --install`).
-It is made to run inside [herdr](https://herdr.dev), in [WezTerm](https://wezterm.org), whose configuration Castro offers to set up for its keys.
+It is made to run inside [herdr](https://herdr.dev), in whatever terminal you use; in [WezTerm](https://wezterm.org), Castro also offers to set up the terminal's keys.
 
 ```sh
 curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh

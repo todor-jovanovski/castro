@@ -132,13 +132,8 @@ The review had the agent connect again to an editor server too busy to take it, 
 ### 9. A complete TUI revamp
 
 Castro's terminal UI, revamped as a whole, as Phase 1's last milestone.
-Its scope is decided when the milestone is planned; what it already holds:
-
-- Setting up the keys offers extended choices, rather than one yes or no for Castro's places in WezTerm's and herdr's configuration.
-  First among them is which of WezTerm's own keys the keymap takes, each with what it costs.
-  WezTerm sees a key before herdr, cannot tell which herdr pane is focused, and cannot hand most of the keymap's keys on to a pane, so a key the keymap takes from WezTerm is lost in every pane but the one that uses it.
-  Ctrl+Tab, for one, either opens the editor's switcher, leaving WezTerm's next tab to Cmd+Shift+], or stays WezTerm's, from any pane, while the switcher takes another key; the starter keymap has the first.
-  A starter keymap on Cmd chords beside the Ctrl+Option one, [ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)'s last option, is a candidate among them should Ctrl+Option chords prove awkward in use.
+Its scope is decided when the milestone is planned.
+Extended choices when setting up the keys, once held here, moved to Phase 7 with the other conveniences for terminals, since Castro works in whatever terminal you use and its keys are not this milestone's focus.
 
 ## Repository layout
 
@@ -242,5 +237,5 @@ The agent keeps pi's own shortcuts, beside Castro's own:
 
 Taking these keys removes WezTerm's defaults for Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm keeps its Cmd keys, so its tabs keep Cmd+T, Cmd+W, Cmd+Shift+[ and ] and Cmd+1 to 9, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.
-Milestone 9 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
+Phase 7 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

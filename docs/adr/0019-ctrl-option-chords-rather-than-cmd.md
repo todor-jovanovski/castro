@@ -9,7 +9,7 @@ Ctrl+Option is nearly free in every layer: macOS takes only Ctrl+Option+Space, W
 
 - Cmd chords, which Phase 0 proved reach every layer and milestone 6 first built: Cmd is the one modifier no program in a pane uses, but it clashes at the edges, with macOS and with WezTerm's own Cmd+W, Cmd+T and Cmd+1 to 9, which the keymap had to take from WezTerm in every pane (milestone 6's check lost Cmd+W outside the editor), and it reaches a pane only through the Kitty keyboard protocol, so no key works in a terminal before Castro has a writer for it.
 - Plain Ctrl chords, as in Rider's Windows keymap: Ctrl is taken almost everywhere inside panes, by Vim, readline, pi and herdr's Ctrl+B prefix.
-- Both a Cmd and a Ctrl+Option starter keymap, chosen when setting up the keys: twice the keymap to keep free of clashes; it fits milestone 9's extended choices if it is wanted later.
+- Both a Cmd and a Ctrl+Option starter keymap, chosen when setting up the keys: twice the keymap to keep free of clashes, and set aside, since Ctrl+Option chords serve in daily use.
 
 ## Consequences
 
