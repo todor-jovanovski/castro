@@ -102,7 +102,7 @@ pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's loc
 `ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
 
-CI's jobs install Castro's npm packages with `node build/npm-ci.ts`, which runs `npm ci` once more when the network fails it, since npm retries a request only until its response begins, and a download that stalls after that fails the whole install.
+CI's jobs install Castro's npm packages, and the audit checks their registry signatures, through `node build/npm-retry.ts`, which runs the npm command once more when the network or the registry fails it, since npm retries a request only until its response begins, so a download that stalls after that fails a whole install, and a response the registry garbled fails the check.
 
 ## Castro's GitHub App
 

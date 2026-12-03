@@ -724,6 +724,7 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
   The plugins' pull request merged itself once CI passed, merged by the App, and the merge started CI and the merge queue on `main`, which brought the next pull request up to date.
   GitHub ran none of the repository's scheduled workflows in the 28 hours after the repository was created, neither the daily audit nor the merge queue's hourly run, so once that pull request failed, nothing brought the others up to date until the next push to `main`.
 - While GitHub's macOS runners for Apple silicon were short of capacity, jobs waited for one for 20 minutes and more, and those that found none in 40 cancelled themselves; `npm ci` there also failed once on the npm registry's idle timeout, since npm retries a request only until its response begins, so CI's jobs run it once more after a network error.
+  The registry also once answered a request for a package's signature attestations with `OK` rather than JSON, failing `npm audit signatures`, which the audit runs once more the same way.
 
 ### Phase 1: a skeleton for daily use
 
