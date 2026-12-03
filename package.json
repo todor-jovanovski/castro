@@ -14,7 +14,7 @@
 	},
 	"type": "module",
 	"engines": {
-		"node": ">=24.23.0"
+		"node": ">=26.14.0"
 	},
 	"scripts": {
 		"prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git config core.hooksPath .githooks; fi",
@@ -54,7 +54,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
-		"@types/node": "24.19.4",
+		"@types/node": "26.6.11",
 		"@types/proper-lockfile": "4.1.4",
 		"@xterm/headless": "6.0.0",
 		"diff": "9.0.0",
