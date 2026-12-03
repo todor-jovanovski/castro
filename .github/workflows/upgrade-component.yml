@@ -1,8 +1,8 @@
 # One component's upgrade, for upgrade.yml (ADR-0021).
 # Preparing runs third-party code, such as pi's new lockfile and the plugins' updates, so it can only read. Proposing
-# can write, and runs no package and nothing the upgrade brought. It takes the very artifact its own preparing job
-# uploaded, by the id that job reported, and the component from this workflow's input, so whatever another
-# component's preparing job ran can never pass for this component's upgrade.
+# writes as Castro's GitHub App, and runs no package and nothing the upgrade brought. It takes the very artifact its
+# own preparing job uploaded, by the id that job reported, and the component from this workflow's input, so whatever
+# another component's preparing job ran can never pass for this component's upgrade.
 name: Upgrade a component
 
 on:
@@ -66,16 +66,29 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The key of Castro's GitHub App, which only workflows on main can read; no deployment is recorded.
+    environment:
+      name: upgrade
+      deployment: false
     permissions:
-      contents: write # pushes the upgrade's branch
-      pull-requests: write # opens its pull request and has it merge once CI passes
-      actions: write # starts CI on the branch, which a push with this token does not
+      actions: read # downloads its prepare job's artifact
     steps:
-      # The whole history, to tell whether the upgrade's branch already holds it on main. The credentials stay for
-      # pushing the branch.
+      # The App pushes the branch and opens the pull request, so CI runs on it as on anyone's, which it would not for
+      # a pull request of this workflow's own token, and the App's merges start CI on main.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The whole history, to tell whether the upgrade's branch already holds it on main. The App's credentials stay
+      # for pushing the branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -89,6 +102,7 @@ jobs:
 
       - name: Propose the upgrade
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
           COMPONENT: ${{ inputs.component }}
         run: node build/propose-upgrade.ts "$COMPONENT" "$RUNNER_TEMP/upgrade"

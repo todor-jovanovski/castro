@@ -1,5 +1,5 @@
 // build/propose-upgrade.ts against a throwaway repository with a bare origin, and a stand-in gh that records what it
-// was asked, so nothing reaches GitHub.
+// was asked, so nothing reaches GitHub, acting as a GitHub App whose bot account has the id 4242.
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withoutRepositoryVariables } from "../src/editor/workspace.ts";
 
 const SCRIPT = resolve(import.meta.dirname, "propose-upgrade.ts");
-const BOT = "41898282+github-actions[bot]@users.noreply.github.com";
+const BOT = "4242+castro-upgrades[bot]@users.noreply.github.com";
 
 let root: string;
 let checkout: string;
@@ -41,15 +41,16 @@ beforeEach(() => {
 	ghCalls = join(root, "gh-calls");
 	const bin = join(root, "bin");
 	mkdirSync(bin);
-	// Records each call; lists of pull requests answer as gh-open says.
+	// Records each call; lists of pull requests answer as gh-open says, and the App's bot account has the id 4242.
 	writeFileSync(
 		join(bin, "gh"),
-		`#!/bin/sh\nprintf '%s\\n' "$*" >> "${ghCalls}"\ncase "$1 $2" in "pr list") cat "${root}/gh-open" 2>/dev/null || echo '[]' ;; esac\n`,
+		`#!/bin/sh\nprintf '%s\\n' "$*" >> "${ghCalls}"\ncase "$1 $2" in "pr list") cat "${root}/gh-open" 2>/dev/null || echo '[]' ;; "api users/castro-upgrades[bot]") echo 4242 ;; esac\n`,
 	);
 	chmodSync(join(bin, "gh"), 0o755);
 	env = {
 		...withoutRepositoryVariables(process.env),
 		PATH: `${bin}:${process.env.PATH}`,
+		APP_SLUG: "castro-upgrades",
 		GIT_CONFIG_GLOBAL: "/dev/null",
 		GIT_CONFIG_NOSYSTEM: "1",
 		GIT_AUTHOR_NAME: "You",
@@ -106,7 +107,7 @@ const calls = () =>
 
 // Each test runs git and node many times over, which takes a while on a Mac busy with the whole suite.
 describe("proposing upgrades", { timeout: 60_000 }, () => {
-	it("pushes an upgrade to its branch, opens its pull request to merge once CI passes, and starts CI", () => {
+	it("pushes an upgrade to its branch as the App, and opens its pull request to merge once CI passes", () => {
 		const prepared = prepare("tools", () =>
 			writeFileSync(join(checkout, "nvim", "castro-tools-lock.json"), lockfile("2.0", "a")),
 		);
@@ -117,13 +118,12 @@ describe("proposing upgrades", { timeout: 60_000 }, () => {
 			"pr list --head upgrade/tools --state open --json number",
 			expect.stringMatching(/^pr create --head upgrade\/tools --base main --title Upgrade tools --body Why\./),
 			"pr merge upgrade/tools --auto --squash",
-			"workflow run ci.yml --ref upgrade/tools",
 		]);
 
 		// The next day, with nothing new, the branch is left as it is.
 		rmSync(ghCalls);
 		expect(propose(prepared).stdout).toContain('upgrade/tools already holds "Upgrade tools" on top of main.');
-		expect(() => readFileSync(ghCalls)).toThrow();
+		expect(calls()).toEqual([]);
 	});
 
 	it("leaves an upgrade that waits for you to merge by hand, whatever its summary says", () => {
@@ -138,8 +138,8 @@ describe("proposing upgrades", { timeout: 60_000 }, () => {
 		writeFileSync(summary, JSON.stringify({ ...JSON.parse(readFileSync(summary, "utf8")), waits: false }));
 		const result = propose(prepared);
 		expect(result.status, result.stderr).toBe(0);
+		expect(calls()).toContain("pr create --head upgrade/node-major --base main --title Upgrade node-major --body Why.");
 		expect(calls()).not.toContain("pr merge upgrade/node-major --auto --squash");
-		expect(calls()).toContain("workflow run ci.yml --ref upgrade/node-major");
 	});
 
 	it("refuses changes beyond what the component moves", () => {

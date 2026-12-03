@@ -1,6 +1,6 @@
-# Every test level on clean Macs for each push to main and each pull request; the full suite also runs before every
-# local commit (.githooks/pre-commit). The upgrade job starts it on its own branches, since a push made with a
-# workflow's token starts no workflow (ADR-0021).
+# Every test level on clean Macs for each push to main and each pull request, the upgrade job's included, which Castro's
+# GitHub App opens (ADR-0021); the full suite also runs before every local commit (.githooks/pre-commit). A run started
+# by hand never counts for a pull request's required checks.
 name: CI
 
 on:

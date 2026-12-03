@@ -29,10 +29,10 @@ jobs:
       matrix:
         # Every component, or the one a run started by hand names.
         component: ${{ fromJSON((inputs.component == '' || inputs.component == 'all') && '["pi", "node", "node-major", "neovim", "neovim-minor", "plugins", "tools", "herdr", "dotnet", "dotnet-major"]' || format('["{0}"]', inputs.component)) }}
+    # The jobs read with this token; proposing writes as Castro's GitHub App.
     permissions:
-      contents: write # pushes the upgrade's branch
-      pull-requests: write # opens its pull request and has it merge once CI passes
-      actions: write # starts CI on the branch, which a push with a workflow's token does not
+      contents: read
+      actions: read
     uses: $/.github/workflows/upgrade-component.yml
     with:
       component: ${{ matrix.component }}

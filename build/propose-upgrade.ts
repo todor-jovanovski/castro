@@ -1,10 +1,11 @@
 // node build/propose-upgrade.ts <component> <folder>: proposes the upgrade of a component that the upgrade workflow
 // prepared (ADR-0021), from a folder holding its change.patch and summary.json, as build/upgrade.ts writes them. It goes
 // on the branch upgrade/<component>, rebuilt on main, with a pull request that merges itself once CI passes, but for
-// the components that wait for you; CI is started on the branch, since a push with a workflow's token starts no
-// workflow.
-// A branch with commits of anyone else's is left alone, and one already holding the upgrade on main is not pushed again;
-// a component found at its newest version has its pull request closed, as when it was moved by hand.
+// the components that wait for you. It acts as Castro's GitHub App, whose token gh and git are given and whose slug is
+// in APP_SLUG, since a pull request a workflow's own token opens runs no CI until you approve it, and CI a workflow
+// starts on the branch never counts for the pull request.
+// A branch with commits of anyone but the App's is left alone, and one already holding the upgrade on main is not
+// pushed again; a component found at its newest version has its pull request closed, as when it was moved by hand.
 // Preparing an upgrade runs code it brings, such as plugins' updates, which could change any file of the checkout, so
 // a change outside the files its component moves, such as a workflow, is refused rather than proposed, as is one that
 // moves more than its versions; the component comes from the workflow, and whether it waits for you is the
@@ -37,12 +38,11 @@ const ALLOWED: Record<Component, RegExp[]> = {
 	"dotnet-major": [/^build\/ci-tools\.json$/, /^test\/fixtures\/csharp\/global\.json$/],
 };
 
-const BOT = { name: "github-actions[bot]", email: "41898282+github-actions[bot]@users.noreply.github.com" };
-
 const [component, folder] = process.argv.slice(2);
 if (!component || !isComponent(component) || !folder) {
 	throw new Error("Usage: node build/propose-upgrade.ts <component> <folder of its prepared upgrade>");
 }
+const BOT = appIdentity(process.env.APP_SLUG);
 // The commit the upgrade was prepared on, which main may have moved past since.
 const base = git("rev-parse", "HEAD");
 try {
@@ -60,7 +60,14 @@ try {
 	resetToBase();
 }
 
-/** Whether the branch exists and holds only the upgrade workflow's commits, which it may replace or close. */
+/** The git identity of the App's bot account, as GitHub shows its commits. */
+function appIdentity(slug: string | undefined): { name: string; email: string } {
+	if (!slug) throw new Error("APP_SLUG names no GitHub App to propose upgrades as");
+	const name = `${slug}[bot]`;
+	return { name, email: `${gh("api", `users/${name}`, "--jq", ".id")}+${name}@users.noreply.github.com` };
+}
+
+/** Whether the branch exists and holds only the App's commits, which it may replace or close. */
 function ownBranch(branch: string): { exists: boolean; own: boolean } {
 	const remote = `refs/remotes/origin/${branch}`;
 	const exists = spawnSync("git", ["fetch", "--quiet", "origin", `+refs/heads/${branch}:${remote}`]).status === 0;
@@ -91,7 +98,7 @@ async function propose(component: Component, summary: Extract<Summary, { title: 
 	git("apply", "--index", patch);
 	checkModes();
 	await checkContent(component);
-	// The workflow's own name, whatever the environment says, since it tells the branch is the workflow's alone.
+	// The App's own name, whatever the environment says, since it tells the branch is the App's alone.
 	const identity = {
 		GIT_AUTHOR_NAME: BOT.name,
 		GIT_AUTHOR_EMAIL: BOT.email,
@@ -117,7 +124,6 @@ async function propose(component: Component, summary: Extract<Summary, { title: 
 		gh("pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", description);
 	else gh("pr", "edit", String(number), "--title", title, "--body", description);
 	if (!waits) gh("pr", "merge", branch, "--auto", "--squash");
-	gh("workflow", "run", "ci.yml", "--ref", branch);
 	console.log(`Proposed "${title}" on ${branch}${waits ? ", where it waits for you" : ""}.`);
 }
 

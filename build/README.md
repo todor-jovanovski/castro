@@ -71,6 +71,7 @@ When the suite fails on a tag, nothing is published: fix it on `main`, delete th
 ## Upgrades
 
 [upgrade.yml](../.github/workflows/upgrade.yml) runs [upgrade-component.yml](../.github/workflows/upgrade-component.yml) for each component daily: `npm run upgrade -- <component>` on a clean Mac, in a job that can only read, then [propose-upgrade.ts](propose-upgrade.ts), which proposes the upgrade as a pull request on the branch `upgrade/<component>` that merges itself once CI passes on it, but for those that wait for you.
+It proposes as Castro's GitHub App (below), since a pull request the workflow's own token opens runs no CI until you approve it, and CI the workflow starts on the branch never counts for the pull request.
 Proposing refuses a change beyond what the component moves, since preparing it ran code the upgrade brought: a file outside the component's, one made anything but a plain file, and in an allowed file anything but the versions it moves.
 Proposing takes the artifact its own preparing job uploaded, by the id that job reported, and the component from the workflow, so whatever another component's preparing job ran cannot pass for this component's upgrade; whether an upgrade waits for you is the component's to say, in `upgrade-components.ts`, not what the preparing job wrote.
 Proposing also closes the pull request of a component found at its newest version:
@@ -83,6 +84,10 @@ Proposing also closes the pull request of a component found at its newest versio
 - `herdr`, `dotnet` and `dotnet-major`: the herdr and the .NET SDK CI tests with, in `ci-tools.json`, where a newer .NET major version waits.
 
 `npm run upgrade -- <component>` does the same in your checkout, leaving the change for you to commit.
+
+[merge-queue.yml](../.github/workflows/merge-queue.yml) runs [merge-queue.ts](merge-queue.ts) after each push to `main` and hourly, as the App too.
+`main` takes a pull request only once CI passed on a branch up to date with it, so each merge leaves the others behind: while none up to date is still being tested, the queue brings the oldest one behind `main` up to date, Dependabot's included, which starts CI on it, and it runs again CI's jobs that GitHub cancelled, as when it found no runner for them.
+One GitHub refuses to bring up to date, as when `main` changed a workflow since, which the App may not write, waits for you, or for Dependabot to rebase its own.
 Dependabot moves Castro's own npm packages and the workflows' Actions under the same rules, but for pi's packages and the ones Castro shares with pi, which the `pi` upgrade moves, and pi's installer lockfile, which stays pi's own at its tag, even for a security update.
 
 ## Audit
@@ -96,7 +101,17 @@ pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's loc
 `ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
 
+## Castro's GitHub App
+
+The upgrade job and the merge queue act as a GitHub App of the repository owner's, installed on this repository alone, whose pull requests run CI as anyone's and whose merges start workflows on `main`.
+To set it up once:
+
+1. Create it at [github.com/settings/apps/new](https://github.com/settings/apps/new): any free name, such as `castro-upgrades-<you>`, the repository as its homepage, its webhook turned off, installable only on your account, and these repository permissions: Actions read and write, Checks read, Commit statuses read, Contents read and write, Pull requests read and write.
+2. Install it on this repository only, and generate a private key, which downloads a `.pem` file.
+3. `node build/github-settings.ts --apply` creates the `upgrade` environment, which only workflows on `main` can read.
+4. `gh variable set APP_CLIENT_ID --env upgrade --body <the App's client ID>` and `gh secret set APP_PRIVATE_KEY --env upgrade < <the .pem file>`, then delete the `.pem` file.
+
 ## GitHub's settings
 
-`node build/github-settings.ts` prints the settings the public repository needs, and `--apply` sets them through `gh`: the rule that `main` takes only what passed CI on a branch up to date with it, release tags that only you create, auto-merge and squash merges, Actions limited to GitHub's own and the two others the workflows use, pinned to a commit, private vulnerability reporting, Dependabot's alerts and security updates, secret scanning, CodeQL and immutable releases.
+`node build/github-settings.ts` prints the settings the public repository needs, and `--apply` sets them through `gh`: the rule that `main` takes only what passed CI on a branch up to date with it, release tags that only you create, auto-merge and squash merges, Actions limited to GitHub's own and the two others the workflows use, pinned to a commit, the `upgrade` environment for the App's key, private vulnerability reporting, Dependabot's alerts and security updates, secret scanning, CodeQL and immutable releases.
 They apply to a public repository only, since GitHub keeps rulesets, auto-merge and attestations from private ones on its free plan.
