@@ -41,7 +41,7 @@ const FAKE_NEOVIM_STEP = `
 const { mkdirSync, writeFileSync } = require("node:fs");
 const step = JSON.parse(process.env.CASTRO_NEOVIM);
 if (step.mode === "install-plugins") mkdirSync(process.env.XDG_DATA_HOME + "/nvim/site/pack/core/opt", { recursive: true });
-if (step.mode === "list-parsers") writeFileSync(step.output, "[]");
+writeFileSync(step.output, step.mode === "list-parsers" ? "[]" : "null");
 `;
 const NEOVIM_VERSION = "0.12.4";
 

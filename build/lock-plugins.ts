@@ -4,8 +4,7 @@
 // the plugins kept in .build/nvim-lock-plugins between runs.
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { neovimEnvironment, neovimInit } from "../src/editor/neovim-environment.ts";
-import { runNeovim } from "../src/editor/plugins.ts";
+import { runNeovimStep } from "../src/editor/plugins.ts";
 import { repoDir, workDir } from "./paths.ts";
 import { castroNeovim } from "./runtime-cache.ts";
 
@@ -14,10 +13,13 @@ const neovim = await castroNeovim();
 const editorHome = mkdtempSync(join(workDir, "nvim-lock-home-"));
 try {
 	const folders = { configHome: repoDir, plugins: join(workDir, "nvim-lock-plugins"), editorHome };
-	await runNeovim(neovim, neovimEnvironment(process.env, folders, "lock-plugins", { update }), {
-		args: ["--headless", "-u", neovimInit(repoDir)],
+	await runNeovimStep({
+		neovim,
+		env: process.env,
+		folders,
+		mode: "lock-plugins",
+		settings: { update },
 		timeoutMs: 10 * 60_000,
-		what: "Locking Castro's Neovim plugins",
 	});
 	console.log("nvim/nvim-pack-lock.json is up to date; git diff shows what changed.");
 } finally {

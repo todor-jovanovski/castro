@@ -7,8 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { downloadVerified } from "../../setup/runtimes.ts";
-import { neovimEnvironment, neovimInit } from "../neovim-environment.ts";
-import { runNeovim } from "../plugins.ts";
+import { runNeovimStep } from "../plugins.ts";
 import type { ToolLockfile } from "./lockfile.ts";
 import { makeStagingFolder } from "./staging.ts";
 
@@ -117,15 +116,15 @@ export async function ensureMasonTool(
 			};
 			// npm packages install with Castro's own npm, and the PATH is how mason finds it.
 			const env = { ...process.env, PATH: `${dirname(installer.node)}:${process.env.PATH ?? ""}` };
-			await runNeovim(
-				installer.neovim,
-				neovimEnvironment(env, folders, "install-mason", { package: name, masonRoot: root, registry: registry.tag }),
-				{
-					args: ["--headless", "-u", neovimInit(installer.configHome)],
-					timeoutMs: 30 * 60_000,
-					what: `Installing ${name}`,
-				},
-			);
+			await runNeovimStep({
+				neovim: installer.neovim,
+				env,
+				folders,
+				mode: "install-mason",
+				settings: { package: name, masonRoot: root, registry: registry.tag },
+				timeoutMs: 30 * 60_000,
+				what: `Installing ${name}`,
+			});
 		} finally {
 			rmSync(work, { recursive: true, force: true });
 		}

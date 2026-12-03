@@ -1,32 +1,62 @@
-import { describe, expect, it } from "vitest";
-import { runNeovim } from "./plugins.ts";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runNeovimStep } from "./plugins.ts";
 
-// A shell stands in for Neovim: runNeovim only runs a program and reports how it ended.
-describe("running Castro's Neovim for a step", () => {
+// A shell script stands in for Neovim: a step is a program that writes its result to the file CASTRO_NEOVIM names.
+describe("running one of Castro's Neovim steps", () => {
+	let folder: string | undefined;
+	afterEach(() => {
+		if (folder) rmSync(folder, { recursive: true, force: true });
+		folder = undefined;
+	});
+
+	/** Runs a step whose Neovim is this shell script, with the result file's path in $output. */
+	function step(script: string, timeoutMs = 10_000) {
+		folder = mkdtempSync(join(tmpdir(), "castro-step-test-"));
+		const neovim = join(folder, "nvim");
+		writeFileSync(
+			neovim,
+			`#!/bin/sh\noutput=$(printf '%s' "$CASTRO_NEOVIM" | sed -n 's/.*"output":"\\([^"]*\\)".*/\\1/p')\n${script}\n`,
+		);
+		chmodSync(neovim, 0o755);
+		return runNeovimStep({
+			neovim,
+			env: process.env,
+			folders: { configHome: folder, plugins: folder, editorHome: folder },
+			mode: "list-keys",
+			timeoutMs,
+			what: "Listing keys",
+		});
+	}
+
+	it("returns the result the step wrote", async () => {
+		await expect(step(`printf '["a","b"]' > "$output"`)).resolves.toEqual(["a", "b"]);
+	});
+
+	it("returns the result even when Neovim then exits with an error, as its teardown can", async () => {
+		await expect(step(`printf 'null' > "$output"; exit 1`)).resolves.toBe(null);
+	});
+
 	it("fails with everything the program printed, the last of it included", async () => {
-		const script =
-			"printf 'first\\n'; printf 'second\\n' >&2; i=0; while [ $i -lt 2000 ]; do printf 'x'; i=$((i+1)); done; printf '\\nlast\\n'; exit 1";
-		const failed = runNeovim("/bin/sh", process.env, { args: ["-c", script], timeoutMs: 10_000, what: "Listing keys" });
+		const failed = step(
+			"printf 'first\\n'; printf 'second\\n' >&2; i=0; while [ $i -lt 2000 ]; do printf 'x'; i=$((i+1)); done; printf '\\nlast\\n'; exit 1",
+		);
 		await expect(failed).rejects.toThrow(/^Listing keys failed \(1\):\n[\s\S]*first[\s\S]*second[\s\S]*\nlast$/);
+	});
+
+	it("fails when the program ends without writing the result", async () => {
+		await expect(step("exit 0")).rejects.toThrow("Listing keys ended without its result");
 	});
 
 	it("is not held up by a program it started that keeps its output open", async () => {
 		const started = Date.now();
-		const failed = runNeovim("/bin/sh", process.env, {
-			args: ["-c", "sleep 5 & printf 'started\\n'; exit 1"],
-			timeoutMs: 10_000,
-			what: "Compiling parsers",
-		});
-		await expect(failed).rejects.toThrow("Compiling parsers failed (1):\nstarted");
+		await expect(step("sleep 5 & printf 'started\\n'; exit 1")).rejects.toThrow("Listing keys failed (1):\nstarted");
 		expect(Date.now() - started).toBeLessThan(4_000);
 	});
 
 	it("says when it took too long", async () => {
-		const failed = runNeovim("/bin/sh", process.env, {
-			args: ["-c", "exec sleep 30"],
-			timeoutMs: 300,
-			what: "Installing",
-		});
-		await expect(failed).rejects.toThrow("Installing took longer than 0.3 s");
+		await expect(step("exec sleep 30", 300)).rejects.toThrow("Listing keys took longer than 0.3 s");
 	});
 });

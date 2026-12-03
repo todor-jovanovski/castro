@@ -16,6 +16,7 @@ import {
 	rmSync,
 	symlinkSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified } from "../setup/runtimes.ts";
@@ -134,11 +135,8 @@ export async function compileParsers(installer: PluginInstaller, plugins: string
 	const work = mkdtempSync(join(plugins, ".parsers-"));
 	try {
 		const editorHome = join(work, "editor");
-		const listed = join(work, "listed.json");
-		await runStep(installer, { plugins, editorHome }, "list-parsers", { languages, output: listed });
-		const wanted = (JSON.parse(readFileSync(listed, "utf8")) as string[]).filter(
-			(language) => !existsSync(join(parserSite(plugins), "parser", `${language}.so`)),
-		);
+		const listed = await runStep<string[]>(installer, { plugins, editorHome }, "list-parsers", { languages });
+		const wanted = listed.filter((language) => !existsSync(join(parserSite(plugins), "parser", `${language}.so`)));
 		if (wanted.length === 0) return;
 		const unpinned = wanted.filter((language) => !tools.parsers[language]);
 		if (unpinned.length > 0) {
@@ -152,15 +150,13 @@ export async function compileParsers(installer: PluginInstaller, plugins: string
 		installer.log?.(`Compiling Tree-sitter parsers: ${wanted.join(", ")}`);
 		const sources: Record<string, string> = {};
 		for (const language of wanted) sources[language] = await parserSource(tools, language, join(work, "sources"));
-		const failed = join(work, "failed.json");
-		await runStep(
+		const failures = await runStep<string[]>(
 			installer,
 			{ plugins, editorHome },
 			"compile-parsers",
-			{ sources, output: failed },
+			{ sources },
 			{ PATH: `${treeSitterDir}:${process.env.PATH ?? ""}` },
 		);
-		const failures = JSON.parse(readFileSync(failed, "utf8")) as string[];
 		if (failures.length > 0) throw new Error(`Could not compile the Tree-sitter parsers ${failures.join(", ")}`);
 		relativizeLinks(parserSite(plugins));
 	} finally {
@@ -212,24 +208,28 @@ function relativizeLinks(dir: string): void {
 	}
 }
 
-/** Runs one of Castro's Neovim steps for a plugin folder, failing with what it printed if it fails. */
-function runStep(
+/** Runs one of Castro's Neovim steps for a plugin folder, returning its result. */
+function runStep<T>(
 	installer: PluginInstaller,
 	folders: Omit<NeovimFolders, "configHome">,
-	mode: NeovimMode,
+	mode: NeovimStepMode,
 	settings: NeovimSettings,
 	env: Record<string, string> = {},
-): Promise<void> {
-	const { configHome } = installer;
-	return runNeovim(
-		installer.neovim,
-		neovimEnvironment({ ...process.env, ...env }, { configHome, ...folders }, mode, settings),
-		{ args: ["--headless", "-u", neovimInit(configHome)], timeoutMs: 30 * 60_000, what: STEP_NAMES[mode] },
-	);
+): Promise<T> {
+	return runNeovimStep<T>({
+		neovim: installer.neovim,
+		env: { ...process.env, ...env },
+		folders: { configHome: installer.configHome, ...folders },
+		mode,
+		settings,
+		timeoutMs: 30 * 60_000,
+	});
 }
 
-const STEP_NAMES: Record<NeovimMode, string> = {
-	"editor-server": "Running an editor server",
+/** The modes in which Castro runs Neovim for one step, which writes its result and quits (nvim/init.lua). */
+export type NeovimStepMode = Exclude<NeovimMode, "editor-server">;
+
+const STEP_NAMES: Record<NeovimStepMode, string> = {
 	"install-plugins": "Installing Castro's Neovim plugins",
 	"lock-plugins": "Locking Castro's Neovim plugins",
 	"list-parsers": "Listing Tree-sitter parsers",
@@ -238,40 +238,67 @@ const STEP_NAMES: Record<NeovimMode, string> = {
 	"list-keys": "Listing the keys Neovim uses",
 };
 
-/** Runs Neovim to completion, failing with what it printed. */
-export function runNeovim(
-	neovim: string,
-	env: NodeJS.ProcessEnv,
-	options: { args: string[]; timeoutMs: number; what: string; cwd?: string },
-): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(neovim, options.args, { env, cwd: options.cwd, stdio: ["ignore", "pipe", "pipe"] });
-		// Headless Neovim prints some errors to stdout, which only a failure shows.
-		let printed = "";
-		for (const stream of [child.stdout, child.stderr]) {
-			stream.setEncoding("utf8").on("data", (data: string) => {
-				printed += data;
+export interface NeovimStep {
+	neovim: string;
+	/** The environment Castro's Neovim environment is made from. */
+	env: NodeJS.ProcessEnv;
+	folders: NeovimFolders;
+	mode: NeovimStepMode;
+	settings?: NeovimSettings;
+	timeoutMs: number;
+	/** What the step does, for its errors; the mode's own name by default. */
+	what?: string;
+}
+
+/**
+ * Runs one of Castro's Neovim steps to completion and returns the result it wrote, failing with what Neovim printed if
+ * it wrote none. The result, written once the step has finished, is what counts, not Neovim's exit status: Neovim
+ * 0.12 exits with status 1 after a clean :qall! when work a plugin started on libuv, as blink.cmp reads files at
+ * setup, is still pending two seconds into its teardown, as on a busy Mac.
+ */
+export async function runNeovimStep<T = unknown>(step: NeovimStep): Promise<T> {
+	const what = step.what ?? STEP_NAMES[step.mode];
+	const work = mkdtempSync(join(tmpdir(), "castro-step-"));
+	try {
+		const output = join(work, "result.json");
+		const env = neovimEnvironment(step.env, step.folders, step.mode, { ...step.settings, output });
+		const args = ["--headless", "-u", neovimInit(step.folders.configHome)];
+		await new Promise<void>((resolve, reject) => {
+			const child = spawn(step.neovim, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+			// Headless Neovim prints some errors to stdout, which only a failure shows.
+			let printed = "";
+			for (const stream of [child.stdout, child.stderr]) {
+				stream.setEncoding("utf8").on("data", (data: string) => {
+					printed += data;
+				});
+			}
+			const timer = setTimeout(() => child.kill("SIGKILL"), step.timeoutMs);
+			child.once("error", (error) => {
+				clearTimeout(timer);
+				reject(new Error(`${what} could not start Neovim: ${error.message}`));
 			});
-		}
-		const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs);
-		child.once("error", (error) => {
-			clearTimeout(timer);
-			reject(new Error(`${options.what} could not start Neovim: ${error.message}`));
+			child.once("exit", (code, signal) => {
+				clearTimeout(timer);
+				if (existsSync(output)) return resolve();
+				const why =
+					signal === "SIGKILL"
+						? `took longer than ${step.timeoutMs / 1000} s`
+						: code === 0
+							? "ended without its result"
+							: `failed (${code ?? signal})`;
+				// What Neovim printed last can still be on its way when it exits; a program it started may hold the pipes
+				// open, so that wait is short.
+				const ended = [child.stdout, child.stderr].map(
+					(stream) =>
+						new Promise((resolve) => (stream.readableEnded ? resolve(undefined) : stream.once("close", resolve))),
+				);
+				Promise.race([Promise.all(ended), new Promise((resolve) => setTimeout(resolve, 1000))]).then(() =>
+					reject(new Error(`${what} ${why}${printed.trim() ? `:\n${printed.trim()}` : ""}`)),
+				);
+			});
 		});
-		child.once("exit", (code, signal) => {
-			clearTimeout(timer);
-			if (code === 0) return resolve();
-			const why =
-				signal === "SIGKILL" ? `took longer than ${options.timeoutMs / 1000} s` : `failed (${code ?? signal})`;
-			// What Neovim printed last can still be on its way when it exits; a program it started may hold the pipes
-			// open, so that wait is short.
-			const ended = [child.stdout, child.stderr].map(
-				(stream) =>
-					new Promise((resolve) => (stream.readableEnded ? resolve(undefined) : stream.once("close", resolve))),
-			);
-			Promise.race([Promise.all(ended), new Promise((resolve) => setTimeout(resolve, 1000))]).then(() =>
-				reject(new Error(`${options.what} ${why}${printed.trim() ? `:\n${printed.trim()}` : ""}`)),
-			);
-		});
-	});
+		return JSON.parse(readFileSync(output, "utf8")) as T;
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
 }

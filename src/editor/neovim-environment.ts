@@ -49,6 +49,7 @@ export interface NeovimSettings {
 	update?: boolean;
 	languages?: string[];
 	sources?: Record<string, string>;
+	/** For every step: the file it writes its result to once it has finished. */
 	output?: string;
 }
 

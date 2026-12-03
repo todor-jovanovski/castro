@@ -7,8 +7,9 @@ vim.o.messagesopt = "wait:0,history:500"
 
 local plugins = require("castro.plugins")
 
--- The steps castro runs Neovim for, besides an editor server: each writes its result for castro, if it has one, and
--- quits, or fails with an error status, so castro never waits on a Neovim that stopped at an error.
+-- The steps castro runs Neovim for, besides an editor server: each writes its result for castro once it has finished,
+-- which is how castro knows it did, and quits, or fails with an error status, so castro never waits on a Neovim that
+-- stopped at an error.
 local steps = {
   ["install-plugins"] = function() plugins.install() end,
   ["lock-plugins"] = function() plugins.lock(castro.update) end,
@@ -42,11 +43,12 @@ if step then
     io.stderr:write(tostring(result), "\n")
     return vim.cmd.cquit(1)
   end
-  if castro.output then
-    local file = assert(io.open(castro.output, "w"))
-    file:write(vim.json.encode(result))
-    file:close()
-  end
+  -- Whole or not at all, since its being there says the step finished.
+  local partial = castro.output .. ".partial"
+  local file = assert(io.open(partial, "w"))
+  file:write(vim.json.encode(result))
+  file:close()
+  assert(vim.uv.fs_rename(partial, castro.output))
   return vim.cmd.qall({ bang = true })
 end
 

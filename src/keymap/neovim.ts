@@ -2,11 +2,10 @@
 // (nvim/lua/castro/keymap.lua) maps in every mode, in each editor server as it starts and again whenever castro keys
 // reloads it. Castro's own Neovim lists the keys Neovim and Castro's plugins use, which editor and global shortcuts
 // may take only on purpose.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { neovimEnvironment, neovimInit } from "../editor/neovim-environment.ts";
-import { runNeovim } from "../editor/plugins.ts";
+import { runNeovimStep } from "../editor/plugins.ts";
 import { EditorConnection } from "../editor/rpc.ts";
 import { liveEditorServers } from "../editor/server.ts";
 import { fromNeovimKey, keyId, neovimKeys } from "./keys.ts";
@@ -47,22 +46,13 @@ export interface CastroNeovim {
 export async function neovimTakenKeys(castro: CastroNeovim, env: NodeJS.ProcessEnv): Promise<TakenKey[]> {
 	const work = mkdtempSync(join(tmpdir(), "castro-keys-"));
 	try {
-		const output = join(work, "keys.json");
-		await runNeovim(
-			castro.neovim,
-			neovimEnvironment(
-				env,
-				{ configHome: castro.configHome, plugins: castro.plugins, editorHome: join(work, "editor") },
-				"list-keys",
-				{ output },
-			),
-			{
-				args: ["--headless", "-u", neovimInit(castro.configHome)],
-				timeoutMs: 60_000,
-				what: "Listing the keys Neovim uses",
-			},
-		);
-		const listed = JSON.parse(readFileSync(output, "utf8")) as { lhs: string; by: string }[];
+		const listed = await runNeovimStep<{ lhs: string; by: string }[]>({
+			neovim: castro.neovim,
+			env,
+			folders: { configHome: castro.configHome, plugins: castro.plugins, editorHome: join(work, "editor") },
+			mode: "list-keys",
+			timeoutMs: 60_000,
+		});
 		return listed.flatMap(({ lhs, by }) => {
 			const key = fromNeovimKey(lhs);
 			return key ? [{ key, by }] : [];
