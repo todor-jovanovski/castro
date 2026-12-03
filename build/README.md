@@ -101,6 +101,8 @@ pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's loc
 `ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
 
+CI's jobs install Castro's npm packages with `node build/npm-ci.ts`, which runs `npm ci` once more when the network fails it, since npm retries a request only until its response begins, and a download that stalls after that fails the whole install.
+
 ## Castro's GitHub App
 
 The upgrade job and the merge queue act as a GitHub App of the repository owner's, installed on this repository alone, whose pull requests run CI as anyone's and whose merges start workflows on `main`.
