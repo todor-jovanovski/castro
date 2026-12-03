@@ -1,7 +1,8 @@
 // npm run release -- <patch|minor|major|version>: cuts a release of Castro (ADR-0021). It checks that main is clean,
-// current with GitHub and passed CI there, sets the version in package.json, commits it, which runs the full suite
-// again through the pre-commit hook, and tags the commit v<version>. Pushing the commit and the tag is yours; the tag
-// runs .github/workflows/release.yml, which tests it on clean Macs and publishes the package it tested.
+// current with GitHub and passed CI there, as build/release-ci.ts decides, sets the version in package.json, commits
+// it, which runs the full suite again through the pre-commit hook, and tags the commit v<version>. Pushing the commit
+// and the tag is yours; the tag runs .github/workflows/release.yml, which tests it on clean Macs and publishes the
+// package it tested.
 // The first release, of the version package.json already has, takes that version and tags HEAD without a commit.
 // Needs gh, signed in, to see CI's runs.
 import { spawnSync } from "node:child_process";
@@ -9,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bumpVersion, compareVersions, parseVersion } from "../src/setup/versions.ts";
 import { repoDir } from "./paths.ts";
+import { type CiRun, ciVerdict } from "./release-ci.ts";
 
 const USAGE = "Usage: npm run release -- <patch|minor|major|version>, such as npm run release -- minor";
 
@@ -51,18 +53,23 @@ console.log(`  git push --atomic origin main ${tag}`);
 
 /** CI must have passed on the commit on GitHub, since the release workflow runs the same suite on it again. */
 function requireCiPassed(commit: string): void {
-	const listed = spawnSync(
-		"gh",
-		["run", "list", "--workflow", "ci.yml", "--commit", commit, "--json", "status,conclusion,url"],
-		{ cwd: repoDir, encoding: "utf8" },
-	);
-	if (listed.error) fail(`Checking CI needs gh: ${listed.error.message}`);
-	if (listed.status !== 0) fail(`gh could not list CI's runs: ${listed.stderr.trim()}`);
-	const runs = JSON.parse(listed.stdout) as { status: string; conclusion: string; url: string }[];
-	if (runs.some((ciRun) => ciRun.status === "completed" && ciRun.conclusion === "success")) return;
-	const pending = runs.find((ciRun) => ciRun.status !== "completed");
-	if (pending) fail(`CI is still running on ${commit.slice(0, 7)}: ${pending.url}`);
-	fail(`CI has not passed on ${commit.slice(0, 7)}${runs[0] ? `: ${runs[0].url}` : ""}.`);
+	const verdict = ciVerdict(commit, {
+		runs: (sha) =>
+			gh<CiRun[]>("run", "list", "--workflow", "ci.yml", "--commit", sha, "--json", "status,conclusion,url"),
+		mergedHeads: (sha) =>
+			gh<{ head: { sha: string } }[]>("api", `repos/{owner}/{repo}/commits/${sha}/pulls`).map((pull) => pull.head.sha),
+		tree: (sha) => gh<{ tree: { sha: string } }>("api", `repos/{owner}/{repo}/git/commits/${sha}`).tree.sha,
+	});
+	if (!verdict.passed) fail(verdict.message);
+	if (verdict.message) console.log(verdict.message);
+}
+
+/** gh's JSON answer. */
+function gh<T>(...args: string[]): T {
+	const result = spawnSync("gh", args, { cwd: repoDir, encoding: "utf8" });
+	if (result.error) fail(`Checking CI needs gh: ${result.error.message}`);
+	if (result.status !== 0) fail(`gh ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim()}`);
+	return JSON.parse(result.stdout) as T;
 }
 
 function git(...args: string[]): string {
