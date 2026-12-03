@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { keysPaths } from "../../src/keymap/places.ts";
@@ -61,6 +61,13 @@ export class CastroSandbox {
 		return this.exec(process.execPath, [this.#launcher, ...args], options);
 	}
 
+	/** The end of Castro's log, which says how far a command that never finished got. */
+	#logTail(): string {
+		const log = join(this.home, ".castro", "logs", "castro.log");
+		if (!existsSync(log)) return "Castro's log is empty.";
+		return `The end of Castro's log:\n${readFileSync(log, "utf8").split("\n").slice(-30).join("\n")}`;
+	}
+
 	/** Runs a command without a terminal, in the sandbox's working folder and environment. */
 	exec(command: string, args: string[], { env, timeoutMs = 30_000 }: RunOptions = {}): Promise<RunResult> {
 		const child = spawn(command, args, {
@@ -79,7 +86,11 @@ export class CastroSandbox {
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				child.kill("SIGKILL");
-				reject(new Error(`${command} ${args.join(" ")} did not finish in ${timeoutMs} ms\n${stdout}\n${stderr}`));
+				reject(
+					new Error(
+						`${command} ${args.join(" ")} did not finish in ${timeoutMs} ms\n${stdout}\n${stderr}\n${this.#logTail()}`,
+					),
+				);
 			}, timeoutMs);
 			child.on("error", reject);
 			child.on("close", (status) => {
