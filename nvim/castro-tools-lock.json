@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-11-27-forked-arm",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-11-27-forked-arm/registry.json.zip",
-		"sha256": "1a0b8b530e9fc969b4850581819c5482a8b90eb960f945615c8eeeb46a070f9b"
+		"tag": "2026-12-03-yearly-pink",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-03-yearly-pink/registry.json.zip",
+		"sha256": "a41df9c09cc2f30eab7a172b34942b5e625574bc5744bfafb50efade10788321"
 	},
 	"tools": {
 		"roslyn-language-server": {
