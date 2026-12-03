@@ -725,14 +725,14 @@ The order of work, repository layout and test setup are in the [Phase 1 plan](ph
 - The location line, unfocused, sending the selection and errors to the agent, and clickable file references.
 - The first editor tools for the agent: definitions, usages and diagnostics.
 - The keymap file and `castro keys`, with a starter set.
-- A complete revamp of Castro's terminal UI.
+- A complete revamp of Castro's terminal UI, built around the orchestrator's first version: an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message.
 - herdr reporting: the agent's state and its resume command.
 
 Done when Castro replaces plain pi for daily work.
 
 ### Phase 2: continuity
 
-- Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr.
+- Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr and in the orchestrator.
 - Briefings for new sessions.
 - Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
 - The handoff before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
@@ -764,6 +764,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 ### Phase 6: several agents
 
 - Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the warning when a second writing agent starts.
+- Helpers in the orchestrator, each under the agent that started it.
 
 ### Phase 7: the full keymap and remaining editor tools
 

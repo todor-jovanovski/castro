@@ -91,6 +91,10 @@ pi's in-place summarizing of older messages within one session.
 In Castro it is only a safety net for a run that overflows before its turn ends.
 _Avoid_: handoff
 
+**Orchestrator**:
+Castro's overview of every open session, in every workspace, with each one's state, from which you go to a session, stop it or send it a message.
+_Avoid_: dashboard (the usage dashboard is another thing), session list
+
 ### Providers
 
 **Provider**:

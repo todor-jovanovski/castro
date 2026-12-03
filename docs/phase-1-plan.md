@@ -131,8 +131,9 @@ The review had the agent connect again to an editor server too busy to take it, 
 
 ### 9. A complete TUI revamp
 
-Castro's terminal UI, revamped as a whole, as Phase 1's last milestone.
-Its scope is decided when the milestone is planned.
+Castro's terminal UI, revamped as a whole, as Phase 1's last milestone, and built around the first version of the orchestrator the spec's Goal names, which you want as early as it can come.
+That first version is an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message; Phase 2 adds each session's task to it, and Phase 6 the helpers each agent started.
+The rest of its scope is decided when the milestone is planned.
 Extended choices when setting up the keys, once held here, moved to Phase 7 with the other conveniences for terminals, since Castro works in whatever terminal you use and its keys are not this milestone's focus.
 
 ## Repository layout
