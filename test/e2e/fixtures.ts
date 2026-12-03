@@ -20,10 +20,10 @@ export const test = base.extend<{ herdr: TestHerdr }>({
  * one-time question about Castro's places in WezTerm's and herdr's configuration is answered no, which castro keys
  * --yes overrides.
  */
-export function installCastro(herdr: TestHerdr): void {
+export async function installCastro(herdr: TestHerdr): Promise<void> {
 	const castroPackage = inject("castroPackage");
 	answerPlacesQuestion(herdr.home);
-	seedEditorPlugins(herdr.home, castroPackage);
+	await seedEditorPlugins(herdr.home, castroPackage);
 	execFileSync(process.execPath, [join(castroPackage, "bin", "castro.js"), "update", "--from", castroPackage], {
 		env: {
 			HOME: herdr.home,
@@ -44,7 +44,7 @@ export const castroTest = base.extend<{ herdr: TestHerdr }>({
 	herdr: async ({}, use) => {
 		const herdr = await TestHerdr.start({ PI_OFFLINE: "1", PI_TELEMETRY: "0" });
 		try {
-			installCastro(herdr);
+			await installCastro(herdr);
 			await use(herdr);
 		} finally {
 			await herdr.stop();

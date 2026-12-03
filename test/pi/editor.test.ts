@@ -17,7 +17,7 @@ const test = base.extend<{ sandbox: CastroSandbox }>({
 		const sandbox = new CastroSandbox(castroPackage);
 		await use(sandbox);
 		for (const record of liveEditorServers(sandbox.home)) process.kill(record.pid, "SIGKILL");
-		sandbox.dispose();
+		await sandbox.dispose();
 	},
 });
 
@@ -28,7 +28,7 @@ async function install(sandbox: CastroSandbox): Promise<Record<string, string>> 
 		CASTRO_NODE_MIRROR: inject("nodeMirror"),
 		CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
 	};
-	seedEditorPlugins(sandbox.home, castroPackage);
+	await seedEditorPlugins(sandbox.home, castroPackage);
 	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: 120_000 });
 	expect(installed.status, installed.stderr).toBe(0);
 	return { ...sandbox.env, ...env };

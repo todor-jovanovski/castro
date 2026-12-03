@@ -178,7 +178,7 @@ async function upgradeNode(major: boolean): Promise<Upgrade | undefined> {
 			`Moves Castro to ${notes}, pinned with the SHA-256 of its macOS downloads from its signed SHASUMS256.txt.`,
 			"",
 			WAITS,
-			"Before merging: the compiled parts of pi packages, which every installed version shares, must work across the move and a rollback; `@types/node` moves with it; and ADR-0013 and the spec name Node's major version.",
+			"Before merging: move `@types/node` with it, as Dependabot leaves its major versions to you, and try it as a `castro update` from a release on the current major version and a `castro rollback`, with pi packages that have compiled parts, which install again into the new major version's folders (ADR-0022).",
 		].join("\n"),
 	};
 }

@@ -3,15 +3,22 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { failedOnNetwork } from "./npm-ci.ts";
+import { failedOnNetwork } from "./npm-retry.ts";
 
-const SCRIPT = resolve(import.meta.dirname, "npm-ci.ts");
+const SCRIPT = resolve(import.meta.dirname, "npm-retry.ts");
 
 /** What npm wrote to stderr when the registry's idle timeout failed CI's install. */
 const IDLE_TIMEOUT = `npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
 npm error code EIDLETIMEOUT
 npm error Idle timeout reached for host \`registry.npmjs.org:443\`
 npm error A complete log of this run can be found in: /Users/runner/.npm/_logs/2026-12-02T15_46_05_447Z-debug-0.log
+`;
+
+/** What npm wrote when the registry answered a request for a package's attestations with something other than JSON. */
+const GARBLED = `npm error code FETCH_ERROR
+npm error errno FETCH_ERROR
+npm error invalid json response body at https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.41.1 reason: Unexpected token 'O', "OK
+npm error " is not valid JSON
 `;
 
 describe("whether npm failed on the network", () => {
@@ -21,6 +28,7 @@ describe("whether npm failed on the network", () => {
 		expect(failedOnNetwork("npm error code E503\nnpm error 503 Service Unavailable - GET https://registry\n")).toBe(
 			true,
 		);
+		expect(failedOnNetwork(GARBLED)).toBe(true);
 	});
 
 	it("does not for what npm installs", () => {
@@ -33,7 +41,7 @@ describe("whether npm failed on the network", () => {
 	});
 });
 
-describe("npm ci in CI", () => {
+describe("an npm command in CI", () => {
 	let folder: string | undefined;
 	afterEach(() => {
 		if (folder) rmSync(folder, { recursive: true, force: true });
@@ -42,7 +50,7 @@ describe("npm ci in CI", () => {
 
 	/** Runs the script with an npm that ends each run as the next of outcomes says: "ok", or an error code. */
 	function run(outcomes: string[]) {
-		folder = mkdtempSync(join(tmpdir(), "castro-npm-ci-"));
+		folder = mkdtempSync(join(tmpdir(), "castro-npm-retry-"));
 		const calls = join(folder, "calls");
 		writeFileSync(join(folder, "outcomes"), `${outcomes.join("\n")}\n`);
 		writeFileSync(calls, "");
@@ -57,7 +65,7 @@ exit 1
 `,
 			{ mode: 0o755 },
 		);
-		const result = spawnSync(process.execPath, [SCRIPT, "--ignore-scripts"], {
+		const result = spawnSync(process.execPath, [SCRIPT, "ci", "--ignore-scripts"], {
 			encoding: "utf8",
 			env: { ...process.env, PATH: `${folder}:${process.env.PATH}` },
 		});
@@ -68,7 +76,7 @@ exit 1
 		const result = run(["EIDLETIMEOUT", "ok"]);
 		expect(result.status).toBe(0);
 		expect(result.calls).toEqual(["ci --ignore-scripts", "ci --ignore-scripts"]);
-		expect(result.stdout).toContain("::warning::npm ci failed on the network, so it runs once more");
+		expect(result.stdout).toContain("::warning::npm ci --ignore-scripts failed on the network, so it runs once more");
 		expect(result.stderr).toContain("npm error code EIDLETIMEOUT");
 	});
 

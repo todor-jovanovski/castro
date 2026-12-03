@@ -1,10 +1,22 @@
 // Installing the built package as you would, on the real pinned Node (ADR-0004, ADR-0016).
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { cp } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
+import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
@@ -43,7 +55,7 @@ function herdrProgram(): string {
 
 /** Installs the built package as you first would, by running it from its folder. */
 async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {
-	seedEditorPlugins(sandbox.home, from);
+	await seedEditorPlugins(sandbox.home, from);
 	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: 120_000 });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
@@ -75,11 +87,11 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
 		const other = join(sandbox.root, "other-build");
-		cpSync(castroPackage, other, { recursive: true });
+		await cp(castroPackage, other, { recursive: true });
 		const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
 		manifest.castro.build = `${build}.other`;
 		writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
-		seedEditorPlugins(sandbox.home, other);
+		await seedEditorPlugins(sandbox.home, other);
 		const second = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
 		expect(second.stdout).toContain(`castro rollback returns to ${build}.`);
 
@@ -110,7 +122,9 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		expect(output).not.toContain(".castro/install");
 	});
 
-	test("installs packages with npm on Castro's own Node, so their scripts run on it", async ({ sandbox }) => {
+	test("installs packages with npm on Castro's own Node, so their scripts run on it, into that Node's folder", async ({
+		sandbox,
+	}) => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
 		const registry = await startNpmRegistry(join(sandbox.root, "registry"), [
@@ -134,6 +148,9 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 			});
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(readFileSync(recorded, "utf8")).toBe(`v${pinnedNodeVersion()}`);
+			// pi's own name, npm, on Node 24, which every version of Castro ran on before.
+			const folder = `npm${packageFolderSuffix(nodeMajor(pinnedNodeVersion()))}`;
+			expect(existsSync(join(sandbox.agentDir, folder, "node_modules", "castro-npm-probe", "package.json"))).toBe(true);
 		} finally {
 			registry.close();
 		}

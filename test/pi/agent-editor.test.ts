@@ -19,7 +19,7 @@ const test = base.extend<{ sandbox: CastroSandbox }>({
 		const sandbox = new CastroSandbox(castroPackage);
 		await use(sandbox);
 		for (const record of liveEditorServers(sandbox.home)) process.kill(record.pid, "SIGKILL");
-		sandbox.dispose();
+		await sandbox.dispose();
 	},
 });
 
@@ -30,7 +30,7 @@ async function install(sandbox: CastroSandbox): Promise<Record<string, string>> 
 		CASTRO_NODE_MIRROR: inject("nodeMirror"),
 		CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
 	};
-	seedEditorPlugins(sandbox.home, castroPackage);
+	await seedEditorPlugins(sandbox.home, castroPackage);
 	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: 120_000 });
 	expect(installed.status, installed.stderr).toBe(0);
 	return { ...sandbox.env, ...env };
@@ -150,7 +150,7 @@ describe("the agent and the editor", () => {
 
 	test("file references are castro: links, in the agent's text, tool headers and tool output", async ({ sandbox }) => {
 		// pi's grep runs Castro's ripgrep, which an offline castro links only when it is installed.
-		seedSearchTools(sandbox.home, castroPackage);
+		await seedSearchTools(sandbox.home, castroPackage);
 		mkdirSync(join(sandbox.cwd, "src"));
 		writeFileSync(
 			join(sandbox.cwd, "src", "app.ts"),

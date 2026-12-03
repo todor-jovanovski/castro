@@ -64,8 +64,11 @@ export async function runEditor(args: string[]): Promise<void> {
 	const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) =>
 		editor.once("exit", (exitCode, exitSignal) => resolve([exitCode, exitSignal])),
 	);
-	// An editor that quit is not brought back; one that herdr's restart ended, by a signal, is.
-	if (pane && !signal) forgetEditorPane(pane);
+	// An editor you quit ends Neovim cleanly and is not brought back. One that herdr's restart ended is: Neovim catches the
+	// hangup and exits with status 1, which this castro, whose own hangup ends it too, may still see.
+	if (pane && code === 0) forgetEditorPane(pane);
+	else if (pane)
+		log("editor", `the editor in ${pane.pane} ended (${code ?? signal}), so herdr's next start brings it back`);
 	process.exitCode = code ?? (signal ? 1 : 0);
 }
 

@@ -12,6 +12,6 @@ We chose this because a typical Mac has several Nodes that change underneath, an
 ## Consequences
 
 - Castro's Node is never put on the `PATH` of commands the agent runs, so projects keep the Node they choose.
-- pi's package installs run on Castro's own npm, so packages with compiled parts are built for the Node that loads them.
+- pi's package installs run on Castro's own npm, so packages with compiled parts are built for the Node that loads them, and each Node major version keeps them in folders of its own, since versions on two major versions run side by side ([ADR-0022](0022-package-folders-per-node-major-version.md)).
 - Every installed version keeps the Node it was released with, so a rollback runs on its own Node, and versions that share a Node share its install.
-- Node's security releases reach Castro only through Castro's releases: the automated upgrade job moves Node within its major version as it moves pi, adopting a new version only when the tests pass, while a new major version waits for you, since it can break the compiled parts of the pi packages every installed version shares ([ADR-0021](0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
+- Node's security releases reach Castro only through Castro's releases: the automated upgrade job moves Node within its major version as it moves pi, adopting a new version only when the tests pass, while a new major version waits for you, since it can break pi packages in ways the tests do not cover ([ADR-0021](0021-releases-built-by-ci-upgrades-merged-by-tests.md)).

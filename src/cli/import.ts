@@ -2,6 +2,7 @@
 import { styleText } from "node:util";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { useCastrosNpm } from "../agent/castro-npm.ts";
+import { useCastrosPackageFolders } from "../agent/castro-package-folders.ts";
 import { callersEnvironment } from "../agent/environment.ts";
 import { pointPackagesAtCastro } from "../agent/package-environment.ts";
 import { log } from "../log.ts";
@@ -101,8 +102,9 @@ async function importChosen(plan: ImportPlan, chosen: ImportItem[] | undefined, 
 		console.log("Nothing was imported.");
 		return;
 	}
-	// Installed as they would be in a session, whose packages' install scripts find Castro's folder.
+	// Installed as they would be in a session: into this Node's package folders, with scripts that find Castro's folder.
 	useCastrosNpm();
+	useCastrosPackageFolders();
 	pointPackagesAtCastro();
 	const print = (line: string) => console.log(line);
 	const report = await applyImports(chosen, piPackageInstaller(paths.cwd, paths.castroAgentDir, print), print);

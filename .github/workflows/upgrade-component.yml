@@ -40,7 +40,7 @@ jobs:
       - if: inputs.component == 'node' || inputs.component == 'node-major'
         run: command -v gpg >/dev/null || brew install gnupg
 
-      - run: node build/npm-ci.ts --ignore-scripts
+      - run: node build/npm-retry.ts ci --ignore-scripts
 
       - name: Prepare the upgrade
         env:

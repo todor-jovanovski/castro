@@ -42,6 +42,9 @@ What pi reads from a project's `.pi` folder, Castro reads from the project's `.c
 pi packages that find pi's folder themselves, rather than through pi, find Castro's: Castro sets `PI_PACKAGE_DIR` and `PI_CODING_AGENT_DIR` to its own while it runs, as programs built on pi do.
 The commands you and the agent run get the values `castro` was started with, so a `pi` started from Castro is your own pi, in its own folder.
 
+pi installs packages into its `npm` and `git` folders, building their compiled parts for the Node that installs them, so each Node major version that installed versions of Castro run on has folders of its own: Node 24's keep pi's names, and another's add its major version, as `npm-node26` does ([ADR-0022](adr/0022-package-folders-per-node-major-version.md)).
+The first agent on a new major version installs your packages and the project's again, as pi installs any that are missing.
+
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
 - `castro update` updates Castro itself to its newest release, which brings its pinned pi, Node and Neovim, as the next section describes, and `--all` also updates your packages.
@@ -423,12 +426,13 @@ Memory loads once at session start and does not change mid-session, so the provi
   Every check Castro makes on its own, such as the plugin check after an agent or herdr starts, is one of `castro doctor`'s, so the two never disagree.
 - When herdr's server restarts, its panes come back as shells in their folders, and editor servers, being detached, keep running.
   Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, once its shell has started, so the editor returns where you left it, showing what you left.
+  An editor you quit, which ends its Neovim cleanly, does not come back.
   Where `castro editor` was the pane's own program, as in the plugin's editor pane, it runs as the shell's own program again, so that pane still closes when you quit the editor, however often herdr restarts; where it ran as a command in a shell, it runs as a command, and quitting leaves the shell.
   After herdr's live handoff, which keeps the panes' programs running and runs the startup hook too, a pane whose `castro editor` still runs is left alone.
 
 ## Repository and tooling
 
-- TypeScript on Node 24 for everything outside Neovim, and Lua for the Neovim configuration and castro.nvim ([ADR-0013](adr/0013-typescript-on-node-outside-neovim.md)).
+- TypeScript on Node, the version in `.node-version`, for everything outside Neovim, and Lua for the Neovim configuration and castro.nvim ([ADR-0013](adr/0013-typescript-on-node-outside-neovim.md)).
 - One repository:
   - `src/`: the `castro` command and its pi extensions, as one TypeScript package, split only when something needs to stand alone
   - `nvim/`: the Neovim configuration and castro.nvim
@@ -444,7 +448,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A public GitHub repository, opened before Castro's first release, so releases and CI need no credentials, the upgrade job only its own GitHub App's, and all have what GitHub gives public repositories: free hosted runners, macOS included, rulesets with required checks, auto-merge and artifact attestations.
 - Castro is MIT-licensed, as pi is, and each release carries the license notices of the packages it ships.
 - CI runs on GitHub's hosted macOS runners, Apple silicon and Intel, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch; each run also installs Castro with `install.sh` under a throwaway home.
-  It runs on every push to `main`, every pull request and every release tag, and the end-to-end level runs again on the oldest herdr the plugin supports, its `min_herdr_version`, which is raised by hand only when Castro starts relying on something newer; the full suite also runs locally before every commit.
+  It runs on every push to `main`, every pull request and every release tag, and the end-to-end level runs again on the oldest herdr the plugin supports, its `min_herdr_version`, which is raised by hand only when Castro starts relying on something newer; the full suite also runs locally at the end of each step of the work.
   Its workflows pin every action by commit, give each job only the permissions it needs, and are linted by actionlint and zizmor, and a daily audit checks the packages Castro ships against known vulnerabilities, failing on any advisory that is not reviewed, with the reason it does not reach Castro, in `build/audit-exceptions.json`.
 - An automated job, run daily, moves Castro to each new pi version, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)), and moves Node, Neovim, Neovim plugins, Castro's tools and mason's registry, and the herdr and .NET SDK that CI tests with, to their newest versions ([ADR-0021](adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
   Each upgrade is a pull request of its own, opened by Castro's GitHub App so CI runs on it as on anyone's, that merges itself once CI passes, behind a rule on `main` that requires CI and branches up to date with it, so upgrades merge one at a time, each tested on top of the last, as a merge queue brings the next one up to date after each merge; a new major version of Node or .NET, or a new minor version of Neovim, waits for you instead.
@@ -708,12 +712,19 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
 - A reusable workflow's job that names an environment reads that environment's secrets as empty unless its caller passes `secrets: inherit` ([actions/runner#4453](https://github.com/actions/runner/issues/4453)), as the upgrade job's first run as Castro's GitHub App found, while the merge queue, a workflow of its own, read the same key.
 - GitHub keeps a record of a repository's activity, force-pushes included, so the rewritten history went to a new repository rather than over the old one.
 - Neovim 0.12 exits with status 1, printing nothing, after a clean `:qall!` when libuv work a plugin started, as blink.cmp reads files as it is set up, is still pending two seconds into its teardown, which a full test run on a busy Mac met about once in five while listing the keys Neovim uses; Castro's Neovim steps are judged by the result they write once finished, not by Neovim's exit status.
+- Neovim's remote UI, as `castro editor` runs it, catches SIGHUP and SIGTERM and exits with status 1, so `castro editor`, which herdr's stop ends with the same hangup, could see its Neovim end first and take it for an editor you quit, which a full test run on a busy Mac met once; only an editor that ends cleanly counts as quit.
 - herdr's registry lists a plugin as linked before `herdr plugin link` returns to its caller, which on CI's Intel Mac a test saw before the agent that linked it had logged it, so the test waits for the log.
+- On CI's Intel Mac, `castro doctor` and `castro rollback`, in tests that run concurrently in one worker, seemed to hang for 30 s at the same moment, though Castro's log showed both done within two seconds and the test had read only part of what one printed.
+  The worker's event loop was blocked for longer than the commands' timeouts, which then fired before the commands' output and exit were read, most likely by concurrent tests copying and removing their sandboxes, thousands of files each, with Node's synchronous calls; the tests now make those copies and removals asynchronously.
 - The check's first run of the upgrade job opened its pull requests, but none can merge itself.
   A workflow run that `workflow_dispatch` started reports checks that a pull request never counts, even passing ones on its head commit, since GitHub counts the checks of runs started by `push`, `pull_request`, `pull_request_review`, `pull_request_target`, `deployment` and `deployment_status` alone, so the CI the job starts on its branches leaves the pull request blocked.
   Since June 2026, a pull request that `github-actions[bot]` opens has its `pull_request` runs created, but waiting for the approval of someone with write access to the repository, with no jobs until then.
   A merge that auto-merge makes, once a workflow's token turned it on, is a push by that token, which starts no workflow on `main`, as GitHub documents and others found, though the check saw no merge to confirm it; CI would then never run on such a commit, which `npm run release` asks for.
+- The upgrade job's first run as Castro's GitHub App opened its pull requests as the App, whose CI ran from `pull_request` without anyone's approval and counted, and the jobs that read the App's key recorded no deployment.
+  The plugins' pull request merged itself once CI passed, merged by the App, and the merge started CI and the merge queue on `main`, which brought the next pull request up to date.
+  GitHub ran none of the repository's scheduled workflows in the 28 hours after the repository was created, neither the daily audit nor the merge queue's hourly run, so once that pull request failed, nothing brought the others up to date until the next push to `main`.
 - While GitHub's macOS runners for Apple silicon were short of capacity, jobs waited for one for 20 minutes and more, and those that found none in 40 cancelled themselves; `npm ci` there also failed once on the npm registry's idle timeout, since npm retries a request only until its response begins, so CI's jobs run it once more after a network error.
+  The registry also once answered a request for a package's signature attestations with `OK` rather than JSON, failing `npm audit signatures`, which the audit runs once more the same way.
 
 ### Phase 1: a skeleton for daily use
 

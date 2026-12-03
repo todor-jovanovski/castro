@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { keysPaths } from "../../src/keymap/places.ts";
@@ -151,9 +152,13 @@ export class CastroSandbox {
 		});
 	}
 
-	dispose(): void {
+	/**
+	 * Removes the sandbox's thousands of files without blocking the event loop, where the commands of concurrent tests
+	 * report their output and exit: a test that cannot see them for the length of its timeout fails.
+	 */
+	async dispose(): Promise<void> {
 		// A castro stopped by the test may still be writing its last files for a moment.
-		rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+		await rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 }
 

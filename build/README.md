@@ -55,7 +55,7 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 ## Releases
 
 `npm run release -- <patch|minor|major|version>` cuts a release ([ADR-0021](../docs/adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
-It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, or merged a pull request whose head CI passed on with the very same files, since a merge auto-merge makes starts no CI on `main`; then it sets the version in `package.json`, commits it, which runs the full suite again through the pre-commit hook, and tags the commit `v<version>`.
+It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, or merged a pull request whose head CI passed on with the very same files, since a merge auto-merge makes starts no CI on `main`; then it sets the version in `package.json`, commits it and tags the commit `v<version>`.
 The first release, of the version `package.json` already has, tags `HEAD` without a commit.
 Pushing is yours: `git push --atomic origin main v<version>`.
 
@@ -102,7 +102,7 @@ pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's loc
 `ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
 
-CI's jobs install Castro's npm packages with `node build/npm-ci.ts`, which runs `npm ci` once more when the network fails it, since npm retries a request only until its response begins, and a download that stalls after that fails the whole install.
+CI's jobs install Castro's npm packages, and the audit checks their registry signatures, through `node build/npm-retry.ts`, which runs the npm command once more when the network or the registry fails it, since npm retries a request only until its response begins, so a download that stalls after that fails a whole install, and a response the registry garbled fails the check.
 
 ## Castro's GitHub App
 

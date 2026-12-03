@@ -1,8 +1,7 @@
 // npm run release -- <patch|minor|major|version>: cuts a release of Castro (ADR-0021). It checks that main is clean,
 // current with GitHub and passed CI there, as build/release-ci.ts decides, sets the version in package.json, commits
-// it, which runs the full suite again through the pre-commit hook, and tags the commit v<version>. Pushing the commit
-// and the tag is yours; the tag runs .github/workflows/release.yml, which tests it on clean Macs and publishes the
-// package it tested.
+// it and tags the commit v<version>. Pushing the commit and the tag is yours; the tag runs
+// .github/workflows/release.yml, which tests it on clean Macs and publishes the package it tested.
 // The first release, of the version package.json already has, takes that version and tags HEAD without a commit.
 // Needs gh, signed in, to see CI's runs.
 import { spawnSync } from "node:child_process";
@@ -44,7 +43,7 @@ requireCiPassed(head);
 
 if (next !== current) {
 	run("npm", ["version", next, "--no-git-tag-version"]);
-	console.log(`Committing the version ${next}; the pre-commit hook runs the full suite, which takes a few minutes.`);
+	console.log(`Committing the version ${next}.`);
 	run("git", ["commit", "--quiet", "--message", `Release ${next}`, "--", "package.json", "package-lock.json"]);
 }
 run("git", ["tag", "--annotate", tag, "--message", `Castro ${next}`]);

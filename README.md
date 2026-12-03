@@ -43,7 +43,7 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 Castro needs the Node version in `.node-version`, and its tests need herdr on the `PATH`, at a version from the oldest to the newest that `build/ci-tools.json` pins for CI, a .NET SDK of the major version `test/fixtures/csharp/global.json` names, at least that one, and Xcode's Command Line Tools, which compile Tree-sitter parsers.
 The first test run downloads the macOS builds of Castro's pinned Node and Neovim into `.build`, where the tests find them, so the tests never run the `nvim` on your `PATH`.
 
-- `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook runs `npm run check`.
+- `npm install` installs the tools and points git at `.githooks`, whose pre-commit hook lints and type-checks.
 - `npm run build` builds Castro's package into `dist/castro`.
 - `npm run install-build` builds it and installs it as a new version of your `castro`, which `castro rollback` undoes; the first time, it also downloads Castro's Node and links `castro` into `~/.local/bin`.
 - `npm run check` runs everything: lint, type checks, the build, the four test levels and the reproduction check.

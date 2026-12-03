@@ -265,6 +265,27 @@ describe("Castro's herdr plugin", () => {
 		expect((await panes(herdr, workspace)).map((p) => p.pane_id)).toEqual([pane]);
 	});
 
+	test("brings back an editor whose Neovim the hangup ended before it ended castro editor", async ({ herdr }) => {
+		const { pane } = await newWorkspace(herdr, "project");
+		await herdr.cli("pane", "run", pane, "castro editor");
+		await waitFor("castro editor in the root pane", async () => editorIn(herdr, pane));
+		const info = await herdr.cli<{ process_info: { foreground_processes?: { argv?: string[]; pid: number }[] } }>(
+			"pane",
+			"process-info",
+			"--pane",
+			pane,
+		);
+		const neovim = info.process_info.foreground_processes?.find((p) => p.argv?.includes("--remote-ui"))?.pid;
+		if (!neovim) throw new Error(`No Neovim runs in ${pane}`);
+		// Neovim exits with status 1 when it catches the hangup, as herdr's stop sends it, and castro editor sees it.
+		process.kill(neovim, "SIGHUP");
+		await waitFor("The editor to end", async () => ((await editorIn(herdr, pane)) ? undefined : true));
+
+		await herdr.stopServer();
+		await herdr.startServer();
+		await editorAgain(herdr, pane);
+	});
+
 	test("is registered from the current version again when herdr starts, as a rollback while it was stopped needs", async ({
 		herdr,
 	}) => {

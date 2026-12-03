@@ -45,4 +45,4 @@ runs:
         echo "$RUNNER_TEMP/herdr" >> "$GITHUB_PATH"
 
     - shell: bash
-      run: node build/npm-ci.ts
+      run: node build/npm-retry.ts ci

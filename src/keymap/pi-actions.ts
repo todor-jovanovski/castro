@@ -28,8 +28,16 @@ export const PI_ACTIONS: readonly PiAction[] = [
 	{ id: "tui.editor.jumpBackward", keys: ["ctrl+alt+]"], description: "Jump backward to character" },
 	{ id: "tui.editor.pageUp", keys: ["pageUp", "ctrl+pageUp"], description: "Page up" },
 	{ id: "tui.editor.pageDown", keys: ["pageDown", "ctrl+pageDown"], description: "Page down" },
-	{ id: "tui.editor.deleteCharBackward", keys: ["backspace"], description: "Delete character backward" },
-	{ id: "tui.editor.deleteCharForward", keys: ["delete", "ctrl+d"], description: "Delete character forward" },
+	{
+		id: "tui.editor.deleteCharBackward",
+		keys: ["backspace", "shift+backspace"],
+		description: "Delete character backward",
+	},
+	{
+		id: "tui.editor.deleteCharForward",
+		keys: ["delete", "shift+delete", "ctrl+d"],
+		description: "Delete character forward",
+	},
 	{ id: "tui.editor.deleteWordBackward", keys: ["ctrl+w", "alt+backspace"], description: "Delete word backward" },
 	{ id: "tui.editor.deleteWordForward", keys: ["alt+d", "alt+delete"], description: "Delete word forward" },
 	{ id: "tui.editor.deleteToLineStart", keys: ["ctrl+u"], description: "Delete to line start" },

@@ -31,10 +31,10 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - run: node build/npm-ci.ts --ignore-scripts
+      - run: node build/npm-retry.ts ci --ignore-scripts
 
       # Castro's own production dependencies and pi's, failing on an advisory that is not reviewed.
       - run: npm run audit
 
       - name: Registry signatures of Castro's production dependencies
-        run: npm audit signatures --omit=dev
+        run: node build/npm-retry.ts audit signatures --omit=dev

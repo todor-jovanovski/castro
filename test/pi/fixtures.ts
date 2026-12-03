@@ -6,6 +6,6 @@ export const test = base.extend<{ sandbox: CastroSandbox }>({
 	sandbox: async ({}, use) => {
 		const sandbox = new CastroSandbox(inject("castroPackage"));
 		await use(sandbox);
-		sandbox.dispose();
+		await sandbox.dispose();
 	},
 });

@@ -1,14 +1,17 @@
-import { constants, cpSync, existsSync, readFileSync } from "node:fs";
+import { constants, existsSync, readFileSync } from "node:fs";
+import { cp } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { inject } from "vitest";
 import { readToolLockfile, toolFolderName } from "../../src/editor/tools/lockfile.ts";
 import { SEARCH_TOOLS } from "./search-tools.ts";
 
+// Each copy is of thousands of files, made without blocking the event loop that concurrent tests' commands report to.
+
 /**
  * Puts the plugin folder of the package being installed into a home folder's ~/.castro, as an earlier install would
  * have, so castro update does not download the plugins again, and the search tools (seedSearchTools).
  */
-export function seedEditorPlugins(home: string, castroPackage: string): void {
+export async function seedEditorPlugins(home: string, castroPackage: string): Promise<void> {
 	const { editorPlugins } = (
 		JSON.parse(readFileSync(join(castroPackage, "package.json"), "utf8")) as { castro: { editorPlugins: string } }
 	).castro;
@@ -17,8 +20,8 @@ export function seedEditorPlugins(home: string, castroPackage: string): void {
 		throw new Error("The built package's plugin lockfile differs from the repository's; run npm run build");
 	}
 	const target = join(home, ".castro", "install", "nvim-plugins", editorPlugins);
-	if (!existsSync(target)) cpSync(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE });
-	seedSearchTools(home, castroPackage);
+	if (!existsSync(target)) await cp(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE });
+	await seedSearchTools(home, castroPackage);
 }
 
 /**
@@ -26,7 +29,7 @@ export function seedEditorPlugins(home: string, castroPackage: string): void {
  * online, so the editor's searches do not download them, and pi's search tools, which an offline castro links only
  * to tools already installed, find them.
  */
-export function seedSearchTools(home: string, castroPackage: string): void {
+export async function seedSearchTools(home: string, castroPackage: string): Promise<void> {
 	const tools = readToolLockfile(castroPackage);
 	for (const name of SEARCH_TOOLS) {
 		const tool = tools.tools[name];
@@ -34,7 +37,7 @@ export function seedSearchTools(home: string, castroPackage: string): void {
 		const folder = toolFolderName(name, tool);
 		const seeded = join(home, ".castro", "tools", folder);
 		if (!existsSync(seeded)) {
-			cpSync(join(inject("toolsDir"), folder), seeded, { recursive: true, mode: constants.COPYFILE_FICLONE });
+			await cp(join(inject("toolsDir"), folder), seeded, { recursive: true, mode: constants.COPYFILE_FICLONE });
 		}
 	}
 }
