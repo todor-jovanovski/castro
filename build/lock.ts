@@ -5,7 +5,7 @@ import { workDir } from "./paths.ts";
 
 /**
  * Runs fn holding the build's lock, so two builds, or a build and the tests' copy of the package, never overlap:
- * the pre-commit hook builds while you may be running tests of your own.
+ * npm run check builds while you may be running tests of your own.
  */
 export async function withBuildLock<T>(fn: () => T | Promise<T>): Promise<T> {
 	mkdirSync(workDir, { recursive: true });

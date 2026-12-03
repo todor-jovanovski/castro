@@ -13,6 +13,6 @@ Castro is a one-person project that is built in the open, so this guide is short
 - Open an issue first for anything beyond a small fix, so we agree on the change before you build it.
 - Read [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md) and the parts of [docs/SPEC.md](docs/SPEC.md) your change touches, and use their terms; an agent working on Castro should read them too.
 - You must understand your change and be able to explain it; using an agent to write it is fine.
-- `npm run check` must pass; the pre-commit hook runs it, and the [README](README.md#developing) lists what the tests need.
+- `npm run check` must pass, as CI checks; the [README](README.md#developing) lists what the tests need.
 - Keep commit messages brief, and the docs true: a change that makes the spec, an ADR or a comment wrong changes them too.
 - Contributions are under the [MIT license](LICENSE), as Castro is.

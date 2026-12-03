@@ -55,7 +55,7 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 ## Releases
 
 `npm run release -- <patch|minor|major|version>` cuts a release ([ADR-0021](../docs/adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
-It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, or merged a pull request whose head CI passed on with the very same files, since a merge auto-merge makes starts no CI on `main`; then it sets the version in `package.json`, commits it, which runs the full suite again through the pre-commit hook, and tags the commit `v<version>`.
+It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, or merged a pull request whose head CI passed on with the very same files, since a merge auto-merge makes starts no CI on `main`; then it sets the version in `package.json`, commits it and tags the commit `v<version>`.
 The first release, of the version `package.json` already has, tags `HEAD` without a commit.
 Pushing is yours: `git push --atomic origin main v<version>`.
 

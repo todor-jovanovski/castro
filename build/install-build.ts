@@ -1,5 +1,5 @@
 // npm run install-build, after npm run build: installs the built package as a new version of your castro. It installs
-// from a copy taken under the build lock, since another build, such as the tests' or the pre-commit hook's, replaces
+// from a copy taken under the build lock, since another build, such as the tests' or npm run check's, replaces
 // dist/castro whenever it runs.
 import { spawnSync } from "node:child_process";
 import { constants, cpSync, mkdtempSync, rmSync } from "node:fs";

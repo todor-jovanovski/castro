@@ -1,3 +1,4 @@
 #!/bin/sh
-# The full suite runs before every commit (docs/phase-1-plan.md). npm install points git at this folder.
-exec npm run --silent check
+# Lint and type checks before every commit; the full suite, npm run check, runs at the end of each step and in CI
+# (AGENTS.md). npm install points git at this folder.
+npm run --silent lint && exec npm run --silent typecheck
