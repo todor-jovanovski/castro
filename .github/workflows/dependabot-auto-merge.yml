@@ -1,5 +1,5 @@
 # Dependabot's pull requests merge themselves once CI passes, as the upgrade job's do, but for a major version, which
-# waits for you (ADR-0021).
+# waits for you (ADR-0021), and for one that moves pi's packages, which is closed.
 name: Dependabot auto-merge
 
 on: pull_request
@@ -18,12 +18,30 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # merges the pull request
-      pull-requests: write # turns on its auto-merge
+      pull-requests: write # turns on its auto-merge, or closes it
     steps:
       - id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
-      - if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+      # pi's packages, and those Castro shares with pi at pi's versions, which dependabot.yml leaves to the pi upgrade,
+      # since they move with pi's build script and installer lockfile; a security update of a package beneath them moves
+      # them all the same, in a pull request CI can never pass, which would only hold up the merge queue.
+      - id: pi
+        env:
+          DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          if printf '%s\n' "$DEPENDENCIES" | tr ',' '\n' | sed 's/^ *//' | grep -qE '^(@earendil-works/.+|proper-lockfile|typebox|undici)$'; then
+            echo "moves=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.pi.outputs.moves == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr close "$PR_URL" --comment "pi's packages, and those Castro shares with pi, move only with the pi upgrade, which brings pi's build script and installer lockfile with them (build/README.md, Upgrades)."
+
+      - if: steps.pi.outputs.moves != 'true' && steps.metadata.outputs.update-type != 'version-update:semver-major'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
