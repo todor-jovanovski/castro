@@ -53,7 +53,7 @@ function runInstallScript(sandbox: CastroSandbox, script: string) {
 
 describe("install.sh", { timeout: 240_000 }, () => {
 	test("installs the release and Castro's Node on a Mac without Castro", async ({ sandbox }) => {
-		seedEditorPlugins(sandbox.home, castroPackage);
+		await seedEditorPlugins(sandbox.home, castroPackage);
 		const installed = runInstallScript(sandbox, release(sandbox));
 		expect(installed.status, installed.stderr).toBe(0);
 		expect(installed.stdout).toContain(`Castro ${pkg.build} is now the current version.`);

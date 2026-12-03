@@ -24,7 +24,7 @@ const test = base.extend<{ herdr: TestHerdr }>({
 		);
 		const herdr = await TestHerdr.start({ CASTRO_TEST_SCRIPT: script, PI_OFFLINE: "1", PI_TELEMETRY: "0" });
 		try {
-			installCastroWithScriptedModel(herdr);
+			await installCastroWithScriptedModel(herdr);
 			await use(herdr);
 		} finally {
 			await herdr.stop();
@@ -34,8 +34,8 @@ const test = base.extend<{ herdr: TestHerdr }>({
 });
 
 /** Installs castro into herdr's home, as you would, with the scripted test model. */
-function installCastroWithScriptedModel(herdr: TestHerdr): void {
-	installCastro(herdr);
+async function installCastroWithScriptedModel(herdr: TestHerdr): Promise<void> {
+	await installCastro(herdr);
 	const agentDir = join(herdr.home, ".castro", "agent");
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	copyFileSync(TEST_EXTENSION, join(agentDir, "extensions", "castro-test.ts"));

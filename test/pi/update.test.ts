@@ -18,7 +18,7 @@ const pkg = readCastroPackage(castroPackage);
 const repository = pkg.releases?.repository ?? "";
 
 async function install(sandbox: CastroSandbox): Promise<void> {
-	seedEditorPlugins(sandbox.home, castroPackage);
+	await seedEditorPlugins(sandbox.home, castroPackage);
 	const installed = await sandbox.run(["update", "--from", castroPackage], {
 		env: { CASTRO_NODE_MIRROR: inject("nodeMirror"), CASTRO_NEOVIM_MIRROR: inject("neovimMirror") },
 		timeoutMs: 120_000,

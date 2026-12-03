@@ -12,6 +12,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { cp } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
@@ -54,7 +55,7 @@ function herdrProgram(): string {
 
 /** Installs the built package as you first would, by running it from its folder. */
 async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {
-	seedEditorPlugins(sandbox.home, from);
+	await seedEditorPlugins(sandbox.home, from);
 	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: 120_000 });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
@@ -86,11 +87,11 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
 		const other = join(sandbox.root, "other-build");
-		cpSync(castroPackage, other, { recursive: true });
+		await cp(castroPackage, other, { recursive: true });
 		const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
 		manifest.castro.build = `${build}.other`;
 		writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
-		seedEditorPlugins(sandbox.home, other);
+		await seedEditorPlugins(sandbox.home, other);
 		const second = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
 		expect(second.stdout).toContain(`castro rollback returns to ${build}.`);
 
