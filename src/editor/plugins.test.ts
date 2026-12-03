@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,7 +8,10 @@ import { runNeovimStep } from "./plugins.ts";
 describe("running one of Castro's Neovim steps", () => {
 	let folder: string | undefined;
 	afterEach(() => {
-		if (folder) rmSync(folder, { recursive: true, force: true });
+		if (!folder) return;
+		const holding = join(folder, "holding.pid");
+		if (existsSync(holding)) process.kill(Number(readFileSync(holding, "utf8")));
+		rmSync(folder, { recursive: true, force: true });
 		folder = undefined;
 	});
 
@@ -50,10 +53,12 @@ describe("running one of Castro's Neovim steps", () => {
 		await expect(step("exit 0")).rejects.toThrow("Listing keys ended without its result");
 	});
 
-	it("is not held up by a program it started that keeps its output open", async () => {
+	// The program holds the output far longer than the step takes, so a busy Mac slowing the step down fails nothing.
+	it("is not held up by a program it started that keeps its output open", { timeout: 30_000 }, async () => {
 		const started = Date.now();
-		await expect(step("sleep 5 & printf 'started\\n'; exit 1")).rejects.toThrow("Listing keys failed (1):\nstarted");
-		expect(Date.now() - started).toBeLessThan(4_000);
+		const holding = 'sleep 60 & printf "%s" "$!" > "$(dirname "$0")/holding.pid"';
+		await expect(step(`${holding}; printf 'started\\n'; exit 1`)).rejects.toThrow("Listing keys failed (1):\nstarted");
+		expect(Date.now() - started).toBeLessThan(20_000);
 	});
 
 	it("says when it took too long", async () => {
