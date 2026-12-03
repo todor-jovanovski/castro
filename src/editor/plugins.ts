@@ -90,6 +90,7 @@ export async function installEditorPlugins(
 	const lockfiles = [pluginLockfile(configHome), toolLockfilePath(configHome)].map((path) => readFileSync(path));
 	try {
 		const plugins = join(staging, "plugins");
+		await clonePlugins(configHome, plugins);
 		await runStep(installer, { plugins, editorHome: join(staging, "editor") }, "install-plugins", {});
 		const tools = readToolLockfile(configHome);
 		await placePluginFiles(tools, plugins);
@@ -103,6 +104,80 @@ export async function installEditorPlugins(
 	} finally {
 		rmSync(staging, { recursive: true, force: true });
 	}
+}
+
+/** The plugins vim.pack's lockfile pins: where each comes from and its revision. */
+interface PackLockfile {
+	plugins?: Record<string, { src: string; rev: string }>;
+}
+
+/** How many plugins download at once. */
+const PLUGIN_DOWNLOADS = 4;
+
+/**
+ * Downloads every plugin vim.pack's lockfile pins, at its revision, into the folder vim.pack keeps it in, so the install
+ * step only registers them: vim.pack gives all of its downloads together two minutes, which a slow network exceeds.
+ * Each plugin here gives up only when its download stalls, and is tried once more.
+ */
+async function clonePlugins(configHome: string, plugins: string): Promise<void> {
+	const lockfile = JSON.parse(readFileSync(pluginLockfile(configHome), "utf8")) as PackLockfile;
+	const queue = Object.entries(lockfile.plugins ?? {});
+	const worker = async () => {
+		for (let next = queue.shift(); next; next = queue.shift()) {
+			const [name, { src, rev }] = next;
+			const dir = pluginDir(plugins, name);
+			for (let attempt = 1; ; attempt++) {
+				try {
+					await clonePlugin(src, rev, dir);
+					break;
+				} catch (error) {
+					rmSync(dir, { recursive: true, force: true });
+					if (attempt === 2)
+						throw new Error(`Could not download the Neovim plugin ${name}: ${(error as Error).message}`);
+				}
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: PLUGIN_DOWNLOADS }, worker));
+}
+
+/** Clones a plugin and checks out its revision, as vim.pack does: without file contents beyond that revision's. */
+async function clonePlugin(src: string, rev: string, dir: string): Promise<void> {
+	mkdirSync(dirname(dir), { recursive: true });
+	const contents = src.startsWith("file://") ? "--no-hardlinks" : "--filter=blob:none";
+	await git(["clone", "--quiet", "--no-checkout", contents, "--origin", "origin", src, dir]);
+	await git(["checkout", "--quiet", rev], dir);
+	await git(["submodule", "update", "--init", "--recursive", "--filter=blob:none"], dir);
+	const head = (await git(["rev-list", "-1", "HEAD"], dir)).trim();
+	if (head !== rev) throw new Error(`it is at ${head} rather than ${rev}`);
+}
+
+/** Runs git without prompts, giving up on a download that stays below 1 KB/s for a minute. */
+function git(args: string[], cwd?: string): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const child = spawn("git", args, {
+			cwd,
+			env: {
+				...process.env,
+				GIT_TERMINAL_PROMPT: "0",
+				GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+				GIT_HTTP_LOW_SPEED_TIME: "60",
+			},
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let out = "";
+		let err = "";
+		child.stdout.setEncoding("utf8").on("data", (data: string) => {
+			out += data;
+		});
+		child.stderr.setEncoding("utf8").on("data", (data: string) => {
+			err += data;
+		});
+		child.once("error", reject);
+		child.once("close", (code) =>
+			code === 0 ? resolve(out) : reject(new Error(err.trim() || `git ${args[0]} exited with ${code}`)),
+		);
+	});
 }
 
 /** Puts the files plugins would download for themselves where they look for them, checked against their hashes. */

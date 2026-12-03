@@ -39,11 +39,16 @@ local function missing_plugins()
   return vim.iter(M.specs):map(name_of):filter(function(name) return not installed[name] end):totable()
 end
 
---- Installs every plugin at the revision the lockfile pins, failing if any is missing.
+--- Registers every plugin castro update downloaded at the revision the lockfile pins (src/editor/plugins.ts), with
+--- their help tags, failing if any is missing.
 function M.install()
   vim.pack.add(M.specs, { confirm = false, load = false })
   local missing = missing_plugins()
   if #missing > 0 then error("Could not install " .. table.concat(missing, ", ")) end
+  for _, plugin in ipairs(vim.pack.get(nil, { info = false })) do
+    local doc = vim.fs.joinpath(plugin.path, "doc")
+    if vim.uv.fs_stat(doc) then pcall(vim.cmd.helptags, { doc, magic = { file = false } }) end
+  end
 end
 
 --- Brings the lockfile in line with the specs, optionally moving every plugin to its newest allowed version. Used by
