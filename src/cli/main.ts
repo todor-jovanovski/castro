@@ -43,6 +43,7 @@ switch (routeCommand(args)) {
 		break;
 	}
 	case "current-step": {
+		prepareForPi();
 		const { runCurrentStep } = await import("./current-step.ts");
 		await runCurrentStep(args);
 		break;
@@ -101,8 +102,9 @@ async function startPi(piArgs: string[]): Promise<void> {
 async function linkSearchTools(piArgs: readonly string[]): Promise<void> {
 	const { linkSearchTools, thisVersionSearchTools } = await import("../agent/search-tools.ts");
 	const { log } = await import("../log.ts");
+	const { piRunsOffline } = await import("../offline.ts");
 	try {
-		const offline = piArgs.includes("--offline") || /^(1|true|yes)$/i.test(process.env.PI_OFFLINE ?? "");
+		const offline = piArgs.includes("--offline") || piRunsOffline();
 		const target = thisVersionSearchTools({ install: !offline, log: (line) => console.error(line) });
 		if (!target) return;
 		const finding = await linkSearchTools(target);

@@ -272,6 +272,21 @@ describe("installVersion", SPAWNS, () => {
 		expect(readdirSync(layout.nodeDir)).toEqual([`${NODE_VERSION}-${currentPlatform()}`]);
 	});
 
+	it("removes your pi package folders of the Node major versions no remaining version runs", async () => {
+		const newer = fakeRelease(NODE, join(root, "newer-release"), "26.1.0");
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb", newer.pin), options({ node: { mirror: newer.mirror } }));
+		const agentDir = join(home, ".castro", "agent");
+		for (const folder of ["npm", "git", "npm-node26", "git-node26", "npm-node22", "sessions"]) {
+			mkdirSync(join(agentDir, folder), { recursive: true });
+		}
+
+		await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
+		expect(readdirSync(agentDir).sort()).toEqual(["git", "git-node26", "npm", "npm-node26", "sessions"]);
+		await installVersion(layout, fakePackage("0.1.0+ddddddd"), options());
+		expect(readdirSync(agentDir).sort()).toEqual(["git", "npm", "sessions"]);
+	});
+
 	it("keeps a version while an agent runs from it", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 		const agent = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);

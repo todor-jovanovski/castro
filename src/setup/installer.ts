@@ -25,9 +25,11 @@ import { readToolLockfile } from "../editor/tools/lockfile.ts";
 import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
 import { type HerdrCli, registeredVersion, registerHerdrPlugin } from "../herdr/plugin.ts";
 import { log as logToFile } from "../log.ts";
+import { castroAgentDir } from "./agent-dir.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, readCurrent, readPrevious, versionDir, versionNode } from "./install-layout.ts";
 import { withInstallLock } from "./install-lock.ts";
+import { installedNodeMajors, prunePackageFolders } from "./package-folders.ts";
 import { runningVersions } from "./running.ts";
 import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
 
@@ -190,14 +192,14 @@ async function finishSwitch(layout: InstallLayout, options: InstallerOptions): P
 		if (finding.fixed || !finding.ok) options.log(finding.message);
 	}
 	await runCurrentStep(layout, options);
-	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)));
+	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)), options.env ?? process.env);
 	return reaching;
 }
 
 /**
- * Has the version that became current write what changes with the version, such as its starter keymap, and relays
- * what it says. A version from before the current step writes its keys alone, one from before the keymap nothing, and
- * a failure fails no switch.
+ * Has the version that became current write what changes with the version, such as its starter keymap, and install
+ * your pi packages for its Node, relaying what it says as it says it. A version from before the current step writes its
+ * keys alone, one from before the keymap nothing, and a failure fails no switch.
  */
 async function runCurrentStep(layout: InstallLayout, options: InstallerOptions): Promise<void> {
 	const current = readCurrent(layout);
@@ -212,25 +214,30 @@ async function runCurrentStep(layout: InstallLayout, options: InstallerOptions):
 		return;
 	}
 	const script = join(versionDir(layout, current), "bin", "castro.js");
-	const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
-		(resolve) => {
-			const child = spawn(versionNode(layout, current), [script, ...step], {
-				env: { ...(options.env ?? process.env), HOME: layout.home },
-				stdio: ["ignore", "pipe", "pipe"],
-			});
-			let out = "";
-			let err = "";
-			child.stdout.setEncoding("utf8").on("data", (data: string) => {
-				out += data;
-			});
-			child.stderr.setEncoding("utf8").on("data", (data: string) => {
-				err += data;
-			});
-			child.once("error", (error) => resolve({ status: null, stdout: out, stderr: error.message }));
-			child.once("close", (code) => resolve({ status: code, stdout: out, stderr: err }));
-		},
-	);
-	for (const line of stdout.split("\n").filter(Boolean)) options.log(line);
+	const { status, stderr } = await new Promise<{ status: number | null; stderr: string }>((resolve) => {
+		const child = spawn(versionNode(layout, current), [script, ...step], {
+			env: { ...(options.env ?? process.env), HOME: layout.home },
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		// Each line as it comes, since installing your packages for a new Node takes a while.
+		let partial = "";
+		let err = "";
+		child.stdout.setEncoding("utf8").on("data", (data: string) => {
+			const lines = (partial + data).split("\n");
+			partial = lines.pop() ?? "";
+			for (const line of lines.filter(Boolean)) options.log(line);
+		});
+		child.stderr.setEncoding("utf8").on("data", (data: string) => {
+			err += data;
+		});
+		const finish = (result: { status: number | null; stderr: string }) => {
+			if (partial) options.log(partial);
+			partial = "";
+			resolve(result);
+		};
+		child.once("error", (error) => finish({ status: null, stderr: error.message }));
+		child.once("close", (code) => finish({ status: code, stderr: err }));
+	});
 	if (status !== 0) {
 		options.log(`Castro ${current} could not finish becoming current: ${stderr.trim() || `it exited with ${status}`}`);
 	}
@@ -276,10 +283,10 @@ function linkTarget(path: string): string | undefined {
 
 /**
  * Removes the versions that are neither current, the one to roll back to, the one herdr runs the plugin of, nor run by
- * a live agent or editor server, then every Node, Neovim, plugin folder and tool no remaining version uses. A version
- * that cannot be removed now is tried again on the next switch.
+ * a live agent or editor server, then every Node, Neovim, plugin folder, tool and pi package folder of yours no
+ * remaining version uses (ADR-0022). A version that cannot be removed now is tried again on the next switch.
  */
-function prune(layout: InstallLayout, herdrPluginVersion: string | undefined): void {
+function prune(layout: InstallLayout, herdrPluginVersion: string | undefined, env: NodeJS.ProcessEnv): void {
 	const keep = new Set([
 		readCurrent(layout),
 		readPrevious(layout),
@@ -295,6 +302,14 @@ function prune(layout: InstallLayout, herdrPluginVersion: string | undefined): v
 	}
 	pruneRuntime(layout, NODE, layout.nodeDir);
 	pruneRuntime(layout, NEOVIM, layout.neovimDir);
+	const majors = installedNodeMajors(layout);
+	try {
+		for (const name of majors ? prunePackageFolders(castroAgentDir(layout.home, env), majors) : []) {
+			logToFile("update", `removed your pi package folder ${name}, whose Node no installed version runs`);
+		}
+	} catch (error) {
+		logToFile("update", `removing your pi package folders of other Node versions failed: ${(error as Error).message}`);
+	}
 	const usedPlugins = new Set<string>();
 	for (const build of listDir(layout.versionsDir)) {
 		try {

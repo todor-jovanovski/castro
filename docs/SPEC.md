@@ -43,7 +43,9 @@ pi packages that find pi's folder themselves, rather than through pi, find Castr
 The commands you and the agent run get the values `castro` was started with, so a `pi` started from Castro is your own pi, in its own folder.
 
 pi installs packages into its `npm` and `git` folders, building their compiled parts for the Node that installs them, so each Node major version that installed versions of Castro run on has folders of its own: Node 24's keep pi's names, and another's add its major version, as `npm-node26` does ([ADR-0022](adr/0022-package-folders-per-node-major-version.md)).
-The first agent on a new major version installs your packages and the project's again, as pi installs any that are missing.
+`castro update` and `castro rollback` install your packages for the Node of the version that becomes current, saying what they install, and the first agent on a new major version in a project installs the project's, as pi installs any that are missing, and says why.
+Offline, where pi leaves out a package it cannot install without a word, both name the packages left out.
+The folders of a major version no installed version runs any more are removed: yours by `castro update` and `castro rollback`, and a project's as an agent of an installed version starts in it.
 
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
@@ -713,6 +715,7 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
 - GitHub keeps a record of a repository's activity, force-pushes included, so the rewritten history went to a new repository rather than over the old one.
 - Neovim 0.12 exits with status 1, printing nothing, after a clean `:qall!` when libuv work a plugin started, as blink.cmp reads files as it is set up, is still pending two seconds into its teardown, which a full test run on a busy Mac met about once in five while listing the keys Neovim uses; Castro's Neovim steps are judged by the result they write once finished, not by Neovim's exit status.
 - Neovim's remote UI, as `castro editor` runs it, catches SIGHUP and SIGTERM and exits with status 1, so `castro editor`, which herdr's stop ends with the same hangup, could see its Neovim end first and take it for an editor you quit, which a full test run on a busy Mac met once; only an editor that ends cleanly counts as quit.
+- vim.pack gives all of an install's downloads two minutes together, whatever the network, and its first `vim.pack.add` installs every plugin its lockfile lists at once, so `castro update` failed on a slow network; Castro clones the plugins itself, each given up only when its download stalls and tried once more, and vim.pack only registers them.
 - herdr's registry lists a plugin as linked before `herdr plugin link` returns to its caller, which on CI's Intel Mac a test saw before the agent that linked it had logged it, so the test waits for the log.
 - On CI's Intel Mac, `castro doctor` and `castro rollback`, in tests that run concurrently in one worker, seemed to hang for 30 s at the same moment, though Castro's log showed both done within two seconds and the test had read only part of what one printed.
   The worker's event loop was blocked for longer than the commands' timeouts, which then fired before the commands' output and exit were read, most likely by concurrent tests copying and removing their sandboxes, thousands of files each, with Node's synchronous calls; the tests now make those copies and removals asynchronously.

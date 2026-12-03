@@ -5,6 +5,7 @@ import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
+import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
 import { releaseNotice } from "./release-notice.ts";
@@ -15,6 +16,17 @@ export function castroExtension(pi: ExtensionAPI): void {
 	agentAndEditor(pi);
 	checkOnce(pi);
 	releaseNotice(pi);
+	packageNotices(pi);
+}
+
+/** Says what Castro found as pi resolved the packages, when the session starts and after each reload. */
+function packageNotices(pi: ExtensionAPI): void {
+	pi.on("session_start", (_event, ctx) => {
+		for (const { message, level } of takePackageNotices()) {
+			if (ctx.mode === "tui") ctx.ui.notify(message, level);
+			else console.error(message);
+		}
+	});
 }
 
 let checked = false;

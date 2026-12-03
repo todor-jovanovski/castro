@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { log } from "../log.ts";
+import { piRunsOffline } from "../offline.ts";
 import { readCastroPackage, thisPackageDir } from "../setup/castro-package.ts";
 import { installLayout, readCurrent } from "../setup/install-layout.ts";
 import { latestRelease } from "../setup/releases.ts";
@@ -54,7 +55,7 @@ async function checkForRelease(notify: (latest: string, current: string) => void
 	const kept = readReleaseCheck(layout.releaseCheck);
 	if (kept?.latest) notify(kept.latest, current);
 	if (kept && Date.now() - Date.parse(kept.checkedAt) < DAY_MS) return;
-	if (/^(1|true|yes)$/i.test(process.env.PI_OFFLINE ?? "")) return;
+	if (piRunsOffline()) return;
 	const latest = await latestRelease(running.releases, { signal: AbortSignal.timeout(15_000) });
 	const check: ReleaseCheck = { checkedAt: new Date().toISOString(), latest: latest?.version ?? null };
 	writeFileAtomically(layout.releaseCheck, `${JSON.stringify(check)}\n`);
