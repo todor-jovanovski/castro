@@ -42,6 +42,9 @@ What pi reads from a project's `.pi` folder, Castro reads from the project's `.c
 pi packages that find pi's folder themselves, rather than through pi, find Castro's: Castro sets `PI_PACKAGE_DIR` and `PI_CODING_AGENT_DIR` to its own while it runs, as programs built on pi do.
 The commands you and the agent run get the values `castro` was started with, so a `pi` started from Castro is your own pi, in its own folder.
 
+pi installs packages into its `npm` and `git` folders, building their compiled parts for the Node that installs them, so each Node major version that installed versions of Castro run on has folders of its own: Node 24's keep pi's names, and another's add its major version, as `npm-node26` does ([ADR-0022](adr/0022-package-folders-per-node-major-version.md)).
+The first agent on a new major version installs your packages and the project's again, as pi installs any that are missing.
+
 `castro update` keeps the shape of pi's command, with Castro in place of pi:
 
 - `castro update` updates Castro itself to its newest release, which brings its pinned pi, Node and Neovim, as the next section describes, and `--all` also updates your packages.
@@ -428,7 +431,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ## Repository and tooling
 
-- TypeScript on Node 24 for everything outside Neovim, and Lua for the Neovim configuration and castro.nvim ([ADR-0013](adr/0013-typescript-on-node-outside-neovim.md)).
+- TypeScript on Node, the version in `.node-version`, for everything outside Neovim, and Lua for the Neovim configuration and castro.nvim ([ADR-0013](adr/0013-typescript-on-node-outside-neovim.md)).
 - One repository:
   - `src/`: the `castro` command and its pi extensions, as one TypeScript package, split only when something needs to stand alone
   - `nvim/`: the Neovim configuration and castro.nvim
