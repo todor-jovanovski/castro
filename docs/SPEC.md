@@ -426,6 +426,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   Every check Castro makes on its own, such as the plugin check after an agent or herdr starts, is one of `castro doctor`'s, so the two never disagree.
 - When herdr's server restarts, its panes come back as shells in their folders, and editor servers, being detached, keep running.
   Castro records each herdr pane `castro editor` runs in, and the plugin's startup hook runs `castro editor` again in each such pane that came back, once its shell has started, so the editor returns where you left it, showing what you left.
+  An editor you quit, which ends its Neovim cleanly, does not come back.
   Where `castro editor` was the pane's own program, as in the plugin's editor pane, it runs as the shell's own program again, so that pane still closes when you quit the editor, however often herdr restarts; where it ran as a command in a shell, it runs as a command, and quitting leaves the shell.
   After herdr's live handoff, which keeps the panes' programs running and runs the startup hook too, a pane whose `castro editor` still runs is left alone.
 
@@ -711,6 +712,7 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
 - A reusable workflow's job that names an environment reads that environment's secrets as empty unless its caller passes `secrets: inherit` ([actions/runner#4453](https://github.com/actions/runner/issues/4453)), as the upgrade job's first run as Castro's GitHub App found, while the merge queue, a workflow of its own, read the same key.
 - GitHub keeps a record of a repository's activity, force-pushes included, so the rewritten history went to a new repository rather than over the old one.
 - Neovim 0.12 exits with status 1, printing nothing, after a clean `:qall!` when libuv work a plugin started, as blink.cmp reads files as it is set up, is still pending two seconds into its teardown, which a full test run on a busy Mac met about once in five while listing the keys Neovim uses; Castro's Neovim steps are judged by the result they write once finished, not by Neovim's exit status.
+- Neovim's remote UI, as `castro editor` runs it, catches SIGHUP and SIGTERM and exits with status 1, so `castro editor`, which herdr's stop ends with the same hangup, could see its Neovim end first and take it for an editor you quit, which a full test run on a busy Mac met once; only an editor that ends cleanly counts as quit.
 - herdr's registry lists a plugin as linked before `herdr plugin link` returns to its caller, which on CI's Intel Mac a test saw before the agent that linked it had logged it, so the test waits for the log.
 - The check's first run of the upgrade job opened its pull requests, but none can merge itself.
   A workflow run that `workflow_dispatch` started reports checks that a pull request never counts, even passing ones on its head commit, since GitHub counts the checks of runs started by `push`, `pull_request`, `pull_request_review`, `pull_request_target`, `deployment` and `deployment_status` alone, so the CI the job starts on its branches leaves the pull request blocked.
