@@ -219,6 +219,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   A workspace with exactly one solution uses it without asking, and one with none uses Roslyn's project mode.
 - A command and a key switch solutions at any time, listing the current one first, which reloads Roslyn, and the status line shows the current solution.
 - Nothing is written into the project's checkout; finding solutions runs only when Castro asks or you switch, so starting an editor server with a remembered solution costs one small file read.
+  Finding them and reloading Roslyn happen in the background, so the editor server goes on answering its editors and agents meanwhile, however large the workspace.
 - For a file outside the loaded solution, the editor says so and offers to switch to a solution that contains it, and the agent's tools say the same instead of returning empty results.
   The agent may suggest switching but never switches on its own, since reloading disrupts your editor.
 

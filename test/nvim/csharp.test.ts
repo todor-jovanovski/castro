@@ -16,8 +16,8 @@ const FIXTURE = resolve(import.meta.dirname, "..", "fixtures", "csharp");
 // Roslyn's first run installs it, and loading a solution takes a while.
 const ROSLYN = { timeout: 240_000 };
 
-/** The fixture as a git checkout named shop in the home folder, restored, with what to change in it first. */
-function prepareShop(home: string, change: (shop: string) => void = () => {}): string {
+/** The fixture as a folder named shop in the home folder, restored, with what to change in it first. */
+function prepareShop(home: string, change: (shop: string) => void = () => {}, git = true): string {
 	const shop = join(home, "shop");
 	// Without the build output a restore or a Roslyn left in the fixture, which names the fixture's own paths.
 	cpSync(FIXTURE, shop, {
@@ -28,9 +28,15 @@ function prepareShop(home: string, change: (shop: string) => void = () => {}): s
 				.some((part) => part === "bin" || part === "obj"),
 	});
 	change(shop);
-	const env = { ...withoutRepositoryVariables(process.env), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-	execFileSync("git", ["-C", shop, "init", "-q"], { env });
-	execFileSync("git", ["-C", shop, "add", "."], { env });
+	if (git) {
+		const env = {
+			...withoutRepositoryVariables(process.env),
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_CONFIG_NOSYSTEM: "1",
+		};
+		execFileSync("git", ["-C", shop, "init", "-q"], { env });
+		execFileSync("git", ["-C", shop, "add", "."], { env });
+	}
 	for (const project of [join("src", "App", "App.csproj"), join("tools", "Tool", "Tool.csproj")]) {
 		execFileSync("dotnet", ["restore", "--nologo", project], {
 			cwd: shop,
@@ -61,18 +67,19 @@ const test = base.extend<{
 		change?: (shop: string) => void;
 		remember?: string;
 		env?: Record<string, string>;
+		git?: boolean;
 	}) => Promise<TestEditorServer>;
 }>({
 	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
 	shopServer: async ({}, use) => {
 		const servers: TestEditorServer[] = [];
-		await use(async ({ change, remember, env } = {}) => {
+		await use(async ({ change, remember, env, git } = {}) => {
 			const server = await TestEditorServer.start({
 				...castroNeovim,
 				env,
 				cwd: "shop",
 				prepareHome: (home) => {
-					const shop = prepareShop(home, change);
+					const shop = prepareShop(home, change, git);
 					if (remember) rememberSolution(home, shop, remember);
 				},
 			});
@@ -131,6 +138,18 @@ async function attachEditorAnswering(server: TestEditorServer, editor: EditorCon
 	return attachedEditor;
 }
 
+/** An agent's connection to the editor server, outside herdr. */
+function agentOf(server: TestEditorServer): EditorLink {
+	return new EditorLink({
+		workspace: server.workspace,
+		home: server.home,
+		herdrUse: async () => undefined,
+		runtime: () => ({ home: server.home }) as EditorServerRuntime,
+		onState: () => {},
+		onSend: () => {},
+	});
+}
+
 const asked = (editor: EditorConnection) =>
 	editor.request<{ prompt: string; items: string[] }[]>("nvim_exec_lua", ["return _G.asked or {}", []]);
 
@@ -167,6 +186,37 @@ describe("C# solutions", () => {
 			expect(await waitFor(editor, definedInLib, [buffer, column])).toBe(true);
 		},
 	);
+
+	test("are found outside git by a walk that skips build output and dependencies", ROSLYN, async ({ shopServer }) => {
+		const server = await shopServer({
+			git: false,
+			change: (shop) => {
+				for (const folder of ["bin", "obj", join("node_modules", "some-package"), "packages"]) {
+					mkdirSync(join(shop, "src", "App", folder), { recursive: true });
+					writeFileSync(join(shop, "src", "App", folder, "Skipped.sln"), "");
+				}
+				writeFileSync(
+					join(shop, "tools", "Tool", "Tool.slnx"),
+					'<Solution>\n  <Project Path="Tool.csproj" />\n</Solution>\n',
+				);
+			},
+		});
+		const editor = await server.connect();
+		await attachEditorAnswering(server, editor, "none of them");
+		await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+		expect(await waitFor(editor, "return #_G.asked > 0", [], 30_000)).toBe(true);
+		expect(await asked(editor)).toEqual([
+			{
+				prompt: "Which C# solution should shop load?",
+				items: [
+					"App.slnx (2 projects)",
+					"Everything.sln (3 projects)",
+					"Lib.slnf (1 project)",
+					"tools/Tool/Tool.slnx (1 project)",
+				],
+			},
+		]);
+	});
 
 	test(
 		"are asked for again when a C# file next comes into view, not at once, if dismissed",
@@ -263,7 +313,7 @@ describe("C# solutions", () => {
 	);
 
 	test(
-		"switch with :CastroSolution, the loaded one listed first, which reloads Roslyn",
+		"switch with :CastroSolution, the loaded one listed first, which reloads Roslyn without holding up the editor server",
 		ROSLYN,
 		async ({ shopServer }) => {
 			const server = await shopServer({ remember: "App.slnx" });
@@ -271,8 +321,21 @@ describe("C# solutions", () => {
 			const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
 			await waitForSolution(server, editor, buffer, "App.slnx");
 			await attachEditorAnswering(server, editor, "Everything.sln");
+			// How many Roslyns the switch left running as it returned: the one that loaded App.slnx, still stopping.
+			await editor.request("nvim_exec_lua", [
+				`local select = vim.ui.select
+				vim.ui.select = function(items, opts, choose)
+					select(items, opts, function(...)
+						choose(...)
+						_G.left_running = #vim.lsp.get_clients({ name = 'roslyn' })
+					end)
+				end`,
+				[],
+			]);
 			await editor.request("nvim_command", ["CastroSolution"]);
+			expect(await waitFor(editor, "return #_G.asked > 0", [], 30_000)).toBe(true);
 			expect((await asked(editor))[0]?.items[0]).toBe("App.slnx (2 projects)");
+			expect(await editor.request("nvim_exec_lua", ["return _G.left_running", []])).toBe(1);
 			await waitForSolution(server, editor, buffer, "Everything.sln");
 			const { projectDir } = workspaceOf(join(server.home, "shop"), server.home);
 			expect(JSON.parse(readFileSync(join(projectDir, "csharp.json"), "utf8"))).toEqual({ solution: "Everything.sln" });
@@ -304,14 +367,7 @@ describe("C# solutions", () => {
 			const server = await shopServer();
 			server.recordAsWorkspaceEditorServer();
 			const questions: SolutionQuestion[] = [];
-			const agent = new EditorLink({
-				workspace: server.workspace,
-				home: server.home,
-				herdrUse: async () => undefined,
-				runtime: () => ({ home: server.home }) as EditorServerRuntime,
-				onState: () => {},
-				onSend: () => {},
-			});
+			const agent = agentOf(server);
 			try {
 				const shop = join(server.home, "shop");
 				const found = await agent.request<FoundLocations>(
@@ -350,6 +406,50 @@ describe("C# solutions", () => {
 				);
 			} finally {
 				await agent.stop();
+			}
+		},
+	);
+
+	test(
+		"are asked for in another agent's pane when the agent asked first quits without answering",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const server = await shopServer();
+			server.recordAsWorkspaceEditorServer();
+			const program = {
+				path: join(server.home, "shop", "src", "App", "Program.cs"),
+				line: 1,
+				symbol: "Greet",
+				occurrence: null,
+			};
+			const first = agentOf(server);
+			const second = agentOf(server);
+			try {
+				const { promise: asked, resolve } = Promise.withResolvers<void>();
+				// Asked, and never answering until it quits.
+				first
+					.request("definition", program, {
+						onSolution: () => {
+							resolve();
+							return new Promise(() => {});
+						},
+					})
+					.catch(() => {});
+				await asked;
+				await first.stop();
+				const questions: SolutionQuestion[] = [];
+				await expect(
+					second.request("definition", program, {
+						onSolution: async (question) => {
+							questions.push(question);
+							return undefined;
+						},
+					}),
+				).rejects.toThrow("No C# solution was chosen");
+				expect(questions).toHaveLength(1);
+			} finally {
+				await first.stop();
+				await second.stop();
 			}
 		},
 	);

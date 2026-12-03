@@ -68,7 +68,7 @@ local function progress(job, text)
   send(job, { progress = text })
 end
 
---- Runs check every POLL_MS until it returns true, or the job is done.
+--- Runs check every POLL_MS until it returns true, or the job is done, or its agent has gone, which ends the job.
 ---@param job castro.Job
 ---@param check fun(): boolean?
 local function poll(job, check)
@@ -86,6 +86,8 @@ local function poll(job, check)
     vim.schedule_wrap(function()
       if timer:is_closing() then return end
       if job.done then return stop() end
+      -- An agent that quit while it waited, as one asked for the C# solution may, so another can be asked.
+      if next(vim.api.nvim_get_chan_info(job.channel)) == nil then return finish(job, {}) end
       local ok, finished = pcall(check)
       if not ok then
         stop()
@@ -160,25 +162,33 @@ end
 ---@param job castro.Job
 local function ask_for_solution(job)
   if job.asked or asking_solution then return end
-  local solutions = csharp.solutions()
-  local root = vim.fn.getcwd()
   job.asked = true
-  asking_solution = key(job.channel, job.id)
-  send(job, {
-    solution = {
-      prompt = "Which C# solution should " .. vim.fs.basename(root) .. " load?",
-      solutions = vim.tbl_map(
-        function(solution)
-          return {
-            path = solution.path,
-            label = (vim.fs.relpath(root, solution.path) or solution.path)
-              .. (solution.projects == 1 and " (1 project)" or " (" .. solution.projects .. " projects)"),
-          }
-        end,
-        solutions
-      ),
-    },
-  })
+  local asking = key(job.channel, job.id)
+  asking_solution = asking
+  local root = vim.fn.getcwd()
+  csharp.solutions(function(solutions)
+    if job.done then return end
+    -- Chosen in the editor meanwhile.
+    if csharp.current() ~= nil then
+      if asking_solution == asking then asking_solution = nil end
+      return
+    end
+    send(job, {
+      solution = {
+        prompt = "Which C# solution should " .. vim.fs.basename(root) .. " load?",
+        solutions = vim.tbl_map(
+          function(solution)
+            return {
+              path = solution.path,
+              label = (vim.fs.relpath(root, solution.path) or solution.path)
+                .. (solution.projects == 1 and " (1 project)" or " (" .. solution.projects .. " projects)"),
+            }
+          end,
+          solutions
+        ),
+      },
+    })
+  end)
 end
 
 --- Whether a buffer's language server can answer a method now: "ready" with the client, "waiting" with what it waits
@@ -190,20 +200,21 @@ end
 local function readiness(job, buffer, method)
   local filetype = vim.bo[buffer].filetype
   if filetype == "cs" and csharp.current() == nil then
+    if csharp.finding() then return "waiting", "looking for the C# solutions" end
     if csharp.someone_looking() then return "waiting", "waiting for you to choose the C# solution in the editor" end
     ask_for_solution(job)
     return "waiting", "waiting for the C# solution to be chosen"
   end
-  local clients = vim.lsp.get_clients({ bufnr = buffer })
+  -- Not one stopping, as Roslyn does while another solution loads.
+  local clients = vim.tbl_filter(
+    function(client) return not client:is_stopped() end,
+    vim.lsp.get_clients({ bufnr = buffer })
+  )
   local able = vim.tbl_filter(function(client) return not method or client:supports_method(method, buffer) end, clients)
   if #able > 0 then
     for _, client in ipairs(able) do
       local busy = loading(client, buffer)
       if busy then return "waiting", busy end
-    end
-    if filetype == "cs" then
-      local outside = csharp.outside(buffer)
-      if outside then return "failed", outside end
     end
     return "ready", able[1]
   end
@@ -248,9 +259,20 @@ local function when_ready(job, buffer, method, callback)
     end
     if state == "failed" then
       finish(job, { error = detail })
-    else
-      callback(detail --[[@as vim.lsp.Client]])
+      return true
     end
+    local client = detail --[[@as vim.lsp.Client]]
+    if vim.bo[buffer].filetype ~= "cs" then
+      callback(client)
+      return true
+    end
+    -- Roslyn answers nothing about a file outside the loaded solution, which says which solutions hold it.
+    csharp.outside(buffer, function(outside)
+      if job.done then return end
+      if outside then return finish(job, { error = outside }) end
+      local ok, err = pcall(callback, client)
+      if not ok then finish(job, { error = "The editor server failed: " .. tostring(err) }) end
+    end)
     return true
   end)
 end

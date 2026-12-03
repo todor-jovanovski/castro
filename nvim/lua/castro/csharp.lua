@@ -11,11 +11,18 @@ local current
 ---@type fun()[] what waits for the solution to be decided
 local waiting = {}
 local asking = false
+--- Whether the workspace's solutions are being looked for, to decide on one.
+local finding = false
 ---@type table<integer, boolean> the Roslyns that have loaded their solution, by client id
 local loaded = {}
+--- Which switch of solution is the latest, the only one that starts Roslyn again.
+local switches = 0
 
-local EXTENSIONS = { sln = true, slnx = true, slnf = true }
-local SKIPPED = { [".git"] = true, bin = true, obj = true, node_modules = true, packages = true }
+local SOLUTIONS = { "*.sln", "*.slnx", "*.slnf" }
+--- Build output and dependencies, which the walk outside git skips.
+local SKIPPED = { ".git", "bin", "obj", "node_modules", "packages" }
+--- How long a switch waits for the Roslyn of the solution it leaves to stop, before starting the next one anyway.
+local STOP_MS = 10000
 
 local function relative(path) return vim.fs.relpath(workspace.root, path) or path end
 
@@ -44,27 +51,55 @@ local function project_count(path)
   return count
 end
 
---- Every solution in the workspace: among the files git does not ignore, or outside git by a walk that skips build
---- output and dependencies.
----@return { path: string, projects: integer }[]
-function M.solutions()
-  local paths = {}
-  local listed = vim
-    .system({ "git", "-C", workspace.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.sln", "*.slnx", "*.slnf" })
-    :wait(30000)
-  if listed.code == 0 then
-    for file in vim.gsplit(listed.stdout, "\0", { trimempty = true }) do
-      table.insert(paths, vim.fs.joinpath(workspace.root, file))
-    end
-  else
-    for name, kind in vim.fs.dir(workspace.root, { depth = 20, skip = function(dir) return not SKIPPED[vim.fs.basename(dir)] end }) do
-      if kind == "file" and EXTENSIONS[vim.fn.fnamemodify(name, ":e")] then
-        table.insert(paths, vim.fs.joinpath(workspace.root, name))
-      end
-    end
+--- Joins a find expression's alternatives with -o, in parentheses.
+---@param test string
+---@param values string[]
+local function any_of(test, values)
+  local expression = { "(" }
+  for index, value in ipairs(values) do
+    if index > 1 then table.insert(expression, "-o") end
+    vim.list_extend(expression, { test, value })
   end
-  table.sort(paths)
-  return vim.tbl_map(function(path) return { path = path, projects = project_count(path) } end, paths)
+  table.insert(expression, ")")
+  return expression
+end
+
+--- Runs a command, calling back on the main loop with how it ended, or with nil if it could not start.
+---@param command string[]
+---@param callback fun(result: vim.SystemCompleted?)
+local function run(command, callback)
+  local started = pcall(vim.system, command, {}, vim.schedule_wrap(callback))
+  if not started then vim.schedule(function() callback(nil) end) end
+end
+
+--- Calls back with every solution in the workspace: among the files git does not ignore, or outside git by a walk that
+--- skips build output and dependencies. Both run as processes of their own, since a large workspace takes them a while,
+--- during which the editor server keeps answering its editors and agents.
+---@param callback fun(solutions: { path: string, projects: integer }[])
+function M.solutions(callback)
+  local root = workspace.root
+  ---@param paths string[]
+  local function found(paths)
+    table.sort(paths)
+    callback(vim.tbl_map(function(path) return { path = path, projects = project_count(path) } end, paths))
+  end
+  local git = { "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--" }
+  run(vim.list_extend(git, SOLUTIONS), function(listed)
+    if listed and listed.code == 0 then
+      local files = vim.split(listed.stdout, "\0", { trimempty = true })
+      return found(vim.tbl_map(function(file) return vim.fs.joinpath(root, file) end, files))
+    end
+    local walk = { "find", root, "-mindepth", "1", "-maxdepth", "20" }
+    vim.list_extend(walk, any_of("-name", SKIPPED))
+    vim.list_extend(walk, { "-type", "d", "-prune", "-o" })
+    vim.list_extend(walk, any_of("-name", SOLUTIONS))
+    vim.list_extend(walk, { "-type", "f", "-print0" })
+    -- find fails on a folder it may not read, after printing what it found in the others.
+    run(walk, function(walked)
+      local paths = vim.split(walked and walked.stdout or "", "\0", { trimempty = true })
+      found(vim.tbl_map(vim.fs.normalize, paths))
+    end)
+  end)
 end
 
 local function memory_file() return vim.fs.joinpath(workspace.projectDir, "csharp.json") end
@@ -89,6 +124,8 @@ local function remember(solution)
   vim.fn.writefile({ vim.json.encode({ solution = relative(solution) }) }, memory_file())
 end
 
+local check_membership
+
 local function decide(solution)
   current = solution
   if solution then require("roslyn.store").set_selected_target(solution) end
@@ -96,6 +133,13 @@ local function decide(solution)
   waiting = {}
   for _, callback in ipairs(callbacks) do
     callback()
+  end
+  -- The C# file in view, which came into view before there was a solution to check it against.
+  local buffer = vim.api.nvim_get_current_buf()
+  if solution and vim.bo[buffer].filetype == "cs" then
+    vim.schedule(function()
+      if vim.api.nvim_buf_is_valid(buffer) then check_membership(buffer) end
+    end)
   end
 end
 
@@ -148,18 +192,29 @@ local function ask_later()
   end)
 end
 
-ask = function()
+--- Decides on the only solution found, or on none, or asks which of several to load, once someone looks at C#.
+---@param solutions { path: string, projects: integer }[]
+local function settle(solutions)
   if asking or current ~= nil then return end
+  if #solutions == 0 then return decide(false) end
+  if #solutions == 1 then return decide(solutions[1].path) end
   if not M.someone_looking() then return ask_later() end
   asking = true
   local name = vim.fs.basename(workspace.root)
-  choose(M.solutions(), nil, "Which C# solution should " .. name .. " load?", function(solution)
+  choose(solutions, nil, "Which C# solution should " .. name .. " load?", function(solution)
     asking = false
     -- Dismissed, it is asked again the next time a C# file comes into view, not at once.
     if not solution then return ask_later() end
     remember(solution)
     decide(solution)
   end)
+end
+
+--- Asks which solution to load, from the solutions as they are now, which may have changed since they were found.
+ask = function()
+  if asking or current ~= nil then return end
+  if not M.someone_looking() then return ask_later() end
+  M.solutions(settle)
 end
 
 --- Calls back once the workspace's solution is decided: remembered, the only one, none, or asked for.
@@ -170,11 +225,15 @@ function M.ensure_target(callback)
   if #waiting > 1 then return end
   local solution = remembered()
   if solution then return decide(solution) end
-  local solutions = M.solutions()
-  if #solutions == 0 then return decide(false) end
-  if #solutions == 1 then return decide(solutions[1].path) end
-  ask()
+  finding = true
+  M.solutions(function(solutions)
+    finding = false
+    settle(solutions)
+  end)
 end
+
+--- Whether the workspace's solutions are being looked for, before anyone is asked which to load.
+function M.finding() return finding end
 
 --- Settles the solution as the agent's pane chose it, when the agent needed C# first; the editor's question, if it
 --- asks later, no longer does.
@@ -189,24 +248,43 @@ end
 ---@param client_id integer
 function M.loaded(client_id) return loaded[client_id] == true end
 
---- Loads another solution, which reloads Roslyn.
+--- Loads another solution, which reloads Roslyn: the next one starts once the one that loaded the solution left has
+--- stopped, which the editor server waits for while it goes on answering its editors and agents.
 ---@param solution string
 function M.switch(solution)
   remember(solution)
   if solution == current then return end
   decide(solution)
   if #vim.lsp.get_clients({ name = "roslyn" }) == 0 then return end
+  switches = switches + 1
+  local this_switch = switches
   vim.lsp.enable("roslyn", false)
-  vim.wait(10000, function() return #vim.lsp.get_clients({ name = "roslyn" }) == 0 end, 100)
-  vim.lsp.enable("roslyn")
+  local since = vim.uv.now()
+  local timer = assert(vim.uv.new_timer())
+  timer:start(
+    100,
+    100,
+    vim.schedule_wrap(function()
+      if timer:is_closing() then return end
+      local stopped = #vim.lsp.get_clients({ name = "roslyn" }) == 0
+      if not stopped and vim.uv.now() - since < STOP_MS then return end
+      timer:stop()
+      timer:close()
+      -- Not into an editor server stopping its language servers on its way out.
+      if this_switch == switches and not require("castro.idle").stopping() then vim.lsp.enable("roslyn") end
+    end)
+  )
 end
 
 --- Asks which solution to load, the current one first.
 function M.choose()
-  local solutions = M.solutions()
-  if #solutions == 0 then return vim.notify("There is no C# solution in " .. workspace.root, vim.log.levels.WARN) end
-  choose(solutions, current or nil, "Which C# solution should be loaded?", function(solution)
-    if solution then M.switch(solution) end
+  M.solutions(function(solutions)
+    if #solutions == 0 then
+      return vim.notify("There is no C# solution in " .. workspace.root, vim.log.levels.WARN)
+    end
+    choose(solutions, current or nil, "Which C# solution should be loaded?", function(solution)
+      if solution then M.switch(solution) end
+    end)
   end)
 end
 
@@ -219,30 +297,35 @@ end
 --- The solution loaded, false in project mode, or nil until decided.
 function M.current() return current end
 
---- The solutions here that hold a C# file, if the loaded solution does not, or nil if it does.
+--- Calls back with the solutions here that hold a C# file, if the given solution does not, or with nil if it does.
 ---@param buffer integer
----@return { path: string, projects: integer }[]?
-local function holding(buffer)
-  local discovery = require("roslyn.sln.discovery")
+---@param solution string
+---@param callback fun(others: { path: string, projects: integer }[]?)
+local function holding(buffer, solution, callback)
   local sln_api = require("roslyn.sln.api")
-  local project = discovery.find_project(buffer)
-  if project and sln_api.exists_in_target(current, project) then return nil end
-  if not project then return {} end
-  return vim.tbl_filter(function(solution) return sln_api.exists_in_target(solution.path, project) end, M.solutions())
+  local project = require("roslyn.sln.discovery").find_project(buffer)
+  if project and sln_api.exists_in_target(solution, project) then return callback(nil) end
+  if not project then return callback({}) end
+  M.solutions(function(solutions)
+    callback(vim.tbl_filter(function(other) return sln_api.exists_in_target(other.path, project) end, solutions))
+  end)
 end
 
---- Why the agent's editor tools get no answer for a C# file, if it is outside the loaded solution: which solutions
---- here hold it.
+--- Calls back with why the agent's editor tools get no answer for a C# file, if it is outside the loaded solution:
+--- which solutions here hold it; or with nil if it is in it.
 ---@param buffer integer
----@return string?
-function M.outside(buffer)
-  if not current then return nil end
-  local others = holding(buffer)
-  if not others then return nil end
-  local message = relative(vim.api.nvim_buf_get_name(buffer)) .. " is not in the loaded solution, " .. relative(current)
-  if #others == 0 then return message .. ", nor in any other solution here" end
-  local names = vim.tbl_map(function(solution) return relative(solution.path) end, others)
-  return message .. "; it is in " .. table.concat(names, ", ") .. ", which you can switch to in the editor"
+---@param callback fun(why: string?)
+function M.outside(buffer, callback)
+  local solution = current
+  if not solution then return callback(nil) end
+  local file = relative(vim.api.nvim_buf_get_name(buffer))
+  holding(buffer, solution, function(others)
+    if not others then return callback(nil) end
+    local message = file .. " is not in the loaded solution, " .. relative(solution)
+    if #others == 0 then return callback(message .. ", nor in any other solution here") end
+    local names = vim.tbl_map(function(other) return relative(other.path) end, others)
+    callback(message .. "; it is in " .. table.concat(names, ", ") .. ", which you can switch to in the editor")
+  end)
 end
 
 ---@type table<integer, boolean>
@@ -250,16 +333,19 @@ local checked = {}
 
 --- Says so when a C# file someone opens is outside the loaded solution, and offers a solution that holds it.
 ---@param buffer integer
-local function check_membership(buffer)
-  if not current or checked[buffer] or #vim.api.nvim_list_uis() == 0 then return end
+check_membership = function(buffer)
+  local solution = current
+  if not solution or checked[buffer] or #vim.api.nvim_list_uis() == 0 then return end
   checked[buffer] = true
   local file = relative(vim.api.nvim_buf_get_name(buffer))
-  local others = holding(buffer)
-  if not others then return end
-  local message = file .. " is not in " .. relative(current)
-  if #others == 0 then return vim.notify(message .. ", nor in any other solution here", vim.log.levels.WARN) end
-  choose(others, nil, message .. "; switch to a solution that holds it?", function(solution)
-    if solution then M.switch(solution) end
+  holding(buffer, solution, function(others)
+    -- Nothing to offer once another solution has been chosen meanwhile.
+    if not others or current ~= solution then return end
+    local message = file .. " is not in " .. relative(solution)
+    if #others == 0 then return vim.notify(message .. ", nor in any other solution here", vim.log.levels.WARN) end
+    choose(others, nil, message .. "; switch to a solution that holds it?", function(chosen)
+      if chosen then M.switch(chosen) end
+    end)
   end)
 end
 
