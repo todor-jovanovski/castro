@@ -23,6 +23,8 @@ export interface OpenSessionRecord {
 	started: number;
 	/** The Castro build the agent runs. */
 	castro: string;
+	/** Whether the agent takes /restart, which agents of versions from before it do not. */
+	restarts?: boolean;
 	/** Where the agent takes commands. */
 	socket: string;
 	cwd: string;
@@ -79,19 +81,24 @@ export interface ProcessFacts {
 	started: number;
 }
 
-/** What macOS says of some pids, in one ps, without blocking; a pid that is gone is left out. */
-export async function processFacts(pids: readonly number[]): Promise<Map<number, ProcessFacts>> {
+/**
+ * What macOS says of some pids, in one ps, without blocking; a pid that is gone is left out. Undefined when ps did not
+ * run or finish, which tells nothing of any pid.
+ */
+export async function processFacts(pids: readonly number[]): Promise<Map<number, ProcessFacts> | undefined> {
 	const facts = new Map<number, ProcessFacts>();
 	if (pids.length === 0) return facts;
-	const listed = await new Promise<string>((resolve) =>
+	const listed = await new Promise<string | undefined>((resolve) =>
 		execFile(
 			"/bin/ps",
 			["-o", "pid=,lstart=,comm=", "-p", pids.join(",")],
 			{ env: { ...process.env, LC_ALL: "C" }, timeout: 5000 },
-			// ps exits 1 when one of the pids is gone, and lists the rest.
-			(_error, stdout) => resolve(stdout ?? ""),
+			// ps exits 1 when one of the pids is gone, and lists the rest; an error without an exit code is ps not
+			// starting, or its timeout.
+			(error, stdout) => resolve(error && typeof error.code !== "number" ? undefined : (stdout ?? "")),
 		),
 	);
+	if (listed === undefined) return undefined;
 	for (const line of listed.split("\n")) {
 		const match = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.+)$/.exec(line);
 		if (!match) continue;
@@ -131,6 +138,8 @@ export class Liveness {
 		const asked = records.filter((record) => !this.#confirmed.has(keyOf(record)) && !this.#dead.has(keyOf(record)));
 		if (asked.length === 0) return [];
 		const facts = await this.#facts(asked.map((record) => record.pid));
+		// Asked again next time.
+		if (!facts) return [];
 		const dead: OpenSessionRecord[] = [];
 		for (const record of asked) {
 			const fact = facts.get(record.pid);

@@ -21,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type LockedTool, toolFolderName } from "../editor/tools/lockfile.ts";
 import { checkHerdrPlugin } from "../herdr/plugin.ts";
+import { type OpenSessionRecord, writeOpenSession } from "../sessions/open-sessions.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, installLayout, readCurrent, readPrevious, versionDir } from "./install-layout.ts";
 import { unlessSwitching, withInstallLock } from "./install-lock.ts";
@@ -308,6 +309,53 @@ describe("installVersion", SPAWNS, () => {
 		await new Promise((resolve) => agent.once("exit", resolve));
 		await installVersion(layout, fakePackage("0.1.0+eeeeeee"), options());
 		expect(readdirSync(layout.versionsDir).sort()).toEqual(["0.1.0+ddddddd", "0.1.0+eeeeeee"]);
+	});
+
+	it("says how the open agents that run another version start on the one now current", async () => {
+		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
+		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
+		const agents = [0, 1, 2].map(() =>
+			spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]),
+		);
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const [onA = 0, onB = 0, before = 0] = agents.map((agent) => agent.pid ?? 0);
+			const agent = (pid: number, castro: string, restarts: boolean | undefined): OpenSessionRecord => ({
+				pid,
+				started: Date.now(),
+				castro,
+				restarts,
+				socket: join(root, `session-${pid}.sock`),
+				cwd: root,
+				workspace: root,
+				session: { id: `s${pid}` },
+				state: "idle",
+				since: Date.now(),
+				updated: Date.now(),
+			});
+			writeOpenSession(agent(onA, "0.1.0+aaaaaaa", true), home);
+			writeOpenSession(agent(onB, "0.1.0+bbbbbbb", true), home);
+			writeOpenSession(agent(before, "0.0.9", undefined), home);
+			// One left by an agent that is gone counts for nothing.
+			writeOpenSession(agent(999999, "0.0.9", true), home);
+
+			lines = [];
+			await rollback(layout, options());
+			expect(lines).toEqual([
+				"Rolled back from Castro 0.1.0+bbbbbbb to 0.1.0+aaaaaaa; castro rollback returns to 0.1.0+bbbbbbb.",
+				"An open agent still runs another version; /restart in it starts it on Castro 0.1.0+aaaaaaa.",
+				"An open agent runs a version without /restart; quitting it and running castro starts it on Castro 0.1.0+aaaaaaa.",
+			]);
+
+			lines = [];
+			await installVersion(layout, fakePackage("0.1.0+ccccccc"), options());
+			expect(lines.slice(-2)).toEqual([
+				"2 open agents still run another version; /restart in each starts it on Castro 0.1.0+ccccccc.",
+				"An open agent runs a version without /restart; quitting it and running castro starts it on Castro 0.1.0+ccccccc.",
+			]);
+		} finally {
+			for (const agent of agents) agent.kill();
+		}
 	});
 
 	it("refuses a Node download that does not match the pinned SHA-256, and installs nothing", async () => {

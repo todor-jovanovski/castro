@@ -163,6 +163,7 @@ What daily use has asked for so far:
 
 - Restarting the agent: after `castro update`, an agent ran its old version until you quit it and ran `castro` again.
   `/restart` starts it again in place on the version now current, continuing its session, and `/restart-and-clear` in a new session, as the spec's "Restarting the agent" section describes.
+  `castro update` and `castro rollback` say how many open agents still run another version, and each such agent says so itself as the version changes.
 
 ## Repository layout
 

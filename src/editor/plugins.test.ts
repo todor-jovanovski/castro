@@ -46,7 +46,15 @@ describe("running one of Castro's Neovim steps", () => {
 		const failed = step(
 			"printf 'first\\n'; printf 'second\\n' >&2; i=0; while [ $i -lt 2000 ]; do printf 'x'; i=$((i+1)); done; printf '\\nlast\\n'; exit 1",
 		);
-		await expect(failed).rejects.toThrow(/^Listing keys failed \(1\):\n[\s\S]*first[\s\S]*second[\s\S]*\nlast$/);
+		const { message } = await failed.then(
+			() => ({ message: "it did not fail" }),
+			(error: Error) => error,
+		);
+		// Both streams whole, though stderr's line falls wherever it arrived among stdout's.
+		expect(message).toContain("second");
+		expect(message.replace(/second\n?/, "").trimEnd()).toBe(
+			`Listing keys failed (1):\nfirst\n${"x".repeat(2000)}\nlast`,
+		);
 	});
 
 	it("fails when the program ends without writing the result", async () => {

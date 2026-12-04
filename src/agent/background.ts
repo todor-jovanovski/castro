@@ -27,12 +27,21 @@ interface EndDetails {
 	tail: string;
 }
 
-const shared: { runtime?: { pi: ExtensionAPI; ctx: ExtensionContext }; listening: boolean } = { listening: false };
+const shared: {
+	runtime?: { pi: ExtensionAPI; ctx: ExtensionContext };
+	/** The commands that ended while pi replaced the session, told once the next one starts. */
+	endedBetween: BackgroundCommand[];
+	listening: boolean;
+} = { endedBetween: [], listening: false };
 
 /** Tells the session that started a command of its end, unless the agent stopped it or waits on it. */
 function reportEnd(command: BackgroundCommand): void {
+	if (command.stoppedBy === "agent" || command.stoppedBy === "quit" || waitedOn.has(command.id)) return;
 	const runtime = shared.runtime;
-	if (!runtime || command.stoppedBy === "agent" || command.stoppedBy === "quit" || waitedOn.has(command.id)) return;
+	if (!runtime) {
+		shared.endedBetween.push(command);
+		return;
+	}
 	const { pi, ctx } = runtime;
 	const said = stateText(command, Date.now());
 	log("background", `${command.id} ${said}: ${command.command}`);
@@ -166,6 +175,7 @@ export function backgroundInterface(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		shared.runtime = { pi, ctx };
 		if (ctx.mode === "tui") downShowsBackground(ctx);
+		for (const command of shared.endedBetween.splice(0)) reportEnd(command);
 		if (shared.listening) return;
 		shared.listening = true;
 		backgroundCommands().onEnd(reportEnd);
@@ -178,6 +188,8 @@ export function backgroundInterface(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", async (event) => {
+		// Its context goes stale as pi replaces the session.
+		if (shared.runtime?.pi === pi) shared.runtime = undefined;
 		if (event.reason !== "quit" || exiting) return;
 		const running = backgroundCommands().running();
 		if (running > 0) log("background", `stopping ${running} background commands, as the agent quits`);
