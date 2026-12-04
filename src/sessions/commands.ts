@@ -4,7 +4,7 @@ import { createConnection, createServer, type Server, type Socket } from "node:n
 import type { OpenSessionRecord } from "./open-sessions.ts";
 
 export type SessionCommand =
-	/** Stops the run the session is working on, as Esc in its pane does. */
+	/** Stops the run the session is working on, as Esc in its pane does, dismissing a question the run asked. */
 	| { command: "stop" }
 	/** Sends it a message, as typing it in its pane does: started at once when idle, or steering the run it works on. */
 	| { command: "message"; text: string }

@@ -16,8 +16,10 @@ import { Paint, palette } from "../tui/palette.ts";
 import { LimitMeters } from "../tui/usage-meters.ts";
 import { SHIMMER_MS, WORDMARK_WIDTH, wordmark } from "../tui/wordmark.ts";
 import { type LimitWindow, readProviderLimits } from "../usage/limit-windows.ts";
+import { rememberTui } from "./agent-tui.ts";
 import { Elsewhere } from "./elsewhere.ts";
 import { currentOpenSession, onOpenSessionChange } from "./open-session.ts";
+import { type Model, limitsModel as modelWithLimits, routedModel } from "./routed-model.ts";
 import { onLimitWindowsChange } from "./usage-tracking.ts";
 
 type Theme = ExtensionUIContext["theme"];
@@ -53,7 +55,7 @@ function homePath(path: string, home: string = homedir()): string {
  * Whether a model's requests count against a subscription, whose limit windows the footer shows, as pi's footer tells:
  * a subscription login, or Kimi Coding's, which is a subscription behind an API key.
  */
-function onSubscription(ctx: ExtensionContext, model: NonNullable<ExtensionContext["model"]>): boolean {
+function onSubscription(ctx: ExtensionContext, model: Model): boolean {
 	if (model.provider === "kimi-coding") return true;
 	return (
 		ctx.modelRegistry.isUsingOAuth(model) &&
@@ -153,6 +155,8 @@ interface UsageTotals {
 	cacheRead: number;
 	cacheWrite: number;
 	cost: number;
+	/** How much of the latest response's prompt the provider's cache served, in percent, once caching is in play. */
+	cacheHitRate?: number;
 }
 
 /** The tokens and cost of every request the session made, counted again only when the session grows. */
@@ -179,10 +183,16 @@ class SessionTotals {
 			totals.cost += usage.cost?.total ?? 0;
 		};
 		for (const entry of entries) {
-			if (entry.type === "message" && entry.message.role === "assistant") add(entry.message.usage);
+			if (entry.type === "message" && entry.message.role === "assistant") {
+				const usage = entry.message.usage;
+				add(usage);
+				const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+				totals.cacheHitRate = prompt > 0 ? (usage.cacheRead / prompt) * 100 : undefined;
+			} else if (entry.type === "message" && entry.message.role === "toolResult") add(entry.message.usage);
 			else if (entry.type === "usage") add(entry.usage);
 			else if ((entry.type === "compaction" || entry.type === "branch_summary") && "usage" in entry) add(entry.usage);
 		}
+		if (totals.cacheRead === 0 && totals.cacheWrite === 0) totals.cacheHitRate = undefined;
 		this.#key = key;
 		this.#totals = totals;
 		return totals;
@@ -192,13 +202,24 @@ class SessionTotals {
 interface FooterData {
 	getGitBranch(): string | null;
 	getExtensionStatuses(): ReadonlyMap<string, string>;
+	getAvailableProviderCount(): number;
+}
+
+/** Whether pi's auto-compaction is on, which pi's footer marks with (auto) beside the context. */
+function autoCompaction(pi: ExtensionAPI): boolean {
+	return pi.getSettings().compaction?.enabled !== false;
+}
+
+/** Whether pi's experimental features are on, which pi's footer flags with xp. */
+function experimental(): boolean {
+	return process.env.PI_EXPERIMENTAL === "1";
 }
 
 /** Castro's footer: where you are and the model, then the meters, then what extensions put in the status line. */
 class Footer implements Component {
 	readonly #ui: ExtensionUIContext;
 	readonly #context: () => ExtensionContext | undefined;
-	readonly #thinking: () => string;
+	readonly #pi: ExtensionAPI;
 	readonly #data: FooterData;
 	readonly #frames: Frames;
 	readonly #meters: LimitMeters;
@@ -213,13 +234,13 @@ class Footer implements Component {
 	constructor(
 		ui: ExtensionUIContext,
 		context: () => ExtensionContext | undefined,
-		thinking: () => string,
+		pi: ExtensionAPI,
 		data: FooterData,
 		requestRender: () => void,
 	) {
 		this.#ui = ui;
 		this.#context = context;
-		this.#thinking = thinking;
+		this.#pi = pi;
 		this.#data = data;
 		this.#frames = new Frames(requestRender);
 		this.#meters = new LimitMeters(this.#frames);
@@ -267,7 +288,10 @@ class Footer implements Component {
 			title ? `${dot}${paint.fg(text, title)}` : "",
 		].join("");
 		const model = ctx.model;
-		const thinking = model?.reasoning ? this.#thinking() : undefined;
+		// Under a virtual model, the model that answered last, whose limits apply.
+		const routed = routedModel(ctx);
+		const limitsModel = modelWithLimits(ctx);
+		const thinking = model?.reasoning ? this.#pi.getThinkingLevel() : undefined;
 		const waiting = this.#elsewhere.waiting;
 		if (waiting > this.#waitingShown.count) {
 			this.#waitingShown = { count: waiting, at: now };
@@ -275,29 +299,39 @@ class Footer implements Component {
 		} else if (waiting < this.#waitingShown.count) this.#waitingShown = { count: waiting, at: 0 };
 		// Another session that starts waiting fades in, so it catches your eye without flashing.
 		const waitingColor = paint.mix(muted, gold, fadeAt(this.#waitingShown.at, WAITING_FADE_MS, now));
-		const modelText = [
-			waiting ? `${paint.fg(waitingColor, `◆ ${waiting} waiting`)}${paint.fg(muted, " /sessions")}${dot}` : "",
-			model
-				? `${paint.fg(foam, model.id)}${thinking ? `${dot}${paint.fg(subtle, thinking === "off" ? "thinking off" : thinking)}` : ""}`
-				: paint.fg(muted, "no model"),
-		].join("");
-		const lines = [spread(where, modelText, width)];
+		const modelText = (withProvider: boolean) =>
+			[
+				waiting ? `${paint.fg(waitingColor, `◆ ${waiting} waiting`)}${paint.fg(muted, " /sessions")}${dot}` : "",
+				model && withProvider ? paint.fg(muted, `${model.provider} `) : "",
+				model ? paint.fg(foam, model.id) : paint.fg(muted, "no model"),
+				routed ? paint.fg(subtle, ` → ${routed.id}`) : "",
+				thinking ? `${dot}${paint.fg(subtle, thinking === "off" ? "thinking off" : thinking)}` : "",
+				experimental() ? `${dot}${paint.style("xp", { fg: gold, bold: true })}` : "",
+			].join("");
+		// The model's provider, where several have models, as pi's footer shows it, unless it would crowd out the rest.
+		const withProvider = this.#data.getAvailableProviderCount() > 1 ? modelText(true) : undefined;
+		const right =
+			withProvider && visibleWidth(where) + 2 + visibleWidth(withProvider) <= width ? withProvider : modelText(false);
+		const lines = [spread(where, right, width)];
 
 		const usage = ctx.getContextUsage();
 		const share = usage?.percent === null || usage?.percent === undefined ? undefined : usage.percent / 100;
 		if (share !== undefined) this.#frames.until(this.#contextGlide.set(share, now));
 		const totals = this.#totals.of(ctx);
-		const subscription = model ? onSubscription(ctx, model) : false;
+		const subscription = limitsModel ? onSubscription(ctx, limitsModel) : false;
 		const spend = [
 			totals.input ? `↑${tokens(totals.input)}` : "",
 			totals.output ? `↓${tokens(totals.output)}` : "",
 			totals.cacheRead ? `R${tokens(totals.cacheRead)}` : "",
+			totals.cacheWrite ? `W${tokens(totals.cacheWrite)}` : "",
+			totals.cacheHitRate === undefined ? "" : `CH${totals.cacheHitRate.toFixed(1)}%`,
 			totals.cost || subscription ? `$${totals.cost.toFixed(2)}${subscription ? " sub" : ""}` : "",
 		]
 			.filter(Boolean)
 			.join(" ");
+		const auto = autoCompaction(this.#pi) ? " (auto)" : "";
 		// Limit windows belong to subscriptions; an API key's session has none, whatever other agents learned.
-		const windows = subscription ? this.#windows(model?.provider) : [];
+		const windows = subscription ? this.#windows(limitsModel?.provider) : [];
 		const meterLine = (barWidth: number, resets: boolean, withSpend: boolean) => {
 			const parts = barWidth > 0 ? this.#meters.render(paint, windows, now, { barWidth, resets }) : [];
 			if (barWidth === 0) {
@@ -317,7 +351,7 @@ class Footer implements Component {
 							share === undefined ? muted : paint.fill(shown),
 							share === undefined ? "?" : `${Math.round(shown * 100)}%`,
 						),
-						paint.fg(muted, size),
+						paint.fg(muted, `${size}${auto}`),
 					]
 						.filter(Boolean)
 						.join(" "),
@@ -383,16 +417,16 @@ export function castroLook(pi: ExtensionAPI): void {
 		if (ctx.mode !== "tui") return;
 		const ui = ctx.ui;
 		if (pi.getSettings().quietStartup !== true) ui.setHeader((tui) => new Header(ui, () => tui.requestRender()));
-		ui.setFooter(
-			(tui, _theme, data) =>
-				new Footer(
-					ui,
-					() => latest,
-					() => pi.getThinkingLevel(),
-					data,
-					() => tui.requestRender(),
-				),
-		);
+		ui.setFooter((tui, _theme, data) => {
+			rememberTui(tui);
+			return new Footer(
+				ui,
+				() => latest,
+				pi,
+				data,
+				() => tui.requestRender(),
+			);
+		});
 		ui.setWorkingIndicator({ frames: workingFrames(paintFor(ui.theme)), intervalMs: 80 });
 	});
 	const keep = (_event: unknown, ctx: ExtensionContext) => {

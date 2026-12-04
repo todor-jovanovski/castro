@@ -5,6 +5,7 @@ import {
 	elapsedShare,
 	type LimitWindow,
 	mergeWindows,
+	providerOfHeaders,
 	readProviderLimits,
 	SESSION_WINDOW_MS,
 	tightestWindow,
@@ -16,6 +17,14 @@ import {
 } from "./limit-windows.ts";
 
 const HOUR = 3_600_000;
+
+describe("providerOfHeaders", () => {
+	it("names the provider whose limit windows a response's headers carry", () => {
+		expect(providerOfHeaders({ "Anthropic-Ratelimit-Unified-5h-Utilization": "0.2" })).toBe("anthropic");
+		expect(providerOfHeaders({ "x-codex-primary-used-percent": "12" })).toBe("openai-codex");
+		expect(providerOfHeaders({ "content-type": "text/event-stream" })).toBeUndefined();
+	});
+});
 
 describe("windowsFromHeaders", () => {
 	it("reads Anthropic's unified headers, shares from 0 to 1 with resets in seconds", () => {

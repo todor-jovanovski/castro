@@ -21,12 +21,15 @@ import {
 	writeOpenSession,
 } from "../sessions/open-sessions.ts";
 import { ensureSocketDir } from "../socket-paths.ts";
+import { dismissDialog } from "./agent-tui.ts";
 import { trailingLocationLine } from "./location-line.ts";
 import { isOwnOverlay } from "./own-overlays.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
 /** How long the agent gathers changes before it writes its record, so a burst of events costs one write. */
 const WRITE_DELAY_MS = 60;
+/** How long a stopped run's question has to close on its own, as one asked with the run's signal does. */
+const QUESTION_CLOSE_MS = 150;
 const MAX_TITLE = 80;
 
 interface Runtime {
@@ -134,8 +137,34 @@ function withdraw(): void {
 	shared.server = undefined;
 }
 
+function quoted(question: string | undefined): string {
+	return question ? ` "${question}"` : "";
+}
+
+/**
+ * Stops the session's run, as Esc in its pane does. A question the run asked stays open when its tool asked it without
+ * the run's signal, and holds the run until answered, so it gets Esc too, as you would give it in the pane.
+ */
+async function stopRun(ctx: ExtensionContext, record: OpenSessionRecord): Promise<SessionAnswer> {
+	if (ctx.isIdle()) {
+		if (record.state !== "waiting") return { ok: true, said: "It was not working" };
+		return { ok: false, error: `It is not working, but waits for your answer to${quoted(record.detail)}; go to it` };
+	}
+	const question = tracker.current.state === "waiting" ? tracker.current.detail : undefined;
+	ctx.abort();
+	log("sessions", "stopped its run, as the orchestrator asked");
+	if (tracker.current.state !== "waiting") return { ok: true, said: "Stopped its run" };
+	await new Promise((resolve) => setTimeout(resolve, QUESTION_CLOSE_MS));
+	if (tracker.current.state !== "waiting") return { ok: true, said: "Stopped its run" };
+	if (dismissDialog()) {
+		log("sessions", "dismissed the question its stopped run asked");
+		return { ok: true, said: `Stopped its run and dismissed its question${quoted(question)}` };
+	}
+	return { ok: true, said: `Stopped its run, but its question${quoted(question)} is still open; go to it to answer` };
+}
+
 /** Stops the session's run, or sends it a message, for the orchestrator. */
-function answerCommand(command: SessionCommand): SessionAnswer {
+async function answerCommand(command: SessionCommand): Promise<SessionAnswer> {
 	const runtime = shared.runtime;
 	const record = shared.record;
 	if (!runtime || !record) return { ok: false, error: "It is between sessions; try again" };
@@ -144,10 +173,7 @@ function answerCommand(command: SessionCommand): SessionAnswer {
 		case "record":
 			return { ok: true, said: "", record };
 		case "stop":
-			if (ctx.isIdle()) return { ok: true, said: "It was not working" };
-			ctx.abort();
-			log("sessions", "stopped its run, as the orchestrator asked");
-			return { ok: true, said: "Stopped its run" };
+			return await stopRun(ctx, record);
 		case "message": {
 			if (record.state === "waiting") {
 				return {

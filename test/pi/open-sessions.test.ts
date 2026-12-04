@@ -29,6 +29,7 @@ describe("an open session", () => {
 		const model = scriptedModel(sandbox, [
 			{ text: "Hello! What should I work on?" },
 			{ toolCalls: [{ name: "bash", arguments: { command: "sleep 30" } }] },
+			{ toolCalls: [{ name: "castro_test_ask", arguments: {} }] },
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
@@ -57,11 +58,25 @@ describe("an open session", () => {
 			expect(await sendSessionCommand(socket, { command: "stop" })).toEqual({ ok: true, said: "Stopped its run" });
 			await eventually(sandbox.home, ([record]) => record?.state === "idle" && record.detail === "stopped");
 
+			// A question a tool asked without the run's signal holds the run, so stopping it dismisses the question too.
+			await sendSessionCommand(socket, { command: "message", text: "Ask me" });
+			await eventually(sandbox.home, ([record]) => record?.state === "waiting" && record.detail === "Castro test tool");
+			expect(await sendSessionCommand(socket, { command: "stop" })).toEqual({
+				ok: true,
+				said: 'Stopped its run and dismissed its question "Castro test tool"',
+			});
+			await eventually(sandbox.home, ([record]) => record?.state === "idle" && record.detail === "stopped");
+			expect(agent.screen()).not.toContain("Carry on?");
+
 			agent.write("/castro-test-confirm\r");
 			await eventually(sandbox.home, ([record]) => record?.state === "waiting" && record.detail === "Castro test");
 			expect(await sendSessionCommand(socket, { command: "message", text: "Hello?" })).toEqual({
 				ok: false,
 				error: 'It is waiting for your answer to "Castro test"; go to it to answer',
+			});
+			expect(await sendSessionCommand(socket, { command: "stop" })).toEqual({
+				ok: false,
+				error: 'It is not working, but waits for your answer to "Castro test"; go to it',
 			});
 			agent.write("\x1b");
 			await eventually(sandbox.home, ([record]) => record?.state === "idle");

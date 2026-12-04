@@ -133,6 +133,14 @@ function codexWindow(minutes: number | undefined): Pick<LimitWindow, "kind" | "l
 	return { kind: "other", label, length: minutes * 60_000 };
 }
 
+/** The provider whose limit windows a response's headers carry, from the headers' names alone. */
+export function providerOfHeaders(headers: Readonly<Record<string, string>>): string | undefined {
+	const names = Object.keys(headers).map((name) => name.toLowerCase());
+	if (names.some((name) => name.startsWith("anthropic-ratelimit-unified-"))) return "anthropic";
+	if (names.some((name) => name.startsWith("x-codex-"))) return "openai-codex";
+	return undefined;
+}
+
 /**
  * The limit windows a response's headers carry, if any: Anthropic's unified headers for a subscription login, as
  * anthropic-ratelimit-unified-5h-utilization, a share from 0 to 1, with -5h-reset in seconds since the epoch, and Codex's

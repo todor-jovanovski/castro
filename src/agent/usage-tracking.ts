@@ -11,11 +11,13 @@ import { piRunsOffline } from "../offline.ts";
 import {
 	limitWindowsDir,
 	mergeWindows,
+	providerOfHeaders,
 	readProviderLimits,
 	windowsFromHeaders,
 	writeProviderLimits,
 } from "../usage/limit-windows.ts";
 import { askUsageEndpoint, STALE_MS } from "../usage/usage-endpoint.ts";
+import { isVirtualModel, limitsModel } from "./routed-model.ts";
 
 const home = homedir();
 const listeners = new Set<() => void>();
@@ -64,7 +66,7 @@ function learnFromResponse(provider: string, headers: Record<string, string>): v
 
 /** Whether the agent's model is on a subscription login whose usage Castro can ask Anthropic for. */
 function asksEndpoint(ctx: ExtensionContext): boolean {
-	const model = ctx.model;
+	const model = limitsModel(ctx);
 	return !!model && model.provider === "anthropic" && ctx.modelRegistry.isUsingOAuth(model) && !piRunsOffline();
 }
 
@@ -108,7 +110,8 @@ export function trackUsage(pi: ExtensionAPI): void {
 	});
 
 	pi.on("after_provider_response", (event, ctx) => {
-		const provider = ctx.model?.provider;
+		// A virtual model's request went to a model the response does not name yet, but its headers name the provider.
+		const provider = isVirtualModel(ctx.model) ? providerOfHeaders(event.headers) : ctx.model?.provider;
 		if (!provider) return;
 		try {
 			learnFromResponse(provider, event.headers);
