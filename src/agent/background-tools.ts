@@ -133,7 +133,7 @@ export function bashWithBackground(
 					},
 				}).execute(toolCallId, bashParams, signal, undefined, ctx);
 				if (!prepared) throw new Error("The command could not be prepared to run in the background");
-				const started = backgroundCommands().start(prepared);
+				const started = backgroundCommands().start(prepared, bashParams.timeout);
 				if (started.state === "failed") throw new Error(`The command did not start: ${started.error}`);
 				const said = [
 					`Started in the background as ${started.id}; its end will reach you as a message.`,

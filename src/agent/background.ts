@@ -42,6 +42,8 @@ function reportEnd(command: BackgroundCommand): void {
 	}
 	const tail = lastLines(plainOutput(backgroundCommands().tail(command.id)), END_LINES);
 	const byYou = command.stoppedBy === "you";
+	// A command you stopped is told without starting a turn; one that ended on its own, or by its timeout, may need the
+	// agent at once.
 	const content = [
 		`Background command ${command.id} ${said}.`,
 		`$ ${command.command}`,
@@ -49,7 +51,6 @@ function reportEnd(command: BackgroundCommand): void {
 		`Full output: ${command.log}`,
 	].join("\n");
 	const details: EndDetails = { id: command.id, command: command.command, state: command.state, said, tail };
-	// A command you stopped is told without starting a turn; one that ended on its own may need the agent at once.
 	pi.sendMessage(
 		{ customType: BACKGROUND_MESSAGE, content, display: true, details },
 		{ triggerTurn: !byYou, deliverAs: "steer" },

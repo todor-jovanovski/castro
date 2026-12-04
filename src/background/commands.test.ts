@@ -93,6 +93,16 @@ describe("BackgroundCommands", () => {
 		expect(alive(child)).toBe(false);
 	});
 
+	it("stops a command once its timeout passes", async () => {
+		const { commands } = manager();
+		const end = ended(commands);
+		commands.start(spec("sleep 30"), 0.1);
+		expect(await end).toMatchObject({ state: "stopped", stoppedBy: "timeout" });
+		expect(stateText({ ...(commands.get("bg1") as BackgroundCommand), ended: 2000, started: 0 }, 0)).toBe(
+			"stopped by its timeout after 2s",
+		);
+	});
+
 	it("says why a command could not start", async () => {
 		const { commands } = manager();
 		const started = commands.start({ ...spec("true"), shell: { shell: "/no/such/shell", args: [] } });

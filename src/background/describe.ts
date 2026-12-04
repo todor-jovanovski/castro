@@ -1,6 +1,6 @@
 // Background commands in words and lines, as the agent, its messages and the screens tell of them.
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import type { BackgroundCommand } from "./commands.ts";
+import type { BackgroundCommand, StoppedBy } from "./commands.ts";
 
 /** A length of time, briefly: 4s, 3m 12s, 1h 05m. */
 export function duration(ms: number): string {
@@ -11,6 +11,14 @@ export function duration(ms: number): string {
 	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+/** Who stopped a command, as the agent reads it: the agent is "you" to itself. */
+const STOPPED_BY: Record<StoppedBy, string> = {
+	you: "by the user",
+	agent: "by you",
+	timeout: "by its timeout",
+	quit: "as the agent quit",
+};
+
 /** How a command stands, briefly: running for 3m 12s, exited with code 1 after 4m 52s, stopped by you after 10s. */
 export function stateText(command: BackgroundCommand, now: number): string {
 	const took = duration((command.ended ?? now) - command.started);
@@ -20,7 +28,7 @@ export function stateText(command: BackgroundCommand, now: number): string {
 		case "exited":
 			return `exited with code ${command.exitCode} after ${took}`;
 		case "stopped":
-			return `stopped ${command.stoppedBy === "agent" ? "by you" : command.stoppedBy === "quit" ? "as the agent quit" : "by the user"} after ${took}`;
+			return `stopped ${STOPPED_BY[command.stoppedBy ?? "you"]} after ${took}`;
 		case "failed":
 			return `failed to start: ${command.error}`;
 	}

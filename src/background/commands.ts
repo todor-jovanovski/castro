@@ -20,6 +20,8 @@ import { StringDecoder } from "node:string_decoder";
 
 export type CommandState = "running" | "exited" | "stopped" | "failed";
 
+export type StoppedBy = "you" | "agent" | "timeout" | "quit";
+
 export interface BackgroundCommand {
 	/** Its id in this agent, as bg1. */
 	id: string;
@@ -30,8 +32,8 @@ export interface BackgroundCommand {
 	state: CommandState;
 	/** How it exited, when it did; a signal counts as 128 and the signal's number, as shells count it. */
 	exitCode?: number;
-	/** Who stopped it, when it was stopped. */
-	stoppedBy?: "you" | "agent" | "quit";
+	/** Who or what stopped it, when it was stopped: you, the agent, its timeout, or the agent quitting. */
+	stoppedBy?: StoppedBy;
 	/** Why it failed to start, when it did. */
 	error?: string;
 	/** The file holding all of its output. */
@@ -192,10 +194,10 @@ export class BackgroundCommands {
 	}
 
 	/**
-	 * Starts a command in the background. One that fails to start at once is returned as failed, and its end is told to
-	 * no one, since the caller says it did not start.
+	 * Starts a command in the background, stopping it once its timeout passes, if it has one. One that fails to start at
+	 * once is returned as failed, and its end is told to no one, since the caller says it did not start.
 	 */
-	start(spec: CommandSpec): BackgroundCommand {
+	start(spec: CommandSpec, timeoutSeconds?: number): BackgroundCommand {
 		const id = `bg${this.#next++}`;
 		if (!existsSync(spec.cwd)) {
 			return {
@@ -213,6 +215,11 @@ export class BackgroundCommands {
 			};
 		}
 		const entry = this.#spawn(spec, id, false);
+		if (timeoutSeconds !== undefined && entry.info.state === "running") {
+			const timer = setTimeout(() => void this.stop(id, "timeout"), timeoutSeconds * 1000);
+			timer.unref();
+			void entry.ended.then(() => clearTimeout(timer));
+		}
 		this.#changed();
 		return { ...entry.info };
 	}
@@ -482,7 +489,7 @@ export class BackgroundCommands {
 	}
 
 	/** Stops a command: asks it to end, and kills what is left of it a few seconds later. */
-	async stop(id: string, by: "you" | "agent" | "quit"): Promise<BackgroundCommand | undefined> {
+	async stop(id: string, by: StoppedBy): Promise<BackgroundCommand | undefined> {
 		const entry = this.#entries.get(id);
 		if (!entry || entry.foreground) return undefined;
 		const pid = entry.child?.pid;
