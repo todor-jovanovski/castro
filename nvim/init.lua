@@ -43,12 +43,15 @@ if step then
     io.stderr:write(tostring(result), "\n")
     return vim.cmd.cquit(1)
   end
-  -- Whole or not at all, since its being there says the step finished.
-  local partial = castro.output .. ".partial"
-  local file = assert(io.open(partial, "w"))
-  file:write(vim.json.encode(result))
-  file:close()
-  assert(vim.uv.fs_rename(partial, castro.output))
+  -- Whole or not at all, since its being there says the step finished. The installer of an older version, which
+  -- installs this one's plugins on castro update, asks for no result of some steps, judging them by the exit status.
+  if castro.output then
+    local partial = castro.output .. ".partial"
+    local file = assert(io.open(partial, "w"))
+    file:write(vim.json.encode(result))
+    file:close()
+    assert(vim.uv.fs_rename(partial, castro.output))
+  end
   return vim.cmd.qall({ bang = true })
 end
 

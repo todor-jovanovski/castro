@@ -23,7 +23,7 @@ local M = {}
 ---@field languages string[]? in "list-parsers", the languages whose parsers to list; all configured ones if empty
 ---@field sources table<string, string>? in "compile-parsers", each parser's checked source folder
 ---@field output string? in every mode but "editor-server", the file to write the step's result to, as JSON, once it has
---- finished
+--- finished; the installers of versions before 0.1.1 ask for none in "install-plugins" and "lock-plugins"
 
 ---@return castro.Neovim
 function M.setup()

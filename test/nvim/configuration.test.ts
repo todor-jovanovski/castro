@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
+import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { TestEditorServer } from "../support/editor-server.ts";
 import { castroNeovim, test } from "./fixtures.ts";
 
@@ -163,6 +165,27 @@ describe("Castro's Neovim beside yours", () => {
 			await editor.close();
 		} finally {
 			await server.stop();
+		}
+	});
+});
+
+describe("Castro's Neovim steps", () => {
+	// castro update runs the installer of the version you have, which installs the new version's plugins with the new
+	// version's configuration: 0.1.0's asks for no result of installing plugins, so a configuration that needs one hung.
+	test("quit when the installer of an older version asks for no result", { timeout: 30_000 }, async () => {
+		const editorHome = mkdtempSync(join(tmpdir(), "castro-old-step-"));
+		try {
+			const folders = { configHome: castroNeovim.configHome, plugins: castroNeovim.plugins, editorHome };
+			const env = neovimEnvironment(process.env, folders, "list-keys");
+			const ran = spawnSync(castroNeovim.neovim, ["--headless", "-u", neovimInit(folders.configHome)], {
+				env,
+				encoding: "utf8",
+				timeout: 20_000,
+			});
+			expect(ran.signal, ran.stderr).toBe(null);
+			expect(ran.stderr).not.toMatch(/E\d+:|Error/);
+		} finally {
+			rmSync(editorHome, { recursive: true, force: true });
 		}
 	});
 });
