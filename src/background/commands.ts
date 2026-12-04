@@ -79,6 +79,8 @@ const EXIT_STDIO_GRACE_MS = 100;
 const STOP_GRACE_MS = 3000;
 /** How often output tells the screens to draw again, at most. */
 const OUTPUT_CHANGE_MS = 100;
+/** How many ended commands the agent keeps, with their output, before it forgets the oldest. */
+const KEPT_ENDED = 50;
 
 interface Entry {
 	info: BackgroundCommand;
@@ -415,11 +417,18 @@ export class BackgroundCommands {
 		if (entry.foreground || entry.starting) return;
 		this.#changed();
 		for (const listener of this.#endListeners) listener({ ...entry.info });
+		this.#forgetOldest();
+	}
+
+	/** Forgets the oldest ended commands beyond those it keeps, with their logs. */
+	#forgetOldest(): void {
+		const ended = [...this.#entries.values()].filter((entry) => !entry.foreground && entry.info.state !== "running");
+		for (const entry of ended.slice(0, Math.max(0, ended.length - KEPT_ENDED))) this.#forget(entry);
 	}
 
 	#forget(entry: Entry): void {
 		this.#entries.delete(entry.info.id);
-		rmSync(entry.info.log, { force: true });
+		if (entry.info.log) rmSync(entry.info.log, { force: true });
 	}
 
 	/** The end of a command's output, as text. */

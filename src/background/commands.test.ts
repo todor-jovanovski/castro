@@ -136,6 +136,19 @@ describe("BackgroundCommands", () => {
 		expect(commands.moveForegroundToBackground()).toEqual([]);
 	});
 
+	it("forgets the oldest of the commands that ended, beyond the latest 50", async () => {
+		const { commands } = manager();
+		for (let index = 0; index < 52; index++) {
+			const end = ended(commands);
+			commands.start(spec("true"));
+			await end;
+		}
+		const ids = commands.list().map((command) => command.id);
+		expect(ids).toHaveLength(50);
+		expect(ids.at(-1)).toBe("bg3");
+		expect(commands.get("bg1")).toBeUndefined();
+	});
+
 	it("removes the logs of agents that are gone", () => {
 		const root = mkdtempSync("/tmp/castro-bg-");
 		roots.push(root);

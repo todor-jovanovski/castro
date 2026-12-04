@@ -129,6 +129,7 @@ class Header implements Component {
 			hint(key("app.suspend"), "suspend"),
 			hint("/sessions", "every open session"),
 			hint("/usage", "every subscription's limits"),
+			hint("↓ or /background", "commands in the background"),
 		];
 		const version = `${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, thisBuild())}${paint.fg(muted, ` · pi ${piVersion}`)}`;
 		const art = wordmark(paint, progress < 1 ? progress : undefined);
