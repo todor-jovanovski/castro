@@ -8,10 +8,11 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withoutRepositoryVariables } from "../../editor/workspace.ts";
 import { applyImports, type PackageInstaller } from "./apply.ts";
@@ -19,6 +20,7 @@ import { discoverImports, forScope } from "./discover.ts";
 import { promptFromClaudeCommand } from "./discover-claude.ts";
 import type { ImportAction, ImportItem, ImportPaths, ImportPlan } from "./model.ts";
 import { dueOffer, recordOffers } from "./offers.ts";
+import { importSessions, sessionsToImport } from "./sessions.ts";
 
 let root: string;
 let paths: ImportPaths;
@@ -368,14 +370,14 @@ describe("applyImports", () => {
 		expect(statSync(to).mode & 0o777).toBe(0o600);
 	});
 
-	it("copies folders over what is there, converts commands and adds only new sessions", async () => {
+	it("copies folders over what is there, converts commands and adds new sessions", async () => {
 		write({
 			"pi/skills/a/SKILL.md": "new",
 			"castro/skills/a/old.md": "old",
 			"claude/commands/x.md": "---\nmodel: opus\n---\nDo x\n",
-			"pi/sessions/--p--/one.jsonl": "pi one",
-			"pi/sessions/--p--/two.jsonl": "pi two",
-			"castro/sessions/--p--/one.jsonl": "castro one",
+			"pi/sessions/--p--/one.jsonl": "pi one\n",
+			"pi/sessions/--p--/two.jsonl": "pi two\n",
+			"castro/sessions/--p--/one.jsonl": "castro one\n",
 		});
 		await applyImports(
 			[
@@ -392,8 +394,8 @@ describe("applyImports", () => {
 		expect(existsSync(join(root, "castro/skills/a/old.md"))).toBe(false);
 		expect(readFileSync(join(root, "castro/skills/a/SKILL.md"), "utf8")).toBe("new");
 		expect(readFileSync(join(root, "castro/prompts/x.md"), "utf8")).toBe("Do x\n");
-		expect(readFileSync(join(root, "castro/sessions/--p--/one.jsonl"), "utf8")).toBe("castro one");
-		expect(readFileSync(join(root, "castro/sessions/--p--/two.jsonl"), "utf8")).toBe("pi two");
+		expect(readFileSync(join(root, "castro/sessions/--p--/one.jsonl"), "utf8")).toBe("castro one\n");
+		expect(readFileSync(join(root, "castro/sessions/--p--/two.jsonl"), "utf8")).toBe("pi two\n");
 	});
 
 	it("installs packages last, and reports what failed without stopping the rest", async () => {
@@ -412,6 +414,85 @@ describe("applyImports", () => {
 		expect(installed).toEqual(["npm:a@1.0.0"]);
 		expect(report.imported).toEqual(["Package npm:a"]);
 		expect(report.failed.map((failure) => failure.title)).toEqual(["Missing file", "Package npm:b"]);
+	});
+});
+
+describe("importing pi's sessions", () => {
+	const piSession = (name: string) => join(root, "pi/sessions/--p--", name);
+	const castroSession = (name: string) => join(root, "castro/sessions/--p--", name);
+	const found = () =>
+		sessionsToImport(join(root, "pi/sessions"), join(root, "castro/sessions")).map((session) => ({
+			name: basename(session.from),
+			continued: session.continued,
+		}));
+	const importAll = () => importSessions(join(root, "pi/sessions"), join(root, "castro/sessions"));
+
+	it("brings over sessions Castro lacks and those pi continued after an earlier import, and keeps Castro's own", () => {
+		write({
+			"pi/sessions/--p--/new.jsonl": '{"type":"session"}\n{"n":1}\n',
+			"pi/sessions/--p--/same.jsonl": '{"type":"session"}\n',
+			"castro/sessions/--p--/same.jsonl": '{"type":"session"}\n',
+			"pi/sessions/--p--/went-on-in-pi.jsonl": '{"type":"session"}\n{"n":1}\n',
+			"castro/sessions/--p--/went-on-in-pi.jsonl": '{"type":"session"}\n',
+			"pi/sessions/--p--/went-on-in-both.jsonl": '{"type":"session"}\n{"pi":1}\n{"pi":2}\n',
+			"castro/sessions/--p--/went-on-in-both.jsonl": '{"type":"session"}\n{"castro":1}\n',
+			"pi/sessions/--p--/went-on-in-castro.jsonl": '{"type":"session"}\n',
+			"castro/sessions/--p--/went-on-in-castro.jsonl": '{"type":"session"}\n{"castro":1}\n',
+			"pi/sessions/--p--/notes.txt": "not a session\n",
+		});
+		expect(found()).toEqual([
+			{ name: "new.jsonl", continued: false },
+			{ name: "went-on-in-pi.jsonl", continued: true },
+		]);
+
+		importAll();
+		expect(readFileSync(castroSession("new.jsonl"), "utf8")).toBe('{"type":"session"}\n{"n":1}\n');
+		expect(readFileSync(castroSession("went-on-in-pi.jsonl"), "utf8")).toBe('{"type":"session"}\n{"n":1}\n');
+		expect(readFileSync(castroSession("went-on-in-both.jsonl"), "utf8")).toBe('{"type":"session"}\n{"castro":1}\n');
+		expect(readFileSync(castroSession("went-on-in-castro.jsonl"), "utf8")).toBe('{"type":"session"}\n{"castro":1}\n');
+		expect(existsSync(castroSession("notes.txt"))).toBe(false);
+		expect(found()).toEqual([]);
+	});
+
+	it("leaves out an entry pi is still writing, and brings it over once pi has finished it", () => {
+		write({
+			"pi/sessions/--p--/open.jsonl": '{"type":"session"}\n{"n":',
+			"pi/sessions/--p--/started.jsonl": '{"type":',
+		});
+		expect(found()).toEqual([{ name: "open.jsonl", continued: false }]);
+		importAll();
+		expect(readFileSync(castroSession("open.jsonl"), "utf8")).toBe('{"type":"session"}\n');
+		expect(found()).toEqual([]);
+
+		write({ "pi/sessions/--p--/open.jsonl": '{"type":"session"}\n{"n":1}\n' });
+		expect(found()).toEqual([{ name: "open.jsonl", continued: true }]);
+		importAll();
+		expect(readFileSync(castroSession("open.jsonl"), "utf8")).toBe('{"type":"session"}\n{"n":1}\n');
+	});
+
+	it("keeps pi's modification time, by which pi finds the session to continue", () => {
+		write({ "pi/sessions/--p--/old.jsonl": '{"type":"session"}\n' });
+		const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+		utimesSync(piSession("old.jsonl"), lastWeek, lastWeek);
+		importAll();
+		expect(statSync(castroSession("old.jsonl")).mtimeMs).toBe(statSync(piSession("old.jsonl")).mtimeMs);
+	});
+
+	it("offers only the sessions there are to bring over, and says which went on in pi", () => {
+		paths = { ...paths, piAgentDir: join(root, "pi"), castroAgentDir: join(root, "castro") };
+		write({
+			"pi/sessions/--p--/same.jsonl": '{"type":"session"}\n',
+			"castro/sessions/--p--/same.jsonl": '{"type":"session"}\n',
+		});
+		expect(discoverImports(paths).items.some((found) => found.id === "pi-you-sessions")).toBe(false);
+
+		write({
+			"pi/sessions/--p--/new.jsonl": '{"type":"session"}\n',
+			"pi/sessions/--p--/same.jsonl": '{"type":"session"}\n{"n":1}\n',
+		});
+		const sessions = item(discoverImports(paths), "pi-you-sessions");
+		expect(sessions).toMatchObject({ ticked: false, title: "Sessions (2, 1 KB)" });
+		expect(sessions.detail).toContain("One of them came over before and went on in pi since");
 	});
 });
 

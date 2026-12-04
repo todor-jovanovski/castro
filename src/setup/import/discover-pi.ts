@@ -1,13 +1,14 @@
 // What a pi setup holds, for you (pi's folder) or for one project (its .pi folder), as items to import into Castro's
 // folder or the project's .castro folder.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { type JsonObject, readJsonObject } from "../json-file.ts";
-import { formatSize, isDirectory, isInside, listVisible, sameContent, sizeOf } from "./files.ts";
+import { formatSize, isDirectory, isInside, listVisible, sameContent } from "./files.ts";
 import type { ImportItem, ImportPaths, ImportPlan, ImportScope, PackageEntry } from "./model.ts";
+import { sessionsToImport } from "./sessions.ts";
 
 /** The context files pi reads from its folder for every project, in the order it looks for them. */
 export const CONTEXT_FILE_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
@@ -406,14 +407,25 @@ function discoverMcpSignIns(from: string, to: string, add: Add, plan: ImportPlan
 
 function discoverSessions(from: string, to: string, add: Add): void {
 	const sessions = join(from, "sessions");
-	const folders = listVisible(sessions).filter((name) => isDirectory(join(sessions, name)));
-	if (folders.length === 0) return;
-	const count = folders.reduce((total, folder) => total + readdirSync(join(sessions, folder)).length, 0);
+	const target = join(to, "sessions");
+	const found = sessionsToImport(sessions, target);
+	if (found.length === 0) return;
+	const size = found.reduce((total, session) => total + session.size, 0);
+	const continued = found.filter((session) => session.continued).length;
 	add({
 		key: "sessions",
-		title: `Sessions (${count}, ${formatSize(sizeOf(sessions))})`,
-		detail: "Copies pi's sessions beside Castro's, so castro --resume finds them; sessions Castro has are kept.",
+		title: `Sessions (${found.length}, ${formatSize(size)})`,
+		detail: [
+			"Copies pi's sessions beside Castro's, so castro --resume finds them; one continued in Castro stays as it is.",
+			continued === 0
+				? undefined
+				: continued === 1
+					? "One of them came over before and went on in pi since; it is brought up to date."
+					: `${continued} of them came over before and went on in pi since; they are brought up to date.`,
+		]
+			.filter(Boolean)
+			.join(" "),
 		ticked: false,
-		action: { kind: "sessions", from: sessions, to: join(to, "sessions") },
+		action: { kind: "sessions", from: sessions, to: target },
 	});
 }

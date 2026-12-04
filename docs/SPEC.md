@@ -86,6 +86,8 @@ The folders of a major version no installed version runs any more are removed: y
     A local package is loaded from where it is, or from Castro's copy when it lives in pi's folder.
   - The files packages keep in pi's folder come along: everything there that is not pi's own.
   - Settings come without pi's own records, and without `npmCommand` (Castro installs packages with its own npm) and `sessionDir` (Castro keeps its sessions apart).
+  - Sessions come over with the entries pi has finished writing and pi's modification time, by which pi finds the session to continue in a folder.
+    A session Castro does not have is copied, one pi continued after an earlier import is brought up to date, and one continued in Castro stays as Castro has it.
 - From Claude Code: skills, MCP servers, slash commands as prompt templates, and your `~/.claude/CLAUDE.md`, for yourself and from a project's `.claude` folder and `.mcp.json`.
   - Skills linked from `~/.agents/skills` are left alone, since Castro loads that store itself, as are the skills Claude Code syncs from your claude.ai account.
   - MCP servers that use SSE are left out, because pi does not support it.

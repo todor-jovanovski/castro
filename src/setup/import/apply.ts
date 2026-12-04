@@ -1,21 +1,11 @@
 // Imports the ticked items, each on its own, so one that fails leaves the others imported.
-import {
-	chmodSync,
-	copyFileSync,
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { type JsonObject, updateJsonObject } from "../json-file.ts";
 import { promptFromClaudeCommand } from "./discover-claude.ts";
-import { isDirectory, listVisible } from "./files.ts";
+import { isDirectory } from "./files.ts";
 import type { ImportAction, ImportItem } from "./model.ts";
+import { importSessions } from "./sessions.ts";
 
 export interface ImportReport {
 	imported: string[];
@@ -107,7 +97,7 @@ function applyAction(action: Exclude<ImportAction, { kind: "package" }>): void {
 			rmSync(action.from);
 			return;
 		case "sessions":
-			copyNewSessions(action.from, action.to);
+			importSessions(action.from, action.to);
 			return;
 	}
 }
@@ -132,17 +122,4 @@ function copyReplacing(from: string, to: string): void {
 	rmSync(to, { recursive: true, force: true });
 	if (isDirectory(from)) cpSync(from, to, { recursive: true, dereference: true });
 	else copyFileSync(from, to);
-}
-
-/** Copies each session file the target does not have, keeping pi's folder per working directory. */
-function copyNewSessions(from: string, to: string): void {
-	for (const folder of listVisible(from)) {
-		const source = join(from, folder);
-		if (!isDirectory(source)) continue;
-		mkdirSync(join(to, folder), { recursive: true });
-		for (const file of readdirSync(source)) {
-			const target = join(to, folder, file);
-			if (!existsSync(target)) cpSync(join(source, file), target, { recursive: true });
-		}
-	}
 }
