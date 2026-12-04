@@ -2,12 +2,13 @@
 // of itself in ~/.castro/open-sessions, <pid>.json, and takes commands on a socket of its own, so the orchestrator
 // lists every open session with its state, and stops it or sends it a message. A record goes when its agent quits,
 // and one an agent left behind, as when it was killed, goes once a reader finds its process gone.
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { processExists } from "../processes.ts";
-import { isRunningCastro } from "../setup/running.ts";
+import { PROCESS_TITLE } from "../setup/running.ts";
 import { socketPath } from "../socket-paths.ts";
 
 /**
@@ -69,37 +70,87 @@ export function readOpenSession(file: string): OpenSessionRecord | undefined {
 	}
 }
 
+/** A process as macOS lists it: its command, which is castro's title for an agent, and when it started. */
+export interface ProcessFacts {
+	command: string;
+	/** In milliseconds since the epoch. */
+	started: number;
+}
+
+/** What macOS says of some pids, in one ps, without blocking; a pid that is gone is left out. */
+export async function processFacts(pids: readonly number[]): Promise<Map<number, ProcessFacts>> {
+	const facts = new Map<number, ProcessFacts>();
+	if (pids.length === 0) return facts;
+	const listed = await new Promise<string>((resolve) =>
+		execFile(
+			"/bin/ps",
+			["-o", "pid=,lstart=,comm=", "-p", pids.join(",")],
+			{ env: { ...process.env, LC_ALL: "C" }, timeout: 5000 },
+			// ps exits 1 when one of the pids is gone, and lists the rest.
+			(_error, stdout) => resolve(stdout ?? ""),
+		),
+	);
+	for (const line of listed.split("\n")) {
+		const match = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.+)$/.exec(line);
+		if (!match) continue;
+		const started = Date.parse(match[2] ?? "");
+		if (!Number.isNaN(started)) facts.set(Number(match[1]), { command: (match[3] ?? "").trim(), started });
+	}
+	return facts;
+}
+
 /**
- * Tells live agents from records left behind. Asking macOS what a pid runs, and since when, costs two processes, so a
- * record found live once is trusted while its pid exists: a pid is not reused while its process lives.
+ * Tells live agents from records left behind. Whether a pid exists costs nothing to ask, but whether it is the castro
+ * that wrote a record, rather than one that reused its pid, costs a ps, so a record's agent is confirmed once, for
+ * every record at a time, in the background, and trusted while its pid exists, since a pid is not reused while its
+ * process lives. Until then, a record whose pid exists counts as open.
  */
 export class Liveness {
 	readonly #confirmed = new Set<string>();
-	readonly #isCastro: (pid: number, since: number) => boolean;
+	readonly #dead = new Set<string>();
+	readonly #facts: typeof processFacts;
 	readonly #exists: (pid: number) => boolean;
 
-	constructor(isCastro = isRunningCastro, exists = processExists) {
-		this.#isCastro = isCastro;
+	constructor(facts = processFacts, exists = processExists) {
+		this.#facts = facts;
 		this.#exists = exists;
 	}
 
 	isLive(record: OpenSessionRecord): boolean {
-		const key = `${record.pid}@${record.started}`;
-		if (this.#confirmed.has(key)) {
-			if (this.#exists(record.pid)) return true;
-			this.#confirmed.delete(key);
-			return false;
-		}
-		if (!this.#isCastro(record.pid, record.started)) return false;
-		this.#confirmed.add(key);
-		return true;
+		const key = keyOf(record);
+		if (this.#dead.has(key)) return false;
+		if (this.#exists(record.pid)) return true;
+		this.#confirmed.delete(key);
+		return false;
 	}
+
+	/** Asks about the records not yet confirmed; says which are another program's, or another castro's, pid. */
+	async confirm(records: readonly OpenSessionRecord[]): Promise<OpenSessionRecord[]> {
+		const asked = records.filter((record) => !this.#confirmed.has(keyOf(record)) && !this.#dead.has(keyOf(record)));
+		if (asked.length === 0) return [];
+		const facts = await this.#facts(asked.map((record) => record.pid));
+		const dead: OpenSessionRecord[] = [];
+		for (const record of asked) {
+			const fact = facts.get(record.pid);
+			// ps gives whole seconds.
+			const live = fact?.command === PROCESS_TITLE && fact.started <= record.started + 1000;
+			if (live) this.#confirmed.add(keyOf(record));
+			else {
+				this.#dead.add(keyOf(record));
+				dead.push(record);
+			}
+		}
+		return dead;
+	}
+}
+
+function keyOf(record: OpenSessionRecord): string {
+	return `${record.pid}@${record.started}`;
 }
 
 const sharedLiveness = new Liveness();
 
-/** The records of every open session, forgetting those whose agent is gone. */
-export function openSessions(home: string = homedir(), liveness: Liveness = sharedLiveness): OpenSessionRecord[] {
+function readOpenSessions(home: string): OpenSessionRecord[] {
 	const dir = openSessionsDir(home);
 	let entries: string[];
 	try {
@@ -107,17 +158,31 @@ export function openSessions(home: string = homedir(), liveness: Liveness = shar
 	} catch {
 		return [];
 	}
+	// One being written is read whole or not at all, and one that is unreadable is left to its agent.
+	return entries.flatMap((entry) => (/^\d+\.json$/.test(entry) ? (readOpenSession(join(dir, entry)) ?? []) : []));
+}
+
+/**
+ * The records of every open session, forgetting those whose process is gone; cheap enough to call on every change, as
+ * it asks macOS only whether each pid exists. confirmOpenSessions tells the agents from pids reused since.
+ */
+export function openSessions(home: string = homedir(), liveness: Liveness = sharedLiveness): OpenSessionRecord[] {
 	const open: OpenSessionRecord[] = [];
-	for (const entry of entries) {
-		const pid = /^(\d+)\.json$/.exec(entry)?.[1];
-		if (!pid) continue;
-		const record = readOpenSession(join(dir, entry));
-		// One being written is read whole or not at all, and one that is unreadable is left to its agent.
-		if (!record) continue;
+	for (const record of readOpenSessions(home)) {
 		if (liveness.isLive(record)) open.push(record);
 		else forgetOpenSession(record, home);
 	}
 	return open;
+}
+
+/** Confirms the open sessions' agents not yet confirmed, forgetting the records of pids reused; says if any went. */
+export async function confirmOpenSessions(
+	home: string = homedir(),
+	liveness: Liveness = sharedLiveness,
+): Promise<boolean> {
+	const dead = await liveness.confirm(openSessions(home, liveness));
+	for (const record of dead) forgetOpenSession(record, home);
+	return dead.length > 0;
 }
 
 /** Removes a record whose agent is gone, unless a new agent with the same pid has replaced it meanwhile. */

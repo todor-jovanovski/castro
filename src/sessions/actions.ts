@@ -15,21 +15,24 @@ export interface Went {
 	said: string;
 }
 
-/** The command that resumes a session once its agent quits. */
-export function resumeCommand(record: OpenSessionRecord): string {
-	const target = record.session.file ?? record.session.id;
-	return `castro --session ${/^[\w./~:@+-]+$/.test(target) ? target : `'${target.replaceAll("'", "'\\''")}'`}`;
+/** The command that resumes a session once its agent quits, or undefined for one kept only in memory. */
+export function resumeCommand(record: OpenSessionRecord): string | undefined {
+	const file = record.session.file;
+	if (!file) return undefined;
+	return `castro --session ${/^[\w./~:@+-]+$/.test(file) ? file : `'${file.replaceAll("'", "'\\''")}'`}`;
+}
+
+/** What to say of a session outside herdr, which has no pane to go to. */
+export function outsideHerdr(record: OpenSessionRecord): string {
+	const resume = resumeCommand(record);
+	const runs = `"${titleOf(record)}" runs outside herdr, as pid ${record.pid} in ${record.cwd}`;
+	return resume ? `${runs}; once it quits, ${resume} resumes it` : `${runs}, kept only in memory`;
 }
 
 /** Goes to a session's herdr pane, focused in every client of its herdr session, which moves to its workspace. */
 export async function goToSession(record: OpenSessionRecord, env: NodeJS.ProcessEnv = process.env): Promise<Went> {
 	const herdr = record.herdr;
-	if (!herdr) {
-		return {
-			there: false,
-			said: `It runs outside herdr, as pid ${record.pid}; once it quits, ${resumeCommand(record)} resumes it`,
-		};
-	}
+	if (!herdr) return { there: false, said: outsideHerdr(record) };
 	// herdr session delete removes the folder holding its socket.
 	if (!existsSync(dirname(herdr.session))) return { there: false, said: "Its herdr session is gone" };
 	const api = new HerdrApi(herdr.session, 3000);

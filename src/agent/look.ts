@@ -49,6 +49,18 @@ function homePath(path: string, home: string = homedir()): string {
 	return inside && !inside.startsWith(`..${sep}`) && inside !== ".." && !isAbsolute(inside) ? `~/${inside}` : path;
 }
 
+/**
+ * Whether a model's requests count against a subscription, whose limit windows the footer shows, as pi's footer tells:
+ * a subscription login, or Kimi Coding's, which is a subscription behind an API key.
+ */
+function onSubscription(ctx: ExtensionContext, model: NonNullable<ExtensionContext["model"]>): boolean {
+	if (model.provider === "kimi-coding") return true;
+	return (
+		ctx.modelRegistry.isUsingOAuth(model) &&
+		ctx.modelRegistry.getProvider(model.provider)?.auth.oauth?.isSubscription === true
+	);
+}
+
 /** Joins parts left and right on one line of a width, cutting the right side first. */
 function spread(left: string, right: string, width: number): string {
 	const leftWidth = visibleWidth(left);
@@ -275,7 +287,7 @@ class Footer implements Component {
 		const share = usage?.percent === null || usage?.percent === undefined ? undefined : usage.percent / 100;
 		if (share !== undefined) this.#frames.until(this.#contextGlide.set(share, now));
 		const totals = this.#totals.of(ctx);
-		const subscription = model ? ctx.modelRegistry.isUsingOAuth(model) : false;
+		const subscription = model ? onSubscription(ctx, model) : false;
 		const spend = [
 			totals.input ? `↑${tokens(totals.input)}` : "",
 			totals.output ? `↓${tokens(totals.output)}` : "",
@@ -284,7 +296,7 @@ class Footer implements Component {
 		]
 			.filter(Boolean)
 			.join(" ");
-		// Limit windows belong to subscription logins; an API key's session has none, whatever other agents learned.
+		// Limit windows belong to subscriptions; an API key's session has none, whatever other agents learned.
 		const windows = subscription ? this.#windows(model?.provider) : [];
 		const meterLine = (barWidth: number, resets: boolean, withSpend: boolean) => {
 			const parts = barWidth > 0 ? this.#meters.render(paint, windows, now, { barWidth, resets }) : [];

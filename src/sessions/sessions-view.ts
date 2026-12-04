@@ -278,23 +278,25 @@ export class SessionsView implements Component {
 	#header(paint: Paint, width: number, now: number): string[] {
 		const { iris, subtle, muted, highlightMed } = paint.colors;
 		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "sessions")}`;
-		const meters = this.#limits.flatMap((limits) => {
+		const shown = this.#limits.flatMap((limits) => {
 			const windows = limits.windows.filter((window) => window.kind !== "other");
-			if (windows.length === 0) return [];
-			const name = this.#limits.length > 1 ? `${paint.fg(muted, limits.provider)} ` : "";
-			return [name + this.#meters.render(paint, windows, now, { barWidth: 10, resets: true }).join("   ")];
+			return windows.length > 0 ? [{ provider: limits.provider, windows }] : [];
 		});
-		const right = meters.join("    ");
-		const top =
-			visibleWidth(title) + 4 + visibleWidth(right) <= width
-				? title + " ".repeat(width - visibleWidth(title) - visibleWidth(right) - 1) + right
-				: title;
-		const lines = [top];
-		if (visibleWidth(title) + 4 + visibleWidth(right) > width && right) {
-			// Too narrow for both on one line: the meters get a line of their own, one per window if need be.
-			for (const limits of this.#limits) {
-				for (const meter of this.#meters.render(paint, limits.windows, now, { barWidth: 8, resets: true })) {
-					lines.push(`   ${meter}`);
+		const named = (provider: string) => (shown.length > 1 ? `${paint.fg(muted, provider)} ` : "");
+		const right = shown
+			.map(
+				({ provider, windows }) =>
+					named(provider) +
+					this.#meters.render(paint, windows, now, { barWidth: 10, resets: true, scope: provider }).join("   "),
+			)
+			.join("    ");
+		const fits = visibleWidth(title) + 4 + visibleWidth(right) <= width;
+		const lines = [fits ? title + " ".repeat(width - visibleWidth(title) - visibleWidth(right) - 1) + right : title];
+		if (!fits) {
+			// Too narrow for both on one line: each window gets a line of its own.
+			for (const { provider, windows } of shown) {
+				for (const meter of this.#meters.render(paint, windows, now, { barWidth: 8, resets: true, scope: provider })) {
+					lines.push(`   ${named(provider)}${meter}`);
 				}
 			}
 		}

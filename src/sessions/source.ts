@@ -1,9 +1,10 @@
 // What the orchestrator shows, read from the files agents share: their open sessions' records and the limit windows
-// they learned. It watches both folders, and checks every second for agents that are gone, which leave no event.
+// they learned. It watches both folders, and checks every second for agents that are gone, which leave no event; each
+// read asks only whether the agents' pids exist, and which castro has each pid is confirmed in the background.
 import { mkdirSync, readdirSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { limitWindowsDir, type ProviderLimits, readProviderLimits } from "../usage/limit-windows.ts";
-import { openSessions, openSessionsDir } from "./open-sessions.ts";
+import { confirmOpenSessions, openSessions, openSessionsDir } from "./open-sessions.ts";
 import type { SessionsSource } from "./sessions-view.ts";
 
 const SWEEP_MS = 1000;
@@ -29,12 +30,21 @@ export function fileSessionsSource(home: string = homedir()): SessionsSource {
 		sessions: () => openSessions(home),
 		limits: () => providerLimits(home),
 		watch(changed) {
+			let stopped = false;
+			// What changed shows at once; an agent that turns out to be gone, as macOS confirms in the background, goes then.
+			const refresh = () => {
+				if (stopped) return;
+				changed();
+				void confirmOpenSessions(home).then((went) => {
+					if (went && !stopped) changed();
+				});
+			};
 			let pending: NodeJS.Timeout | undefined;
 			const soon = () => {
 				if (pending) return;
 				pending = setTimeout(() => {
 					pending = undefined;
-					changed();
+					refresh();
 				}, SETTLE_MS);
 			};
 			const watchers = [openSessionsDir(home), limitWindowsDir(home)].flatMap((dir) => {
@@ -48,8 +58,12 @@ export function fileSessionsSource(home: string = homedir()): SessionsSource {
 					return [];
 				}
 			});
-			const sweep = setInterval(changed, SWEEP_MS);
+			const sweep = setInterval(refresh, SWEEP_MS);
+			void confirmOpenSessions(home).then((went) => {
+				if (went && !stopped) changed();
+			});
 			return () => {
+				stopped = true;
 				clearTimeout(pending);
 				clearInterval(sweep);
 				for (const watcher of watchers) watcher.close();

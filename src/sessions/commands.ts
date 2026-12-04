@@ -16,6 +16,7 @@ export type SessionAnswer = { ok: true; said: string; record?: OpenSessionRecord
 /** How long an agent may take to answer before the orchestrator says it is not answering. */
 export const ANSWER_TIMEOUT_MS = 5000;
 const MAX_LINE_BYTES = 1024 * 1024;
+const IDLE_CONNECTION_MS = 30_000;
 
 /** Sends one command to an open session and resolves with its answer; never rejects. */
 export function sendSessionCommand(
@@ -77,6 +78,8 @@ function answerConnection(
 ): void {
 	let buffered = "";
 	connection.on("error", () => connection.destroy());
+	// A client that says nothing for a while is gone, or never meant to ask.
+	connection.setTimeout(IDLE_CONNECTION_MS, () => connection.destroy());
 	connection.setEncoding("utf8").on("data", (data: string) => {
 		buffered += data;
 		if (buffered.length > MAX_LINE_BYTES) {
@@ -93,22 +96,28 @@ function answerConnection(
 	});
 }
 
+/** The command a line asks for, or why it is none; anything else a client sends must never reach the agent. */
+function parseCommand(line: string): SessionCommand | string {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(line);
+	} catch {
+		return "A command is one line of JSON";
+	}
+	const { command, text } = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<string, unknown>;
+	if (command === "stop" || command === "record") return { command };
+	if (command !== "message") return `There is no command ${String(command)}`;
+	if (typeof text !== "string" || !text.trim()) return "A message needs some text";
+	return { command, text };
+}
+
+/** Answers one line; never rejects, so no client can make the agent's process fail. */
 async function answer(
 	line: string,
 	handle: (command: SessionCommand) => Promise<SessionAnswer> | SessionAnswer,
 ): Promise<SessionAnswer> {
-	let command: SessionCommand;
-	try {
-		command = JSON.parse(line) as SessionCommand;
-	} catch {
-		return { ok: false, error: "A command is one line of JSON" };
-	}
-	if (command.command === "message" && (typeof command.text !== "string" || !command.text.trim())) {
-		return { ok: false, error: "A message needs some text" };
-	}
-	if (!["stop", "message", "record"].includes(command.command)) {
-		return { ok: false, error: `There is no command ${String((command as { command?: unknown }).command)}` };
-	}
+	const command = parseCommand(line);
+	if (typeof command === "string") return { ok: false, error: command };
 	try {
 		return await handle(command);
 	} catch (error) {

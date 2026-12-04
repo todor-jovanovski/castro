@@ -2,8 +2,8 @@
 // --list, one line per open session.
 import { getTerminalColorMode, ProcessTerminal, type TerminalColors, TuiAltScreen } from "@earendil-works/pi-tui";
 import { log } from "../log.ts";
-import { goToSession, resumeCommand, sessionActions } from "../sessions/actions.ts";
-import { openSessions } from "../sessions/open-sessions.ts";
+import { goToSession, outsideHerdr, sessionActions } from "../sessions/actions.ts";
+import { confirmOpenSessions, openSessions } from "../sessions/open-sessions.ts";
 import { listLines } from "../sessions/overview.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";
 import { fileSessionsSource } from "../sessions/source.ts";
@@ -26,6 +26,7 @@ export async function runSessions(args: string[]): Promise<void> {
 		return;
 	}
 	if (args.includes("--list") || !process.stdin.isTTY || !process.stdout.isTTY) {
+		await confirmOpenSessions();
 		const lines = listLines(openSessions());
 		console.log(lines.length > 0 ? lines.join("\n") : "No open sessions.");
 		return;
@@ -59,8 +60,8 @@ async function showSessions(): Promise<void> {
 			const went = await goToSession(record);
 			if (went.there) return { close: true };
 			if (!record.herdr) {
-				// Outside herdr there is no pane to go to: what resumes it is printed as you leave.
-				printed = `"${record.session.title ?? "New session"}" runs as pid ${record.pid} in ${record.cwd}.\nOnce it quits, this resumes it:\n  ${resumeCommand(record)}`;
+				// Outside herdr there is no pane to go to: what resumes it is printed as you leave, to copy.
+				printed = outsideHerdr(record);
 				return { close: true };
 			}
 			return { close: false, said: went.said };

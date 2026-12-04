@@ -2,7 +2,7 @@
 // while you work in another, and open the orchestrator.
 import { mkdirSync, watch } from "node:fs";
 import { homedir } from "node:os";
-import { openSessions, openSessionsDir } from "../sessions/open-sessions.ts";
+import { confirmOpenSessions, openSessions, openSessionsDir } from "../sessions/open-sessions.ts";
 
 /** How often agents that are gone, which leave no event, are noticed. */
 const SWEEP_MS = 5000;
@@ -13,6 +13,7 @@ export class Elsewhere {
 	readonly #onChange: () => void;
 	readonly #stop: () => void;
 	#waiting = 0;
+	#disposed = false;
 
 	constructor(onChange: () => void, home: string = homedir()) {
 		this.#home = home;
@@ -51,10 +52,20 @@ export class Elsewhere {
 	}
 
 	dispose(): void {
+		this.#disposed = true;
 		this.#stop();
 	}
 
+	/** Counts again at once, and again once macOS has confirmed the agents, in the background, so the agent never waits. */
 	#count(): void {
+		if (this.#disposed) return;
+		this.#recount();
+		void confirmOpenSessions(this.#home).then((went) => {
+			if (went && !this.#disposed) this.#recount();
+		});
+	}
+
+	#recount(): void {
 		const waiting = openSessions(this.#home).filter(
 			(record) => record.pid !== process.pid && record.state === "waiting",
 		).length;

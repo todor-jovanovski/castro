@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import type { Server } from "node:net";
+import { createConnection, type Server } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type SessionCommand, sendSessionCommand, serveSessionCommands } from "./commands.ts";
@@ -47,6 +47,22 @@ describe("session commands", () => {
 			ok: false,
 			error: "There is no command quit",
 		});
+	});
+
+	it("answers anything else a client sends without asking the agent", async () => {
+		const socket = await serve(() => {
+			throw new Error("asked");
+		});
+		for (const line of ["null", "42", '"stop"', "{}", "not json"]) {
+			const answer = await new Promise<string>((resolve) => {
+				const connection = createConnection(socket, () => connection.write(`${line}\n`));
+				connection.setEncoding("utf8").once("data", (data: string) => {
+					connection.destroy();
+					resolve(data.trim());
+				});
+			});
+			expect(JSON.parse(answer), line).toMatchObject({ ok: false });
+		}
 	});
 
 	it("passes on what the agent failed with", async () => {

@@ -9,6 +9,8 @@ export interface MeterOptions {
 	barWidth: number;
 	/** Whether to say when each window resets. */
 	resets: boolean;
+	/** What the windows belong to, such as their provider, when windows of several are shown at once. */
+	scope?: string;
 }
 
 /** Draws limit windows, each bar gliding from the number it showed to the next. */
@@ -25,7 +27,7 @@ export class LimitMeters {
 		return windows.map((stored) => {
 			const window = windowAt(stored, now);
 			const share = window.used / 100;
-			const key = `${window.kind}:${window.label}`;
+			const key = `${options.scope ?? ""}:${window.kind}:${window.label}`;
 			let glide = this.#glides.get(key);
 			if (!glide) {
 				// A meter appears empty and fills to its number, once.
