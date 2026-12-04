@@ -507,7 +507,7 @@ Each phase ends with its tests passing at every level it touches.
 ### Phase 0: prove the risky assumptions
 
 Short, throwaway experiments; each records its finding in this specification or an ADR.
-Their code lives in `experiments/` until Phase 1 replaces it.
+Their code lived in `experiments/` until Phase 1 replaced it, and stays in the repository's history up to commit `82591eb`; experiment 5's lives there while it runs.
 
 1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
    If they do not, the starter keymap moves to Ctrl+Alt shortcuts.
@@ -522,7 +522,7 @@ Their code lives in `experiments/` until Phase 1 replaces it.
 
 #### Findings
 
-Experiment 3 is done, on a work solution of 115 projects and 2,420 C# files, with Roslyn's language server 5.15 through roslyn.nvim ([experiments/03-roslyn](../experiments/03-roslyn/)).
+Experiment 3 is done, on a work solution of 115 projects and 2,420 C# files, with Roslyn's language server 5.15 through roslyn.nvim.
 One private package could not be restored, so a quarter of the projects had an unresolved reference.
 
 - Roslyn attaches about 2 s after the first C# file loads, and the solution finishes loading 35 to 55 s after that.
@@ -539,7 +539,7 @@ One private package could not be restored, so a quarter of the projects had an u
 - Loading a file that another Neovim has open stops at the swap-file warning (E325), so the editor server must load files for the agent without swap files.
 - The `neovim` npm client replaces the global `console` when it connects, so Castro cannot use it inside pi's process; a small msgpack-RPC client over the socket is enough.
 
-Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
+Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 and pi 1.6.1.
 
 - With `enable_kitty_keyboard` on in WezTerm, Cmd chords reach pi in both of its TUI modes, and Neovim attached with `--remote-ui` in normal, insert and visual mode, so the Ctrl+Alt fallback was not needed for them to arrive; milestone 6 moved to it for other reasons ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
 - herdr bindings on Cmd chords work and keep the key from the app, so global shortcuts can be Cmd chords too.
@@ -552,7 +552,7 @@ Experiments 1 and 2 are done, on WezTerm 20240203, herdr 0.9.4, Neovim 0.12.4 an
 - Registering a herdr plugin applies to every herdr session of the user, whatever its config file, so a test session's plugin is active in the main session too.
 - A hit-enter prompt in any editor attached to the editor server holds every RPC request until someone dismisses it, so Castro's Neovim configuration must never show one (`messagesopt` without `hit-enter`, or ui2).
 
-Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4 ([experiments/04-castro-entry](../experiments/04-castro-entry/)).
+Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4; milestone 3 rewrote it as Castro's entry point and herdr reporting.
 
 - `main(args, { extensionFactories })` runs pi's own interactive mode with inline extensions.
   Castro sets `PI_CODING_AGENT_DIR` itself, whatever the caller's environment says, and skills from `~/.agents/skills` and `CLAUDE.md` files load as they do in pi.
@@ -590,7 +590,7 @@ What follows from them:
 - Castro's file links use a `castro:` address, so a plain click does nothing and Ctrl+click opens the editor.
   Phase 1 starts by confirming that herdr passes such a link to Castro's plugin.
 
-Phase 1's first milestone confirmed it, on herdr 0.9.4 and pi 1.6.1 ([experiments/01-02-keys-and-links](../experiments/01-02-keys-and-links/)).
+Phase 1's first milestone confirmed it, on herdr 0.9.4 and pi 1.6.1.
 
 - Ctrl+click on a `castro:` link in fullscreen pi reaches a plugin's link handler whose pattern is `^castro:`, with the address unchanged, percent-encoding included.
 - A plain click on it opens nothing and never reaches the handler.

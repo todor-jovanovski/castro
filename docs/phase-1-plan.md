@@ -11,7 +11,8 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 - No corner is cut for the fastest or easiest solution: Castro is the environment for all of your work, so each part is built for a seamless experience and the broadest support it can reasonably have ([AGENTS.md](../AGENTS.md)).
 - Use Castro daily as early as possible: from milestone 3 on, every agent runs through `castro`, so problems show up in real work.
 - Each milestone ends with its tests passing at every level it touches, and with a short manual checklist whose results Castro writes to a log, not ones you report.
-- Code from `experiments/` is a starting point only; it is rewritten to the repository's standards, and `experiments/` is deleted at the end of Phase 1, except experiment 5's folder if it exists by then.
+- Code from `experiments/` is a starting point only; it is rewritten to the repository's standards.
+  Experiments 1 to 4 went in milestone 9, once Phase 1 had replaced them and their packages drew security alerts, and stay in the repository's history up to commit `82591eb`; experiment 5's folder stays while it runs.
 
 ## Milestones
 

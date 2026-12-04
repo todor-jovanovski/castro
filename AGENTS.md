@@ -22,5 +22,6 @@ Shipping the whole idea fast comes first, so that Castro is used for real work a
 
 ## Constraints
 
-- Never push, merge, release or change the GitHub repository's settings; those are the user's calls.
+- Each step goes to GitHub on a branch of its own, pushed once the full suite passes locally, with a pull request that merges itself once CI passes, so `main` only holds what passed CI; never push to `main` itself.
+- Never release, merge by hand or change the GitHub repository's settings; those are the user's calls.
 - Tests and experiments with herdr use throwaway named sessions, never the user's main session, and undo any plugin they register, since registration reaches every session.

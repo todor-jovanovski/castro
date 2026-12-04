@@ -36,7 +36,6 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - [herdr-plugin](herdr-plugin/): Castro's herdr plugin, whose commands call `castro`.
 - [build](build/): the build, with pi's build script and Castro's patch to it.
 - [test](test/): the pi integration, Neovim and end-to-end tests, and their harnesses; unit tests sit next to their code.
-- [experiments](experiments/): the throwaway Phase 0 experiments.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to contribute, and how to report a vulnerability.
 
 ## Developing

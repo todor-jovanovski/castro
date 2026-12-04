@@ -6,7 +6,7 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!build/pi", "!experiments", "!nvim/nvim-pack-lock.json", "!nvim/castro-tools-lock.json"]
+		"includes": ["**", "!build/pi", "!nvim/nvim-pack-lock.json", "!nvim/castro-tools-lock.json"]
 	},
 	"formatter": {
 		"enabled": true,
