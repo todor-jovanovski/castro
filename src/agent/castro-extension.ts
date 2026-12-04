@@ -12,6 +12,7 @@ import { callersEnvironment } from "./environment.ts";
 import { castroLook } from "./look.ts";
 import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
+import { restartCommands } from "./restart.ts";
 import { sessionsCommand } from "./sessions-command.ts";
 import { usageCommand } from "./usage-command.ts";
 import { trackUsage } from "./usage-tracking.ts";
@@ -24,6 +25,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	castroLook(pi);
 	sessionsCommand(pi);
 	usageCommand(pi);
+	restartCommands(pi);
 	backgroundInterface(pi);
 	agentAndEditor(pi);
 	checkOnce(pi);

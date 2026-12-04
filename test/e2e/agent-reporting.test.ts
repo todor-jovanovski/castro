@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
+import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-sessions.ts";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
 import { TestHerdr } from "../support/herdr.ts";
 import { installCastro } from "./fixtures.ts";
@@ -89,6 +90,31 @@ function savedResume(herdr: TestHerdr): string[] | undefined {
 	return panes.find((pane) => pane.agent_resume)?.agent_resume?.argv;
 }
 
+function castroLog(herdr: TestHerdr): string {
+	return readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
+}
+
+function countOf(text: string, part: string): number {
+	return text.split(part).length - 1;
+}
+
+/** The one open session, once it is the one the check looks for. */
+async function openSession(
+	home: string,
+	check: (record: OpenSessionRecord) => boolean,
+	what: string,
+): Promise<OpenSessionRecord> {
+	const deadline = Date.now() + 30_000;
+	for (;;) {
+		const records = openSessions(home);
+		const [record] = records;
+		if (records.length === 1 && record && check(record)) return record;
+		if (Date.now() > deadline)
+			throw new Error(`${what} never showed; the open sessions are ${JSON.stringify(records)}`);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+}
+
 describe("castro in a herdr pane", () => {
 	test("reports working, blocked and idle, and comes back in the same session after herdr restarts", async ({
 		herdr,
@@ -137,6 +163,43 @@ describe("castro in a herdr pane", () => {
 		const log = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
 		expect(log).toMatch(/herdr: reported idle in w\d+:p\d+\n/);
 		expect(log).toMatch(/herdr: released the pane in w\d+:p\d+\n/);
+	});
+
+	test("keeps the pane through /restart and /restart-and-clear, and herdr resumes the session it started", async ({
+		herdr,
+	}) => {
+		const pane = await newPane(herdr);
+		await herdr.cli("pane", "run", pane, CASTRO);
+		await waitFor(herdr, pane, "idle");
+		const first = await openSession(herdr.home, () => true, "the agent's open session");
+
+		await prompt(herdr, pane, "/restart");
+		const restarted = await openSession(herdr.home, (record) => record.started > first.started, "the restart");
+		expect(restarted.pid).toBe(first.pid);
+		expect(restarted.session.file).toBe(first.session.file);
+
+		const reports = () => countOf(castroLog(herdr), "herdr: reported idle");
+		const reported = reports();
+		await prompt(herdr, pane, "/restart-and-clear");
+		const cleared = await openSession(
+			herdr.home,
+			(record) => record.started > restarted.started,
+			"the restart in a new session",
+		);
+		expect(cleared.pid).toBe(first.pid);
+		expect(cleared.session.file).not.toBe(first.session.file);
+		const deadline = Date.now() + 15_000;
+		while (reports() === reported) {
+			if (Date.now() > deadline) throw new Error("castro never reported its new session to herdr");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		expect(await paneInfo(herdr, pane)).toMatchObject({ agent: "castro", agent_status: "idle" });
+
+		await herdr.stopServer();
+		expect(savedResume(herdr)).toEqual(["castro", "--session", cleared.session.file]);
+		const log = castroLog(herdr);
+		expect(countOf(log, "herdr: restarting, so the pane keeps its agent and resume command")).toBe(2);
+		expect(log).not.toContain("released the pane");
 	});
 
 	test("links herdr's plugin again once an agent starts, as after herdr is installed after Castro", async ({

@@ -161,6 +161,9 @@ What daily use has asked for so far:
   pi's `bash` tool runs only in the foreground, so waiting on a pull request's CI held the session, and you with it, for up to 20 minutes.
   Built as the spec's "Background commands" section describes: bash's `run_in_background`, Ctrl+Option+B to move a command to the background, the background tool, the footer's count, and Down in the empty message editor or `/background` to see them and stop them.
 
+- Restarting the agent: after `castro update`, an agent ran its old version until you quit it and ran `castro` again.
+  `/restart` starts it again in place on the version now current, continuing its session, and `/restart-and-clear` in a new session, as the spec's "Restarting the agent" section describes.
+
 ## Repository layout
 
 ```

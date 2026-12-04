@@ -73,6 +73,18 @@ The folders of a major version no installed version runs any more are removed: y
 - `curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh` installs Castro on a Mac that has none.
   It downloads the release and Castro's Node, checks both against SHA-256 hashes written into the script when the release was made, and installs the release as `castro update --from` does, which links `castro` into `~/.local/bin`.
 
+### Restarting the agent
+
+- An agent runs the version it started on until it quits, so an update or a rollback reaches the agents already open only as they start again.
+- `/restart` starts the agent again on the version current now and continues its session; `/restart-and-clear` does the same in a new session.
+  A local build run from its folder starts again from that folder, so a build made since is the one that starts.
+- The agent quits as `/quit` has it quit, then replaces its own process with the new one, so it keeps its pid, its terminal and its herdr pane, which keeps its agent and resume command throughout.
+  It clears the screen and its scrollback first, as pi does when it shows another session, and the new agent shows the continued session from its start.
+- It starts again with the environment and the flags it was started with, less those that pick a session, the messages and files to send, and the session's name.
+  `/restart` also leaves out the model, the thinking level and the API key, which the session keeps, as pi's resume command does.
+- When a run is under way or commands run in the background, it asks first, since restarting stops them, as quitting does.
+  A session kept only in memory, as with `--no-session`, cannot be continued, so only `/restart-and-clear` restarts it.
+
 ## Importing a setup
 
 - `castro import` lists what it finds in your pi and Claude Code setups, for yourself and for the current project, and copies only what you tick; `--list` only shows it, and `--yes` imports what is ticked by default.
@@ -590,6 +602,7 @@ Experiment 4 is done, on pi 1.6.1 and herdr 0.9.4; milestone 3 rewrote it as Cas
 - herdr keeps the last resume command it received until a newer one replaces it or the pane is released, so every report carries it.
 - pi ends a session with reason `quit` both when you quit and on SIGHUP or SIGTERM, which is what a herdr server restart sends.
   Castro releases the pane only when you quit, by watching those signals itself; releasing on a restart would make herdr forget the resume command.
+  An agent that quits to restart itself, with `/restart` or `/restart-and-clear`, keeps the pane too, and reports its session again once it starts.
 - Starting the agent is slower than plain pi: `castro --version` takes about 300 ms against 130 to 170 ms for `pi --version`.
   pi's public `main` export loads its unbundled modules, while the `pi` command runs a prebuilt bundle.
   A naive single-file bundle of Castro reaches about 230 ms, but breaks pi's lookups relative to its package (it reports version 0.0.0).

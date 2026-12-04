@@ -150,6 +150,15 @@ export function resumableSession(id: string, path: string | undefined): SessionR
 
 let stoppedBySignal = false;
 let watchingSignals = false;
+let restarting = false;
+
+/**
+ * Keeps the pane's agent and resume command as the agent quits to start again in the same process, which reports its
+ * session anew, so herdr never sees the pane without its agent.
+ */
+export function keepPaneForRestart(): void {
+	restarting = true;
+}
 
 /**
  * pi ends the session with reason "quit" both when you quit and when it gets SIGHUP or SIGTERM, which is what a herdr
@@ -225,6 +234,10 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 		await nextMacrotask();
 		if (stoppedBySignal) {
 			log("herdr", "stopped by a signal, as when herdr restarts, so the pane keeps its resume command");
+			return;
+		}
+		if (restarting) {
+			log("herdr", "restarting, so the pane keeps its agent and resume command");
 			return;
 		}
 		await channel.sendLast({ kind: "release" });
