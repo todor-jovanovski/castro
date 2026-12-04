@@ -231,6 +231,7 @@ export function openSession(pi: ExtensionAPI): void {
 			pid: process.pid,
 			started: now,
 			castro: thisBuild(),
+			restarts: true,
 			socket: paths.socket,
 			herdr: herdrPane && herdrSession ? { session: herdrSession, pane: herdrPane.paneId } : undefined,
 			...changes,
@@ -253,6 +254,8 @@ export function openSession(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", (event) => {
+		// Its context goes stale as pi replaces the session, so commands until the next one starts are refused.
+		if (shared.runtime?.pi === pi) shared.runtime = undefined;
 		if (event.reason === "quit") withdraw();
 	});
 

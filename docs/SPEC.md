@@ -76,6 +76,9 @@ The folders of a major version no installed version runs any more are removed: y
 ### Restarting the agent
 
 - An agent runs the version it started on until it quits, so an update or a rollback reaches the agents already open only as they start again.
+- `castro update` and `castro rollback` say how many open agents still run another version, from their open sessions' records, and how they move to the new one: with `/restart`, or by quitting and running `castro` where an agent's version has no `/restart`.
+- An agent of an installed version says when another version becomes current, as it changes and as each session starts, once for each version: `Castro 0.3.1 is now the current version; /restart starts this agent on it.`
+  It watches the install folder for the change, so it says so at once.
 - `/restart` starts the agent again on the version current now and continues its session; `/restart-and-clear` does the same in a new session.
   A local build run from its folder starts again from that folder, so a build made since is the one that starts.
 - The agent quits as `/quit` has it quit, then replaces its own process with the new one, so it keeps its pid, its terminal and its herdr pane, which keeps its agent and resume command throughout.

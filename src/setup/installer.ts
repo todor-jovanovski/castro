@@ -25,6 +25,7 @@ import { readToolLockfile } from "../editor/tools/lockfile.ts";
 import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
 import { type HerdrCli, registeredVersion, registerHerdrPlugin } from "../herdr/plugin.ts";
 import { log as logToFile } from "../log.ts";
+import { confirmOpenSessions, type OpenSessionRecord, openSessions } from "../sessions/open-sessions.ts";
 import { castroAgentDir } from "./agent-dir.ts";
 import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, readCurrent, readPrevious, versionDir, versionNode } from "./install-layout.ts";
@@ -85,6 +86,7 @@ export async function installVersion(
 				? `Castro ${pkg.build} is now the current version; castro rollback returns to ${rollback}.`
 				: `Castro ${pkg.build} is now the current version.`,
 		);
+		await tellOfOpenAgents(layout, pkg.build, log);
 		if (reaching) log(reaching);
 	});
 }
@@ -151,8 +153,41 @@ export async function rollback(layout: InstallLayout, options: InstallerOptions)
 				? `Rolled back from Castro ${current} to ${previous}; castro rollback returns to ${current}.`
 				: `Castro ${previous} is now the current version.`,
 		);
+		await tellOfOpenAgents(layout, previous, options.log);
 		if (reaching) options.log(reaching);
 	});
+}
+
+/**
+ * What castro update and castro rollback say of the open agents that run a version other than the one now current,
+ * which run it until they start again: with /restart, or by quitting and running castro where an agent has no
+ * /restart.
+ */
+export function otherVersionAgents(records: readonly OpenSessionRecord[], current: string): string[] {
+	const others = records.filter((record) => record.castro !== current);
+	const restarting = others.filter((record) => record.restarts).length;
+	const quitting = others.length - restarting;
+	const lines: string[] = [];
+	if (restarting === 1) {
+		lines.push(`An open agent still runs another version; /restart in it starts it on Castro ${current}.`);
+	} else if (restarting > 1) {
+		lines.push(`${restarting} open agents still run another version; /restart in each starts it on Castro ${current}.`);
+	}
+	if (quitting === 1) {
+		lines.push(
+			`An open agent runs a version without /restart; quitting it and running castro starts it on Castro ${current}.`,
+		);
+	} else if (quitting > 1) {
+		lines.push(
+			`${quitting} open agents run versions without /restart; quitting each and running castro starts it on Castro ${current}.`,
+		);
+	}
+	return lines;
+}
+
+async function tellOfOpenAgents(layout: InstallLayout, current: string, log: (line: string) => void): Promise<void> {
+	await confirmOpenSessions(layout.home);
+	for (const line of otherVersionAgents(openSessions(layout.home), current)) log(line);
 }
 
 /** What an interrupted install left behind. The caller holds the install lock. */

@@ -196,8 +196,8 @@ export function trackUsage(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", (event) => {
-		if (event.reason !== "quit") return;
-		clearInterval(timer);
+		// Its context goes stale as pi replaces the session; the next session starts the refreshes again.
 		latest = undefined;
+		if (event.reason === "quit") clearInterval(timer);
 	});
 }

@@ -78,6 +78,23 @@ describe("openSessions", () => {
 		expect(ps.asked()).toBe(2);
 	});
 
+	it("forgets no agent when ps tells nothing, and asks again", async () => {
+		const dir = home();
+		writeOpenSession(record(101, 5000), dir);
+		let asked = 0;
+		const liveness = new Liveness(
+			async () => {
+				asked++;
+				return undefined;
+			},
+			() => true,
+		);
+		expect(await confirmOpenSessions(dir, liveness)).toBe(false);
+		expect(openSessions(dir, liveness).map((open) => open.pid)).toEqual([101]);
+		expect(await confirmOpenSessions(dir, liveness)).toBe(false);
+		expect(asked).toBe(2);
+	});
+
 	it("skips what is not a record, and leaves a record a new agent with the same pid wrote", () => {
 		const dir = home();
 		writeOpenSession(record(101), dir);
@@ -94,8 +111,8 @@ describe("processFacts", () => {
 	it("says what a live pid runs and since when, in one ps, and leaves out one that is gone", async () => {
 		const gone = spawnSync("/usr/bin/true").pid ?? 0;
 		const facts = await processFacts([process.pid, gone]);
-		expect(facts.get(process.pid)?.command).toBeTruthy();
-		expect(facts.get(process.pid)?.started).toBeLessThanOrEqual(Date.now());
-		expect(facts.has(gone)).toBe(false);
+		expect(facts?.get(process.pid)?.command).toBeTruthy();
+		expect(facts?.get(process.pid)?.started).toBeLessThanOrEqual(Date.now());
+		expect(facts?.has(gone)).toBe(false);
 	});
 });

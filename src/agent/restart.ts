@@ -1,17 +1,26 @@
 // /restart and /restart-and-clear (the spec's "Restarting the agent"): the agent quits as /quit has it quit, then starts
 // again in its place on the version of Castro that is current now, continuing its session or in a new one. It replaces
-// its own process (execve) rather than starting another, so it keeps its pid, its terminal and its herdr pane.
-import { accessSync, constants, writeSync } from "node:fs";
-import { type ExtensionAPI, type ExtensionCommandContext, parseArgs } from "@earendil-works/pi-coding-agent";
+// its own process (execve) rather than starting another, so it keeps its pid, its terminal and its herdr pane. An agent
+// of an installed version says when another version becomes current, which /restart moves it to.
+import { accessSync, constants, watch, writeSync } from "node:fs";
+import { basename } from "node:path";
+import {
+	type ExtensionAPI,
+	type ExtensionCommandContext,
+	type ExtensionContext,
+	parseArgs,
+} from "@earendil-works/pi-coding-agent";
 import { keepPaneForRestart } from "../herdr/agent-reporting.ts";
 import { log } from "../log.ts";
-import { type InstallLayout, installLayout } from "../setup/install-layout.ts";
+import { type InstallLayout, installLayout, readCurrent } from "../setup/install-layout.ts";
 import { installedVersionOfThisProcess } from "../setup/running.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { startingEnvironment } from "./environment.ts";
 
 /** Clears the screen and its scrollback, as pi does when it shows another session. */
 const CLEAR_SCREEN = "\x1b[2J\x1b[H\x1b[3J";
+/** How long the install folder has to be still after a change before the agent reads which version is current. */
+const CURRENT_SETTLE_MS = 100;
 
 let piArgs: readonly string[] = [];
 
@@ -192,7 +201,70 @@ async function restart(ctx: ExtensionCommandContext, newSession: boolean): Promi
 	ctx.shutdown();
 }
 
+const notice: { ctx?: ExtensionContext; told?: string; watching: boolean } = { watching: false };
+
+/** Says that another version is current, unless it said so for that version already. */
+function tellOfCurrent(layout: InstallLayout, running: string): void {
+	let current: string | undefined;
+	try {
+		current = readCurrent(layout);
+	} catch {
+		return;
+	}
+	if (!current || current === running) {
+		notice.told = undefined;
+		return;
+	}
+	const { ctx } = notice;
+	if (!ctx || current === notice.told) return;
+	notice.told = current;
+	log("restart", `Castro ${current} is the current version, while this agent runs ${running}`);
+	ctx.ui.notify(`Castro ${current} is now the current version; /restart starts this agent on it.`, "info");
+}
+
+/** Calls back once the install folder settles after a change to which version is current. */
+function watchCurrent(layout: InstallLayout, changed: () => void): void {
+	let timer: NodeJS.Timeout | undefined;
+	try {
+		const watcher = watch(layout.root, (_event, file) => {
+			if (file && file !== basename(layout.currentFile)) return;
+			clearTimeout(timer);
+			timer = setTimeout(changed, CURRENT_SETTLE_MS);
+			timer.unref();
+		});
+		watcher.on("error", (error) => log("restart", `stopped watching for another current version: ${error.message}`));
+		watcher.unref();
+	} catch (error) {
+		log("restart", `cannot watch for another current version: ${(error as Error).message}`);
+	}
+}
+
+/**
+ * Says when a version other than the one the agent runs is current, as castro update and castro rollback make one: as
+ * each session starts, since pi clears the screen for it, and as the current version changes, which the agent watches
+ * the install folder for. Only an agent of an installed version says it; a build run from its folder restarts from it.
+ */
+function currentVersionNotice(pi: ExtensionAPI): void {
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.mode !== "tui") return;
+		const layout = installLayout();
+		const running = installedVersionOfThisProcess(layout);
+		if (!running) return;
+		notice.ctx = ctx;
+		notice.told = undefined;
+		tellOfCurrent(layout, running);
+		if (notice.watching) return;
+		notice.watching = true;
+		watchCurrent(layout, () => tellOfCurrent(layout, running));
+	});
+	// Its context goes stale as pi replaces the session; a change meanwhile is told as the next one starts.
+	pi.on("session_shutdown", () => {
+		notice.ctx = undefined;
+	});
+}
+
 export function restartCommands(pi: ExtensionAPI): void {
+	currentVersionNotice(pi);
 	pi.registerCommand("restart", {
 		description: "Restart Castro on its current version, continuing this session",
 		handler: (_args, ctx) => restart(ctx, false),

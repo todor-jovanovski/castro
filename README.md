@@ -23,7 +23,7 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - In the agent, `/usage` shows the limit windows of every subscription you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
-  In an agent already open, `/restart` starts it again on the version now current, continuing its session, and `/restart-and-clear` in a new session.
+  An agent already open says when another version becomes current; `/restart` starts it again on that version, continuing its session, and `/restart-and-clear` in a new session.
 - `castro doctor` checks, and fixes, every place Castro reaches into another tool.
 
 ## Where things are

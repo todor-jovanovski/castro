@@ -118,7 +118,7 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 		expect(await firstLine()).toBe(`castro ${build}`);
 	});
 
-	test("restarts an agent on the version current now, in the same process and session", async ({ sandbox }) => {
+	test("tells an agent of another version becoming current, and restarts it on that version", async ({ sandbox }) => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
 		const model = scriptedModel(sandbox, [{ text: "Hello there." }]);
@@ -133,7 +133,12 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 			const [before] = openSessions(sandbox.home);
 			expect(before?.castro).toBe(build);
 
-			await installOtherBuild(sandbox, env);
+			// The update and the agent both say that the agent runs another version, and how it moves.
+			const updated = await installOtherBuild(sandbox, env);
+			expect(updated.stdout).toContain(
+				`An open agent still runs another version; /restart in it starts it on Castro ${build}.other.`,
+			);
+			await agent.waitForScreen(`Castro ${build}.other is now the current version; /restart starts this agent on it.`);
 			agent.write("/restart\r");
 			let after: OpenSessionRecord | undefined;
 			await eventually(() => {
@@ -144,6 +149,7 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 			expect(after?.session.id).toBe(before?.session.id);
 			await agent.waitForScreen(`castro ${build}.other`, 30_000);
 			await agent.waitForScreen("Hello there.");
+			expect(agent.screen()).not.toContain("is now the current version");
 
 			agent.write("\x04");
 			expect((await agent.waitForExit()).exitCode).toBe(0);
