@@ -3,11 +3,15 @@
 //   CASTRO_TEST_SCRIPT   a JSON file of ScriptStep, the replies of the model castro-test/scripted
 //   CASTRO_TEST_PROBE    "themes": record the themes pi loaded in its interactive mode, then quit
 //                        "environment": record the variables packages read to find pi's folder, as they see them
-// It always adds /castro-test-confirm, which waits on a confirmation dialog.
+//                        "native": record whether pi-tui finds its native helper, which reads the clipboard
+// It always adds /castro-test-confirm, which waits on a confirmation dialog, and the tool castro_test_ask, which asks
+// one from inside a run, without the run's signal, as a package's tool may.
 //   CASTRO_TEST_RESULTS  the JSON Lines file probes record to
 import { appendFileSync, readFileSync } from "node:fs";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getNativeClipboard } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
 import type { ScriptStep } from "./scripted-model.ts";
 
 export default function castroTestExtension(pi: ExtensionAPI): void {
@@ -38,6 +42,24 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 			await ctx.ui.confirm("Castro test", "Carry on?");
 		},
 	});
+
+	pi.registerTool({
+		name: "castro_test_ask",
+		label: "castro_test_ask",
+		description: "Asks you a question and waits for the answer",
+		parameters: Type.Object({}),
+		async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+			const carryOn = await ctx.ui.confirm("Castro test tool", "Carry on?");
+			return { content: [{ type: "text", text: carryOn ? "carry on" : "stop" }], details: undefined };
+		},
+	});
+
+	if (process.env.CASTRO_TEST_PROBE === "native") {
+		pi.on("session_start", () => {
+			const clipboard = getNativeClipboard();
+			record({ probe: "native", getImage: typeof clipboard?.getImage, getText: typeof clipboard?.getText });
+		});
+	}
 
 	if (process.env.CASTRO_TEST_PROBE === "environment") {
 		pi.on("session_start", () => {

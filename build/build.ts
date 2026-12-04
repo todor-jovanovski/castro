@@ -5,7 +5,8 @@
 //   bin/castro.js    the castro launcher
 //   bin/npm          npm on Castro's own Node, for pi's package installs
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
-//                    its dist/bundle holds pi and Castro, built by pi's own build script
+//                    its dist/bundle holds pi and Castro, built by pi's own build script, and pi-tui's native helper
+//                    for macOS, which reads the clipboard and the modifier keys
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
@@ -50,6 +51,7 @@ await withBuildLock(() => {
 
 	copyPiPackage(join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent"), join(staging, "pi"));
 	runPiBuildScript(piBuild, bundleDir, { withCastro: true });
+	copyNativeHelpers(piBuild.installDir, bundleDir);
 	const runtimePackages = copyRuntimePackages(
 		runtimeSpecifiers(piBuild, bundleDir),
 		piBuild.installDir,
@@ -110,6 +112,29 @@ function isUnbundledModule(packageRoot: string, path: string): boolean {
 	if (!path.startsWith("dist/")) return false;
 	if (path.endsWith(".d.ts") || path.endsWith(".d.ts.map") || path.endsWith(".js.map")) return true;
 	return path.endsWith(".js") && existsSync(join(packageRoot, `${path.slice(0, -".js".length)}.d.ts`));
+}
+
+/**
+ * Copies pi-tui's native helper for macOS beside the bundle, where pi-tui looks for it once it is bundled: Ctrl+V pastes
+ * images and copied files with it, and reads the clipboard's text, and Apple's Terminal tells Shift+Enter by it.
+ * pi's own package finds it in its installed pi-tui, which the bundle replaces, and without it those fail silently.
+ */
+function copyNativeHelpers(installDir: string, bundleDir: string): void {
+	const prebuilds = join("native", "darwin", "prebuilds");
+	const from = join(installDir, "node_modules", "@earendil-works", "pi-tui", prebuilds);
+	const helpers = readdirSync(from, { recursive: true, withFileTypes: true }).filter(
+		(entry) => entry.isFile() && entry.name.endsWith(".node"),
+	);
+	for (const arch of ["arm64", "x64"]) {
+		if (!helpers.some((entry) => entry.parentPath.endsWith(`darwin-${arch}`))) {
+			throw new Error(`pi-tui no longer ships its native helper for darwin-${arch} in ${from}`);
+		}
+	}
+	for (const entry of helpers) {
+		const path = relative(from, join(entry.parentPath, entry.name));
+		mkdirSync(dirname(join(bundleDir, prebuilds, path)), { recursive: true });
+		copyFileSync(join(from, path), join(bundleDir, prebuilds, path));
+	}
 }
 
 /**
