@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 7 are done, and milestone 8 is being built.
+Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 8 are done, and milestone 9 is next.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -128,6 +128,14 @@ The review had the agent connect again to an editor server too busy to take it, 
 - Once it is public: the GitHub settings the flow needs, applied once you agree (the rule on `main`, auto-merge, merged branches deleted, and, once the check found a workflow's own pull requests run no CI that counts, the `upgrade` environment for Castro's GitHub App), then your first release, v0.1.0.
   The check installs it with `castro update --force` over your local build of 0.1.0, runs `install.sh` under a throwaway home and runs the upgrade job, verified from Castro's log and GitHub.
   Attestations and auto-merge work only on a public repository, so until then the tests cover them with a recorded attestation and a local stand-in for GitHub's release pages.
+
+Done: everything above, with its tests at every level and the [findings](SPEC.md#findings).
+The repository is public, with its rewritten history, the private one is archived, and v0.1.0 and v0.1.1 are published with their attestations.
+The check had `castro update` keep a local build of 0.1.0 as new as the release, then `castro update --force` install the release over it once its provenance verified, in about 6 s, and `castro rollback` go back and forth between them, as Castro's log shows.
+It ran the release's `install.sh`, as `curl ... | sh` runs it, under a throwaway home with a fresh Mac's `PATH`, which installed Castro, its Node, Neovim, plugins, parsers, ripgrep and fd in 72 s, and started an agent in a terminal, which checked GitHub and said nothing of a release, while one with a newer release recorded said it was out.
+The upgrade job's run as Castro's GitHub App opened nine pull requests, whose CI ran without anyone's approval; the plugins' merged itself, and its merge started CI and the merge queue on `main`, while the rest, pi 1.8.0's with its two new keys for deleting a character, were squashed onto `main` together, since GitHub ran no scheduled workflow to move the queue on.
+The check had an agent's release check logged, and the advice to add `~/.local/bin` to your `PATH`, which `install.sh` buried in the middle of what the installer says, said last; CI's runs found a test reading Castro's log before the agent had written to it, and a Python test that said nothing of why basedpyright did not attach, which the language server tests now say.
+The milestone also moved Castro to Node 26, with pi package folders per Node major version ([ADR-0022](adr/0022-package-folders-per-node-major-version.md)): `castro update` from 0.1.0 to a build on Node 26 installed your packages for it, an agent ran with them, and `castro rollback` returned to Node 24, which found that 0.1.0's installer hung on a newer version's Neovim step, fixed before 0.1.1.
 
 ### 9. A complete TUI revamp
 
