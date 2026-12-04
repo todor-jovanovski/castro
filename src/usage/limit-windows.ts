@@ -1,17 +1,17 @@
-// Limit windows (CONTEXT.md, the spec's "Usage"): how much of a subscription's 5-hour and weekly allowances is used,
-// and when each resets. They come from the limit information providers return with each response, and from Anthropic's
-// usage endpoint, and every agent shares what it last learned, in ~/.castro/usage/limit-windows, one file per provider,
-// so every agent and the orchestrator show the same numbers.
+// Limit windows (CONTEXT.md, the spec's "Usage"): how much of a subscription's 5-hour, weekly and monthly allowances is
+// used, and when each resets. They come from the limit information providers return with each response, and from the
+// providers' usage endpoints, and every agent shares what it last learned, in ~/.castro/usage/limit-windows, one file
+// per provider, so every agent, the orchestrator and /usage show the same numbers.
 import { readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
 
-export type WindowKind = "session" | "weekly" | "weekly-scoped" | "other";
+export type WindowKind = "session" | "weekly" | "weekly-scoped" | "monthly" | "other";
 
 export interface LimitWindow {
 	kind: WindowKind;
-	/** As the status line names it: 5h, week, or a scoped weekly limit's model, such as Fable. */
+	/** As the status line names it: 5h, week, a scoped weekly limit's model, such as Fable, or what a month's counts. */
 	label: string;
 	/** How much of it is used, in percent; more than 100 past the limit. */
 	used: number;
@@ -27,6 +27,10 @@ export interface ProviderLimits {
 	/** When the numbers were learned, in milliseconds since the epoch. */
 	updated: number;
 	source: "response" | "usage endpoint";
+	/** The subscription's plan, where the provider tells it, such as plus or individual. */
+	plan?: string;
+	/** Whether the provider said the account has reached a limit. */
+	limited?: boolean;
 	/** When the usage endpoint was last asked, answered or not. */
 	checked?: number;
 	/** No asking the usage endpoint until then, after it refused. */
@@ -34,8 +38,9 @@ export interface ProviderLimits {
 }
 
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 export const SESSION_WINDOW_MS = 5 * HOUR;
-export const WEEKLY_WINDOW_MS = 7 * 24 * HOUR;
+export const WEEKLY_WINDOW_MS = 7 * DAY;
 
 export function limitWindowsDir(home: string = homedir()): string {
 	return join(home, ".castro", "usage", "limit-windows");
@@ -72,7 +77,13 @@ export function mergeWindows(known: readonly LimitWindow[], learned: readonly Li
 	return [...learned, ...known.filter((window) => !learnedKeys.has(key(window)))].sort(byKind);
 }
 
-const KIND_ORDER: Record<WindowKind, number> = { session: 0, weekly: 1, "weekly-scoped": 2, other: 3 };
+const KIND_ORDER: Record<WindowKind, number> = { session: 0, weekly: 1, "weekly-scoped": 2, monthly: 3, other: 4 };
+
+/** The windows a status line shows for a provider: its 5-hour and weekly ones, or else its monthly ones. */
+export function mainWindows(windows: readonly LimitWindow[]): LimitWindow[] {
+	const main = windows.filter((window) => window.kind === "session" || window.kind === "weekly");
+	return main.length > 0 ? main : windows.filter((window) => window.kind === "monthly");
+}
 
 function byKind(a: LimitWindow, b: LimitWindow): number {
 	return KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label);
@@ -84,7 +95,7 @@ export function windowAt(window: LimitWindow, now: number): LimitWindow {
 	const length = window.length;
 	// The next reset follows the last by the window's length, as long as nothing is used.
 	const resetsAt =
-		length && window.kind !== "session"
+		length && window.kind !== "session" && window.kind !== "monthly"
 			? window.resetsAt + Math.ceil((now - window.resetsAt) / length) * length
 			: undefined;
 	return { ...window, used: 0, resetsAt };
@@ -230,4 +241,175 @@ export function windowsFromUsageEndpoint(body: unknown): LimitWindow[] {
 		windows.push({ ...window, used, resetsAt: time(entry?.resets_at) });
 	}
 	return windows;
+}
+
+/** What a usage endpoint answers: the windows, with the plan and whether a limit is reached where it tells them. */
+export interface EndpointUsage {
+	windows: LimitWindow[];
+	plan?: string;
+	limited?: boolean;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+}
+
+/** A number a JSON answer gives as a number or a string of one. */
+function numeric(value: unknown): number | undefined {
+	if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+	return typeof value === "string" ? number(value) : undefined;
+}
+
+function text(value: unknown): string | undefined {
+	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** One of the windows ChatGPT's usage endpoint gives, with its length in seconds and its reset. */
+function codexEndpointWindow(value: unknown, now: number): LimitWindow | undefined {
+	const window = record(value);
+	const used = numeric(window?.used_percent);
+	if (!window || used === undefined) return undefined;
+	const seconds = numeric(window.limit_window_seconds);
+	const resetAt = numeric(window.reset_at);
+	const resetAfter = numeric(window.reset_after_seconds);
+	const resetsAt =
+		resetAt !== undefined && resetAt > 0
+			? resetAt * 1000
+			: resetAfter !== undefined
+				? now + resetAfter * 1000
+				: undefined;
+	return { ...codexWindow(seconds === undefined ? undefined : seconds / 60), used, resetsAt };
+}
+
+/**
+ * The limit windows ChatGPT's usage endpoint answers with for a Codex login, as the Codex CLI reads them: the plan's
+ * windows, told apart by their length, since a plan with only a weekly one gives it first, and the limits of single
+ * models, as scoped ones.
+ */
+export function windowsFromCodexUsage(body: unknown, now: number): EndpointUsage {
+	const answer = record(body);
+	const limits = record(answer?.rate_limit);
+	const windows = [limits?.primary_window, limits?.secondary_window].flatMap((value) => {
+		const window = codexEndpointWindow(value, now);
+		return window ? [window] : [];
+	});
+	for (const value of Array.isArray(answer?.additional_rate_limits) ? answer.additional_rate_limits : []) {
+		const additional = record(value);
+		const name = text(additional?.limit_name) ?? text(additional?.metered_feature);
+		const rateLimit = record(additional?.rate_limit);
+		if (!name || !rateLimit) continue;
+		for (const window of [rateLimit.primary_window, rateLimit.secondary_window]) {
+			const parsed = codexEndpointWindow(window, now);
+			if (!parsed) continue;
+			const weekly = parsed.kind === "weekly";
+			windows.push({
+				...parsed,
+				kind: weekly ? "weekly-scoped" : "other",
+				label: weekly ? name : `${name} ${parsed.label}`,
+			});
+		}
+	}
+	return {
+		windows: windows.sort(byKind),
+		plan: text(answer?.plan_type),
+		limited: limits?.limit_reached === true || limits?.allowed === false,
+	};
+}
+
+const COPILOT_QUOTAS: Record<string, string> = {
+	premium_interactions: "premium",
+	chat: "chat",
+	completions: "completions",
+};
+
+/** The month before a reset, as GitHub counts a Copilot quota's month. */
+function monthBefore(resetsAt: number): number {
+	const start = new Date(resetsAt);
+	start.setUTCMonth(start.getUTCMonth() - 1);
+	return resetsAt - start.getTime();
+}
+
+/**
+ * The monthly quotas GitHub's copilot_internal/user answers with for a Copilot login, as VS Code's Copilot Chat reads
+ * them: each quota of quota_snapshots with a limit, premium requests first, until quota_reset_date.
+ */
+export function windowsFromCopilotUser(body: unknown): EndpointUsage {
+	const answer = record(body);
+	const resetsAt = time(text(answer?.quota_reset_date_utc) ?? text(answer?.quota_reset_date));
+	const snapshots = record(answer?.quota_snapshots) ?? {};
+	const windows: LimitWindow[] = [];
+	for (const [id, value] of Object.entries(snapshots)) {
+		const snapshot = record(value);
+		const remaining = numeric(snapshot?.percent_remaining);
+		const entitlement = numeric(snapshot?.entitlement);
+		if (!snapshot || snapshot.unlimited === true || remaining === undefined || !entitlement) continue;
+		windows.push({
+			kind: "monthly",
+			label: COPILOT_QUOTAS[id] ?? id.replaceAll("_", " "),
+			used: Math.max(0, 100 - remaining),
+			resetsAt,
+			length: resetsAt === undefined ? undefined : monthBefore(resetsAt),
+		});
+	}
+	const order = Object.values(COPILOT_QUOTAS);
+	const rank = (label: string) => (order.includes(label) ? order.indexOf(label) : order.length);
+	return {
+		windows: windows.sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label)),
+		plan: text(answer?.copilot_plan),
+	};
+}
+
+const KIMI_UNIT_MINUTES: Record<string, number> = {
+	TIME_UNIT_MINUTE: 1,
+	TIME_UNIT_HOUR: 60,
+	TIME_UNIT_DAY: 1440,
+	TIME_UNIT_WEEK: 10080,
+	TIME_UNIT_MONTH: 43200,
+};
+
+/** A Kimi quota's share used, from its limit and what is used or left, all of which Kimi gives as strings. */
+function kimiUsed(detail: Record<string, unknown> | undefined): number | undefined {
+	const limit = numeric(detail?.limit);
+	if (!limit || limit <= 0) return undefined;
+	const used = numeric(detail?.used);
+	const remaining = numeric(detail?.remaining);
+	if (used !== undefined) return (used / limit) * 100;
+	return remaining === undefined ? undefined : ((limit - remaining) / limit) * 100;
+}
+
+/**
+ * The quotas Kimi Coding's usage endpoint answers with: the plan's weekly quota, and its shorter windows with their
+ * length, such as the 5-hour one.
+ */
+export function windowsFromKimiUsages(body: unknown): EndpointUsage {
+	const answer = record(body);
+	const windows: LimitWindow[] = [];
+	const weekly = record(answer?.usage);
+	const weeklyUsed = kimiUsed(weekly);
+	if (weeklyUsed !== undefined) {
+		windows.push({
+			kind: "weekly",
+			label: "week",
+			used: weeklyUsed,
+			resetsAt: time(text(weekly?.resetTime)),
+			length: WEEKLY_WINDOW_MS,
+		});
+	}
+	for (const value of Array.isArray(answer?.limits) ? answer.limits : []) {
+		const limit = record(value);
+		const window = record(limit?.window);
+		const detail = record(limit?.detail);
+		const used = kimiUsed(detail);
+		const duration = numeric(window?.duration);
+		const unit = KIMI_UNIT_MINUTES[text(window?.timeUnit) ?? ""];
+		if (used === undefined || !duration || !unit) continue;
+		const minutes = duration * unit;
+		const shape: Pick<LimitWindow, "kind" | "label" | "length"> =
+			minutes === 43200 ? { kind: "monthly", label: "month", length: 30 * DAY } : codexWindow(minutes);
+		if (windows.some((known) => known.kind === shape.kind && known.label === shape.label)) continue;
+		windows.push({ ...shape, used, resetsAt: time(text(detail?.resetTime)) });
+	}
+	return { windows: windows.sort(byKind) };
 }

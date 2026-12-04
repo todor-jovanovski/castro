@@ -307,14 +307,21 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
   Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
 - The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
-  Until accounts come in Phase 5, it shows the 5-hour and weekly windows of the provider the session's model is on, or under a virtual model the provider of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
-- Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*`.
-  For an Anthropic subscription they also ask Anthropic's usage endpoint, `GET https://api.anthropic.com/api/oauth/usage`, as Claude Code's `/usage` does, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
-  One agent asks at a time, by recording that it asked, an answer refused leaves the endpoint alone for 30 minutes and a failure for 10, and an offline agent never asks.
+  Until accounts come in Phase 5, it shows the 5-hour and weekly windows, or else the monthly ones, of the provider the session's model is on, or under a virtual model the provider of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
+- Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*` where its responses still carry them.
+  They also ask the usage endpoint of the provider the session's model is on, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
+  The usage endpoints are those the providers' own tools read without spending any of the subscription, each asked with the login pi keeps and a user agent that names Castro:
+  - Anthropic's, `GET https://api.anthropic.com/api/oauth/usage`, as Claude Code's `/usage` does, with the 5-hour, weekly and per-model weekly windows.
+  - ChatGPT's for a Codex login, `GET https://chatgpt.com/backend-api/wham/usage` for the account its token was issued for, as the Codex CLI does, with the plan, its windows told apart by their length, and single models' limits.
+  - GitHub's for a Copilot login, `GET https://api.github.com/copilot_internal/user`, or a GitHub Enterprise host's, with the GitHub token the login keeps, as VS Code's Copilot Chat does, with the plan and each monthly quota that has a limit, premium requests first.
+  - Kimi Coding's, `GET https://api.kimi.com/coding/v1/usages`, with its API key, sent only when its models are served from Kimi's own service, with the weekly quota and the 5-hour one.
+  One agent asks a provider at a time, by recording that it asked, an answer refused leaves the endpoint alone for 30 minutes and a failure for 10, redirects are refused, and an offline agent never asks.
   A window whose reset has passed shows empty until the provider says otherwise.
+- `/usage` shows the limit windows of every subscription you are logged in to, whatever the provider, over the agent's transcript: each with its plan where the provider tells it, a meter per window, the time already gone in it behind the bar and when it resets, how old the numbers are, and why a subscription has none, as for a provider without a usage endpoint.
+  It asks each provider whose numbers are more than a minute old as it opens, r asks all of them again, and outside the interactive mode it prints them as text.
 - The account picker shows every listed account with what is left and when it resets.
 - herdr's sidebar shows each agent's account and usage on its row.
-- `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side.
+- `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side, grown from `/usage`.
 - Warnings are configurable, for example when an account passes 80% of a limit window or a task's API spend passes an amount you set.
 
 ## Keybindings
@@ -811,7 +818,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 ### Phase 5: accounts and usage
 
 - Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
-- Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line since Phase 1.
+- Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
 - What keeping frozen sessions warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents

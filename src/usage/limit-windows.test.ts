@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
 	elapsedShare,
 	type LimitWindow,
+	mainWindows,
 	mergeWindows,
 	providerOfHeaders,
 	readProviderLimits,
@@ -11,7 +12,10 @@ import {
 	tightestWindow,
 	WEEKLY_WINDOW_MS,
 	windowAt,
+	windowsFromCodexUsage,
+	windowsFromCopilotUser,
 	windowsFromHeaders,
+	windowsFromKimiUsages,
 	windowsFromUsageEndpoint,
 	writeProviderLimits,
 } from "./limit-windows.ts";
@@ -165,5 +169,115 @@ describe("limit windows over time", () => {
 		} finally {
 			rmSync(home, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("windowsFromCodexUsage", () => {
+	it("tells the plan's windows apart by their length, and reads single models' limits as scoped", () => {
+		const usage = windowsFromCodexUsage(
+			{
+				plan_type: "pro",
+				rate_limit: {
+					allowed: true,
+					limit_reached: false,
+					primary_window: { used_percent: 61, limit_window_seconds: 604800, reset_at: 1796600000 },
+					secondary_window: null,
+				},
+				additional_rate_limits: [
+					{
+						limit_name: "GPT-5.3-Codex-Spark",
+						metered_feature: "codex_bengalfox",
+						rate_limit: {
+							primary_window: { used_percent: 3, limit_window_seconds: 18000, reset_after_seconds: 60 },
+							secondary_window: { used_percent: 9, limit_window_seconds: 604800, reset_at: 1796600000 },
+						},
+					},
+				],
+			},
+			1000,
+		);
+		expect(usage).toEqual({
+			plan: "pro",
+			limited: false,
+			windows: [
+				{ kind: "weekly", label: "week", length: WEEKLY_WINDOW_MS, used: 61, resetsAt: 1796600000000 },
+				{
+					kind: "weekly-scoped",
+					label: "GPT-5.3-Codex-Spark",
+					length: WEEKLY_WINDOW_MS,
+					used: 9,
+					resetsAt: 1796600000000,
+				},
+				{ kind: "other", label: "GPT-5.3-Codex-Spark 5h", length: SESSION_WINDOW_MS, used: 3, resetsAt: 61_000 },
+			],
+		});
+		expect(windowsFromCodexUsage({ rate_limit: { limit_reached: true } }, 0)).toEqual({
+			plan: undefined,
+			limited: true,
+			windows: [],
+		});
+	});
+});
+
+describe("windowsFromCopilotUser", () => {
+	it("reads the monthly quotas with a limit, premium requests first, until the reset date", () => {
+		const usage = windowsFromCopilotUser({
+			copilot_plan: "individual",
+			quota_reset_date: "2027-01-01",
+			quota_reset_date_utc: "2027-01-01T00:00:00.000Z",
+			quota_snapshots: {
+				chat: { unlimited: true, entitlement: 0, percent_remaining: 100 },
+				completions: { unlimited: false, entitlement: 2000, percent_remaining: 90 },
+				premium_interactions: { unlimited: false, entitlement: 300, percent_remaining: 8.4 },
+			},
+		});
+		const reset = Date.parse("2027-01-01T00:00:00.000Z");
+		expect(usage.plan).toBe("individual");
+		expect(usage.windows).toEqual([
+			{ kind: "monthly", label: "premium", used: 91.6, resetsAt: reset, length: 31 * 24 * HOUR },
+			{ kind: "monthly", label: "completions", used: 10, resetsAt: reset, length: 31 * 24 * HOUR },
+		]);
+		expect(mainWindows(usage.windows).map((window) => window.label)).toEqual(["premium", "completions"]);
+	});
+});
+
+describe("windowsFromKimiUsages", () => {
+	it("reads the weekly quota and the shorter windows, whose numbers Kimi gives as strings", () => {
+		const usage = windowsFromKimiUsages({
+			usage: { limit: "100", used: "25", remaining: "75", resetTime: "2026-12-10T00:00:00Z" },
+			limits: [
+				{
+					window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+					detail: { limit: "20", remaining: "15", resetTime: "2026-12-04T15:00:00Z" },
+				},
+			],
+		});
+		expect(usage.windows).toEqual([
+			{
+				kind: "session",
+				label: "5h",
+				length: SESSION_WINDOW_MS,
+				used: 25,
+				resetsAt: Date.parse("2026-12-04T15:00:00Z"),
+			},
+			{
+				kind: "weekly",
+				label: "week",
+				length: WEEKLY_WINDOW_MS,
+				used: 25,
+				resetsAt: Date.parse("2026-12-10T00:00:00Z"),
+			},
+		]);
+	});
+});
+
+describe("mainWindows", () => {
+	it("are the 5-hour and weekly windows, without the scoped ones", () => {
+		const windows: LimitWindow[] = [
+			{ kind: "session", label: "5h", used: 1 },
+			{ kind: "weekly", label: "week", used: 2 },
+			{ kind: "weekly-scoped", label: "Fable", used: 3 },
+		];
+		expect(mainWindows(windows).map((window) => window.label)).toEqual(["5h", "week"]);
 	});
 });

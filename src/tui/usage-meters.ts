@@ -11,6 +11,8 @@ export interface MeterOptions {
 	resets: boolean;
 	/** What the windows belong to, such as their provider, when windows of several are shown at once. */
 	scope?: string;
+	/** How wide the labels are, padded, so the bars of windows shown one under another line up. */
+	labelWidth?: number;
 }
 
 /** Draws limit windows, each bar gliding from the number it showed to the next. */
@@ -37,10 +39,11 @@ export class LimitMeters {
 			this.#frames.until(glide.set(share, now));
 			const shown = glide.value(now);
 			const { subtle, muted } = paint.colors;
+			const percent = `${Math.round(shown * 100)}%`;
 			const parts = [
-				paint.fg(subtle, window.label),
+				paint.fg(subtle, options.labelWidth ? window.label.padEnd(options.labelWidth) : window.label),
 				bar(paint, shown, options.barWidth, { pace: elapsedShare(window, now) }),
-				paint.fg(paint.fill(shown), `${Math.round(shown * 100)}%`),
+				paint.fg(paint.fill(shown), options.labelWidth ? percent.padStart(4) : percent),
 			];
 			if (options.resets && window.resetsAt !== undefined) parts.push(paint.fg(muted, resetText(window.resetsAt, now)));
 			return parts.join(" ");
