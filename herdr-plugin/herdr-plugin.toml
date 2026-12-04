@@ -5,7 +5,7 @@ name = "Castro"
 # The build writes the build's id here.
 version = "development"
 min_herdr_version = "0.9.4"
-description = "The editor and agent panes, Castro's global shortcuts, Ctrl+clicked file links, and stopping editor servers no open workspace uses"
+description = "The editor and agent panes, the orchestrator, Castro's global shortcuts, Ctrl+clicked file links, and stopping editor servers no open workspace uses"
 platforms = ["macos"]
 
 [[actions]]
@@ -46,6 +46,12 @@ contexts = ["workspace"]
 command = ["./castro", "__herdr", "find-in-files"]
 
 [[actions]]
+id = "sessions"
+title = "Every open session: go to one, stop it or send it a message"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "sessions"]
+
+[[actions]]
 id = "open-link"
 title = "Open a clicked file link in the editor"
 contexts = ["pane"]
@@ -76,6 +82,15 @@ id = "agent"
 title = "agent"
 placement = "tab"
 command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\""]
+
+# The orchestrator, over whatever you are doing, until you go to a session or quit it.
+[[panes]]
+id = "sessions"
+title = "sessions"
+placement = "popup"
+width = "80%"
+height = "70%"
+command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\" sessions"]
 
 # herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying
 # so: each of these tells every editor server which workspaces are open.

@@ -91,8 +91,12 @@ pi's in-place summarizing of older messages within one session.
 In Castro it is only a safety net for a run that overflows before its turn ends.
 _Avoid_: handoff
 
+**Open session**:
+A session an agent has open right now, in herdr or any terminal, which publishes its state for the orchestrator: working, waiting for you, idle or failed.
+_Avoid_: live session, running session, active session
+
 **Orchestrator**:
-Castro's overview of every open session, in every workspace, with each one's state, from which you go to a session, stop it or send it a message.
+Castro's overview of every open session, in every workspace, with each one's state, from which you go to a session, stop it or send it a message: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
 _Avoid_: dashboard (the usage dashboard is another thing), session list
 
 ### Providers

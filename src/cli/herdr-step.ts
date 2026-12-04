@@ -6,6 +6,7 @@ import { switchEditorAgent } from "../herdr/agent-pane.ts";
 import { HerdrApi, type HerdrPluginContext } from "../herdr/api.ts";
 import { showEditor } from "../herdr/editor-pane.ts";
 import { linkTarget } from "../herdr/links.ts";
+import { HERDR_PLUGIN_ID, SESSIONS_PANE_ENTRYPOINT } from "../herdr/place.ts";
 import { checkHerdrPlugin, herdrCli } from "../herdr/plugin.ts";
 import { bringBackEditors, tidyEditorServers } from "../herdr/tidy.ts";
 import { thisKeysRuntime } from "../keymap/runtime.ts";
@@ -50,6 +51,9 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 					showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, action: step }),
 				);
 				did("opened its picker in the editor");
+				break;
+			case "sessions":
+				did(await reportFailure(api, () => openSessionsPopup(api)));
 				break;
 			case "open-link":
 				did(
@@ -127,6 +131,22 @@ async function openLink(api: HerdrApi, context: HerdrPluginContext, link: string
 	}
 	const shown = await showEditor({ api, context, runtime: thisCastroRuntime(), beside: false, open: { target, kind } });
 	return `opened ${where} in the editor, and ${shown}`;
+}
+
+/**
+ * Opens the orchestrator in a herdr popup over the pane you are in, which closes as you go to a session or quit it. The
+ * manifest gives its size, and the request gives it too, since a popup is what this action is for.
+ */
+async function openSessionsPopup(api: HerdrApi): Promise<string> {
+	await api.request("plugin.pane.open", {
+		plugin_id: HERDR_PLUGIN_ID,
+		entrypoint: SESSIONS_PANE_ENTRYPOINT,
+		placement: "popup",
+		width: "80%",
+		height: "70%",
+		focus: true,
+	});
+	return "opened the orchestrator in a popup";
 }
 
 /** Runs what you asked for, and shows why it failed in herdr, since nothing else shows an action's output. */

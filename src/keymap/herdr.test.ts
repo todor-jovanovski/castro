@@ -32,6 +32,7 @@ describe("herdrSection", () => {
 			expect.objectContaining({ key: ["ctrl+alt+shift+e"], command: "castro.open-editor-beside" }),
 			expect.objectContaining({ key: ["ctrl+alt+n", "ctrl+alt+shift+o"], command: "castro.go-to-file" }),
 			expect.objectContaining({ key: ["ctrl+alt+t"], command: "castro.search-everywhere" }),
+			expect.objectContaining({ key: ["ctrl+alt+s"], command: "castro.sessions" }),
 		]);
 		const lines = text.split("\n");
 		expect(lines[0]).toBe("[[keys.command]]");
@@ -42,7 +43,7 @@ describe("herdrSection", () => {
 	it("is none when no global action has keys", () => {
 		const none =
 			"[global]\n" +
-			["switch-editor-agent", "open-editor-beside", "go-to-file", "search-everywhere", "find-in-files"]
+			["switch-editor-agent", "open-editor-beside", "go-to-file", "search-everywhere", "find-in-files", "sessions"]
 				.map((name) => `${name} = []`)
 				.join("\n");
 		expect(herdrSection(resolveKeymap(parseKeymapFile(none, "keymap.toml"), NO_LAYERS))).toBeUndefined();

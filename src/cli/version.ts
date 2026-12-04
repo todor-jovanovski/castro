@@ -11,6 +11,11 @@ export function versionReport(): string {
 	return `castro ${build}\npi ${piVersion}\nnode ${process.versions.node}\nneovim ${neovim}`;
 }
 
+/** The build this process runs, such as 0.2.0 or 0.2.0+3c87861, or "unknown" outside a package. */
+export function thisBuild(): string {
+	return thisPackage().build;
+}
+
 function thisPackage(): { build: string; neovim: string } {
 	const unknown = { build: "unknown", neovim: "unknown" };
 	const script = process.argv[1];

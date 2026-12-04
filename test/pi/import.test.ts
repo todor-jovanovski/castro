@@ -78,7 +78,7 @@ describe("castro import", () => {
 			first.write("\r");
 			await first.waitForScreen("Import into Castro");
 			first.write("\r");
-			await first.waitForScreen("escape interrupt", 20_000);
+			await first.waitForScreen("esc interrupt", 20_000);
 			expect(existsSync(join(sandbox.agentDir, "skills", "review", "SKILL.md"))).toBe(true);
 			first.write("\x04");
 			await first.waitForExit();
@@ -89,7 +89,7 @@ describe("castro import", () => {
 
 		const second = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			const screen = await second.waitForScreen("escape interrupt", 20_000);
+			const screen = await second.waitForScreen("esc interrupt", 20_000);
 			expect(screen).not.toContain("Castro found your pi setup");
 			second.write("\x04");
 			await second.waitForExit();
@@ -107,7 +107,7 @@ describe("castro import", () => {
 		try {
 			await first.waitForScreen("This project has a pi setup in .pi");
 			first.write("\x1b[B\r");
-			await first.waitForScreen("escape interrupt", 20_000);
+			await first.waitForScreen("esc interrupt", 20_000);
 			first.write("\x04");
 			await first.waitForExit();
 		} finally {

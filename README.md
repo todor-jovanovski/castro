@@ -19,6 +19,7 @@ The script downloads the newest release and the Node it runs on, checks both aga
 Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH`.
 
 - `castro` starts the agent; `castro editor` attaches an editor to the workspace's editor server.
+- `castro sessions` shows every open session, those waiting for you first, to go to one, stop it or send it a message; in herdr, Ctrl+Option+S opens it in a popup.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
 - `castro doctor` checks, and fixes, every place Castro reaches into another tool.

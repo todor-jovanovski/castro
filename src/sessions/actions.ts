@@ -1,0 +1,52 @@
+// What the orchestrator does with a session: goes to its herdr pane, wherever it is, or says how to resume it outside
+// herdr; stops its run; sends it a message.
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
+import { HerdrApi } from "../herdr/api.ts";
+import { log } from "../log.ts";
+import { sendSessionCommand } from "./commands.ts";
+import type { OpenSessionRecord } from "./open-sessions.ts";
+import { titleOf } from "./overview.ts";
+import type { SessionActions } from "./sessions-view.ts";
+
+export interface Went {
+	/** Whether you are there now, as in the herdr session the orchestrator runs in. */
+	there: boolean;
+	said: string;
+}
+
+/** The command that resumes a session once its agent quits. */
+export function resumeCommand(record: OpenSessionRecord): string {
+	const target = record.session.file ?? record.session.id;
+	return `castro --session ${/^[\w./~:@+-]+$/.test(target) ? target : `'${target.replaceAll("'", "'\\''")}'`}`;
+}
+
+/** Goes to a session's herdr pane, focused in every client of its herdr session, which moves to its workspace. */
+export async function goToSession(record: OpenSessionRecord, env: NodeJS.ProcessEnv = process.env): Promise<Went> {
+	const herdr = record.herdr;
+	if (!herdr) {
+		return {
+			there: false,
+			said: `It runs outside herdr, as pid ${record.pid}; once it quits, ${resumeCommand(record)} resumes it`,
+		};
+	}
+	// herdr session delete removes the folder holding its socket.
+	if (!existsSync(dirname(herdr.session))) return { there: false, said: "Its herdr session is gone" };
+	const api = new HerdrApi(herdr.session, 3000);
+	// By the id it started with, which herdr resolves to where the pane is now if it moved to another workspace.
+	const pane = await api.pane(herdr.pane);
+	if (!pane) return { there: false, said: "herdr no longer has its pane" };
+	await api.request("pane.focus", { pane_id: pane.pane_id });
+	log("sessions", `went to the session "${titleOf(record)}" in ${pane.pane_id}`);
+	const here = env.HERDR_SOCKET_PATH === herdr.session;
+	return { there: here, said: here ? "" : `herdr shows it in ${pane.pane_id}, in its own herdr session` };
+}
+
+/** The orchestrator's actions on sessions, going as the caller says. */
+export function sessionActions(go: SessionActions["go"]): SessionActions {
+	return {
+		go,
+		stop: (record) => sendSessionCommand(record.socket, { command: "stop" }),
+		message: (record, text) => sendSessionCommand(record.socket, { command: "message", text }),
+	};
+}

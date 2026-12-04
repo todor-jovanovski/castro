@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+	elapsedShare,
+	type LimitWindow,
+	mergeWindows,
+	readProviderLimits,
+	SESSION_WINDOW_MS,
+	tightestWindow,
+	WEEKLY_WINDOW_MS,
+	windowAt,
+	windowsFromHeaders,
+	windowsFromUsageEndpoint,
+	writeProviderLimits,
+} from "./limit-windows.ts";
+
+const HOUR = 3_600_000;
+
+describe("windowsFromHeaders", () => {
+	it("reads Anthropic's unified headers, shares from 0 to 1 with resets in seconds", () => {
+		const windows = windowsFromHeaders(
+			{
+				"Anthropic-Ratelimit-Unified-5h-Utilization": "0.264",
+				"anthropic-ratelimit-unified-5h-reset": "1796380000",
+				"anthropic-ratelimit-unified-7d-utilization": "0.397",
+				"anthropic-ratelimit-unified-7d-reset": "1796600000",
+				"anthropic-ratelimit-unified-7d_opus-utilization": "0.1",
+				"anthropic-ratelimit-unified-status": "allowed",
+				"anthropic-ratelimit-unified-fallback-percentage": "0.2",
+			},
+			0,
+		);
+		expect(windows).toEqual([
+			{ kind: "session", label: "5h", used: 26.400000000000002, resetsAt: 1796380000000, length: SESSION_WINDOW_MS },
+			{ kind: "weekly", label: "week", used: 39.7, resetsAt: 1796600000000, length: WEEKLY_WINDOW_MS },
+			{ kind: "weekly-scoped", label: "Opus", used: 10, resetsAt: undefined, length: WEEKLY_WINDOW_MS },
+		]);
+	});
+
+	it("reads Codex's primary and secondary windows, by their length", () => {
+		const windows = windowsFromHeaders(
+			{
+				"x-codex-primary-used-percent": "12.5",
+				"x-codex-primary-window-minutes": "300",
+				"x-codex-primary-reset-after-seconds": "600",
+				"x-codex-secondary-used-percent": "40",
+				"x-codex-secondary-window-minutes": "10080",
+				"x-codex-secondary-reset-at": "1796600000",
+			},
+			1000,
+		);
+		expect(windows).toEqual([
+			{ kind: "session", label: "5h", used: 12.5, resetsAt: 601_000, length: SESSION_WINDOW_MS },
+			{ kind: "weekly", label: "week", used: 40, resetsAt: 1796600000000, length: WEEKLY_WINDOW_MS },
+		]);
+	});
+
+	it("finds nothing in an API key's headers", () => {
+		expect(windowsFromHeaders({ "anthropic-ratelimit-requests-remaining": "999" }, 0)).toEqual([]);
+	});
+});
+
+describe("windowsFromUsageEndpoint", () => {
+	it("takes its list of limits, in percent, with scoped weekly limits by their model", () => {
+		const windows = windowsFromUsageEndpoint({
+			five_hour: { utilization: 27, resets_at: "2026-12-04T10:59:59.81+00:00" },
+			limits: [
+				{ kind: "session", percent: 27, percent_precise: 26.4, resets_at: "2026-12-04T10:59:59.81+00:00" },
+				{ kind: "weekly_all", percent: 40, percent_precise: 39.7, resets_at: "2026-12-07T16:59:59.81+00:00" },
+				{
+					kind: "weekly_scoped",
+					percent: 2,
+					resets_at: "2026-12-07T16:59:59.81+00:00",
+					scope: { model: { display_name: "Fable" } },
+				},
+				{ kind: "something_new", percent: 5 },
+			],
+		});
+		expect(windows.map((window) => [window.kind, window.label, window.used])).toEqual([
+			["session", "5h", 26.4],
+			["weekly", "week", 39.7],
+			["weekly-scoped", "Fable", 2],
+		]);
+		expect(windows[0]?.resetsAt).toBe(Date.parse("2026-12-04T10:59:59.81Z"));
+	});
+
+	it("falls back to its five_hour and seven_day windows", () => {
+		const windows = windowsFromUsageEndpoint({
+			five_hour: { utilization: 6, resets_at: "2026-12-04T10:59:59Z" },
+			seven_day: { utilization: 35, resets_at: null },
+			seven_day_opus: null,
+		});
+		expect(windows).toEqual([
+			{
+				kind: "session",
+				label: "5h",
+				used: 6,
+				resetsAt: Date.parse("2026-12-04T10:59:59Z"),
+				length: SESSION_WINDOW_MS,
+			},
+			{ kind: "weekly", label: "week", used: 35, resetsAt: undefined, length: WEEKLY_WINDOW_MS },
+		]);
+	});
+});
+
+describe("limit windows over time", () => {
+	const session: LimitWindow = {
+		kind: "session",
+		label: "5h",
+		used: 60,
+		resetsAt: 5 * HOUR,
+		length: SESSION_WINDOW_MS,
+	};
+	const weekly: LimitWindow = {
+		kind: "weekly",
+		label: "week",
+		used: 30,
+		resetsAt: 7 * 24 * HOUR,
+		length: WEEKLY_WINDOW_MS,
+	};
+
+	it("says how far into a window a time is", () => {
+		expect(elapsedShare(session, 2.5 * HOUR)).toBe(0.5);
+		expect(elapsedShare({ ...session, length: undefined }, 0)).toBeUndefined();
+	});
+
+	it("empties a window once its reset passed, and moves a weekly one's reset on by a week", () => {
+		expect(windowAt(session, 6 * HOUR)).toMatchObject({ used: 0, resetsAt: undefined });
+		expect(windowAt(weekly, 8 * 24 * HOUR)).toMatchObject({ used: 0, resetsAt: 14 * 24 * HOUR });
+		expect(windowAt(weekly, HOUR)).toBe(weekly);
+	});
+
+	it("keeps the windows a response does not carry, and finds the tightest", () => {
+		const scoped: LimitWindow = { kind: "weekly-scoped", label: "Fable", used: 2 };
+		const merged = mergeWindows([session, weekly, scoped], [{ ...weekly, used: 31 }]);
+		expect(merged.map((window) => [window.label, window.used])).toEqual([
+			["5h", 60],
+			["week", 31],
+			["Fable", 2],
+		]);
+		expect(tightestWindow(merged)?.label).toBe("5h");
+	});
+
+	it("are shared through a file per provider", () => {
+		const home = mkdtempSync("/tmp/castro-u-");
+		try {
+			writeProviderLimits({ provider: "openai-codex", windows: [session], updated: 5, source: "response" }, home);
+			expect(readProviderLimits("openai-codex", home)).toEqual({
+				provider: "openai-codex",
+				windows: [session],
+				updated: 5,
+				source: "response",
+			});
+			expect(readProviderLimits("anthropic", join(home, "none"))).toBeUndefined();
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
+});

@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made, but for most of milestone 9's scope; milestones 1 to 8 are done, and milestone 9 is next.
+Status: every decision below is made; milestones 1 to 8 are done, and milestone 9's three steps are built, waiting on their check.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -141,8 +141,14 @@ The milestone also moved Castro to Node 26, with pi package folders per Node maj
 
 Castro's terminal UI, revamped as a whole, as Phase 1's last milestone, and built around the first version of the orchestrator the spec's Goal names, which you want as early as it can come.
 That first version is an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message; Phase 2 adds each session's task to it, and Phase 6 the helpers each agent started.
-The rest of its scope is decided when the milestone is planned.
 Extended choices when setting up the keys, once held here, moved to Phase 7 with the other conveniences for terminals, since Castro works in whatever terminal you use and its keys are not this milestone's focus.
+It is built in three steps, each implemented whole, and the spec's "Open sessions and the orchestrator", "Terminal UI" and "Usage" sections hold the decisions:
+
+1. Open sessions ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)): every agent in pi's interactive mode, in herdr or any terminal, publishes a record of its session in `~/.castro/open-sessions`, with its state (working, waiting for you, idle, failed), one line of what it does, its workspace, herdr pane, title, model and context use, and takes commands on a socket of its own: stop its run, or send it a message; in herdr it also reports the session's title as the pane's.
+2. The orchestrator: `castro sessions`, opened by the global shortcut Ctrl+Option+S in a herdr popup over the pane you are in, and `/sessions` over the agent's transcript, listing every open session by workspace with those waiting for you first, under the limit windows; Enter goes to a session, s stops it, m sends it a message, and outside herdr going to a session says how to resume it.
+3. Castro's own look in the agent, in Rosé Pine as the editor: a header with Castro's wordmark and keys, a footer with the session's place and model and meters for the 5-hour and weekly limit windows and the context, read from every response's headers and from Anthropic's usage endpoint and shared by every agent, and a working indicator in Castro's colors; changes move rather than jump, with frames only while something moves.
+
+The three steps are built; their check, in your herdr with your own subscription's limit windows, and daily use decide what the milestone takes next.
 
 ## Repository layout
 
@@ -154,6 +160,9 @@ src/
   editor/            the RPC client and editor server lifecycle
   herdr/             calls to herdr
   keymap/            the keymap and the writers for each tool
+  sessions/          open sessions' records and commands, and the orchestrator
+  usage/             limit windows, from responses and Anthropic's usage endpoint
+  tui/               Castro's colors, meters, wordmark and transitions
   setup/             import sources and the installed layout
 nvim/                the Neovim configuration and castro.nvim
 herdr-plugin/        the manifest and the thin scripts that call castro
@@ -199,6 +208,7 @@ Global shortcuts, as herdr bindings, work in every pane:
 | Go to file | Ctrl+Option+Shift+O | Cmd+Shift+O |
 | Search everywhere: files, symbols and actions | Ctrl+Option+T | Shift Shift; ReSharper's Go to Everything is Ctrl+T |
 | Find in files | Ctrl+Option+Shift+F | Cmd+Shift+F |
+| Every open session: go to one, stop it or send it a message, in a popup | Ctrl+Option+S, S for sessions | none |
 
 Editor shortcuts work in every Neovim mode:
 

@@ -15,4 +15,4 @@ Everything between the agent and the editor goes over that connection: the edito
 - Sending a message never waits on the editor, and the status line shows the location the next message carries.
 - An agent watches for its workspace's editor server to start, and connects again whenever its connection closes.
 - A connection alone never keeps an editor server from its idle stop: only tool requests count as an agent's use, as ADR-0011 has it.
-- Nothing outside the editor server reaches a running agent, so the agent's own state, such as unfocused, is toggled from the agent, by a key of the keymap's agent section.
+- Nothing but the editor server reaches a running agent's editor features, so the agent's own state, such as unfocused, is toggled from the agent, by a key of the keymap's agent section; the orchestrator reaches the agent too, but only to stop its run or send it a message, on a socket of the agent's own (ADR-0023).

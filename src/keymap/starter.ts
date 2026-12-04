@@ -35,6 +35,12 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{ name: "go-to-file", description: "Go to file", keys: ["ctrl+alt+shift+o"] },
 		{ name: "search-everywhere", description: "Search everywhere: files, symbols and actions", keys: ["ctrl+alt+t"] },
 		{ name: "find-in-files", description: "Find in files", keys: ["ctrl+alt+shift+f"] },
+		// S for sessions: the orchestrator, in a herdr popup.
+		{
+			name: "sessions",
+			description: "Every open session: go to one, stop it or send it a message",
+			keys: ["ctrl+alt+s"],
+		},
 	],
 	// IDE actions in Neovim, in every mode (nvim/lua/castro/actions.lua).
 	editor: [

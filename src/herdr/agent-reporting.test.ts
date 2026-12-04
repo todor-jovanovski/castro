@@ -95,6 +95,38 @@ describe("herdrArgs", () => {
 	});
 });
 
+describe("the session's title", () => {
+	it("is display-only metadata herdr shows for the pane, cleared when there is none", () => {
+		expect(herdrArgs("w1:p1", { kind: "title", title: "Fix the login" }, 9)).toEqual([
+			"pane",
+			"report-metadata",
+			"w1:p1",
+			"--source",
+			"castro",
+			"--agent",
+			"castro",
+			"--seq",
+			"9",
+			"--title",
+			"Fix the login",
+		]);
+		expect(herdrArgs("w1:p1", { kind: "title", title: undefined }, 9).at(-1)).toBe("--clear-title");
+	});
+
+	it("follows the state it was sent after, each kind's newest report kept while one is in flight", async () => {
+		const herdr = slowHerdr();
+		const channel = new HerdrChannel(pane, herdr.run, () => 2000);
+		channel.send(state("working"));
+		channel.send({ kind: "title", title: "Fix the login" });
+		channel.send(state("idle"));
+		channel.send({ kind: "title", title: "Fix the login form" });
+		await herdr.answer();
+		await herdr.answer();
+		await herdr.answer();
+		expect(herdr.calls.map((args) => args.at(-1))).toEqual(["working", "Fix the login form", "idle"]);
+	});
+});
+
 describe("resumableSession", () => {
 	it("resumes by path, by id when herdr would refuse the path, and not at all without a file", () => {
 		expect(resumableSession("id", "/a/b.jsonl")?.resumeArgv).toEqual(["castro", "--session", "/a/b.jsonl"]);

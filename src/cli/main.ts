@@ -42,6 +42,11 @@ switch (routeCommand(args)) {
 		await runKeys(args.slice(1));
 		break;
 	}
+	case "sessions": {
+		const { runSessions } = await import("./sessions.ts");
+		await runSessions(args.slice(1));
+		break;
+	}
 	case "current-step": {
 		prepareForPi();
 		const { runCurrentStep } = await import("./current-step.ts");

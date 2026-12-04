@@ -106,6 +106,8 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Set-aside changes live in `~/.castro/set-aside`, one folder per workspace named like its editor server's socket, until the next editor server of that workspace restores them.
 - The herdr panes `castro editor` runs in are recorded in `~/.castro/herdr/editor-panes`, one file per pane, until its editor quits, herdr no longer has the pane or its herdr session is deleted.
 - Each herdr workspace's last agent, the one the switch between the editor and the agent last left or that you last sent a message from, is recorded in `~/.castro/herdr/last-agents`, one file per herdr workspace, until herdr no longer has the workspace or its herdr session is deleted.
+- Each open session's record lives in `~/.castro/open-sessions/<pid>.json`, beside the socket its agent takes the orchestrator's commands on, until the agent quits, or a reader finds it gone ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)); a long home folder puts the socket under `/tmp/castro-<uid>`, as it does an editor server's.
+- The limit windows agents last learned live in `~/.castro/usage/limit-windows`, one file per provider, with when the usage endpoint was last asked, so every agent and the orchestrator show the same numbers.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
@@ -261,6 +263,32 @@ Memory loads once at session start and does not change mid-session, so the provi
   A helper that writes while the agent that started it keeps working gets its own worktree and editor server, and its branch is merged back when you accept its work.
   Castro warns when a second writing agent starts in a workspace, and offers it a worktree.
 
+## Open sessions and the orchestrator
+
+- Every agent in pi's interactive mode, in herdr or any terminal, publishes its open session: its state, one line of detail, its workspace, herdr pane, title, model and context use, and takes the orchestrator's commands on a socket of its own ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)).
+  - Working: a run is under way, with the tool it runs, such as `$ npm test`, or the start of what the model just said.
+  - Waiting for you: a question or a confirmation waits on you, with its title.
+  - Idle: no run, with the start of the last answer, or "stopped" after a stopped run.
+  - Failed: the last run ended in an error, with the error.
+  A session's title is the name you gave it, or else its first prompt, without its location line; in herdr the agent also reports it as the pane's title, display only, so herdr's sidebar shows it.
+  Castro's own overlays, such as `/sessions`, ask nothing of you, so they leave the state and herdr's alone.
+- The orchestrator lists every open session by workspace, the workspaces in the order of their most pressing session, and in each, those waiting for you first: questions, the longest waiting first, then failed and idle sessions, the latest first, then those working.
+  Each row shows the state, the title, the detail, the model and context use, and how long it has been in its state; the limit windows of every provider sit at the top.
+  - Enter goes to the session: in herdr it focuses the session's pane in every client of its herdr session, which moves to its workspace and tab, wherever the pane moved, and closes the orchestrator.
+    Outside herdr there is no pane to go to, so `castro sessions` prints how to resume the session once its agent quits, and `/sessions` says so.
+  - s stops the session's run, as Esc in its pane does, and m sends it a message, as typing it there does: started at once when it is idle, or steering the run it works on; a session waiting for an answer takes no message, and says so.
+  - The orchestrator answers within a few seconds what happened, or that the session is not answering or no longer open.
+- `castro sessions` shows it full screen in any terminal, and `--list` prints one line per session; its global shortcut opens it in a herdr popup over the pane you are in, at 80% of the width and 70% of the height; `/sessions` shows it over the agent's transcript.
+
+## Terminal UI
+
+- Castro's own parts of the terminal UI draw in Rosé Pine, the editor's colorscheme, in its main variant on a dark terminal and its dawn variant on a light one; pi's transcript keeps pi's theme, which by default takes the terminal's own colors.
+- The agent has Castro's header, unless pi's `quietStartup` is on: Castro's wordmark, with its version, pi's, and pi's keys for the commonest actions, and the rest on pi's expand key.
+- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, and its model and thinking level; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
+  It drops parts as the terminal narrows, the spend first, then the reset times and the bars, and the working indicator is a spinner in Castro's colors.
+- Changes move rather than jump: the meters glide to each new number and fill from empty as they first appear, the wordmark is crossed by a band of light once at startup, another session that starts waiting fades into the footer, and in the orchestrator a session's state flashes as it changes, a new session fades in, the selection brightens as it moves, a working session's spinner turns and a waiting session's mark breathes.
+  Frames run only while something moves, at about 30 a second, or 12 for a spinner, and stop once it settles, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
+
 ## Providers and accounts
 
 - Each project, or a folder of projects such as `~/projects/work`, has an account list: the accounts it may use, in order of preference ([ADR-0009](adr/0009-accounts-allowed-per-project-and-switched-by-choice.md)).
@@ -276,6 +304,11 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
   Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
 - The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
+  Until accounts come in Phase 5, it shows the 5-hour and weekly windows of the provider the session's model is on, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, the session's tokens and its cost.
+- Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*`.
+  For an Anthropic subscription they also ask Anthropic's usage endpoint, `GET https://api.anthropic.com/api/oauth/usage`, as Claude Code's `/usage` does, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
+  One agent asks at a time, by recording that it asked, an answer refused leaves the endpoint alone for 30 minutes and a failure for 10, and an offline agent never asks.
+  A window whose reset has passed shows empty until the provider says otherwise.
 - The account picker shows every listed account with what is left and when it resets.
 - herdr's sidebar shows each agent's account and usage on its row.
 - `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side.
@@ -284,7 +317,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Keybindings
 
 - The keymap has three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere and switch account.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, open the orchestrator and switch account.
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
@@ -407,7 +440,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
-  - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, open the editor's searches, and open the runs tab, the usage dashboard and the account picker, which the global shortcuts call
+  - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, open the editor's searches, open the orchestrator in a popup, and open the runs tab, the usage dashboard and the account picker, which the global shortcuts call
   - the editor pane, and the agent pane the switch opens where a workspace has no agent
   - the link handler that opens a Ctrl+clicked file reference in the editor
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
@@ -742,7 +775,7 @@ The order of work, repository layout and test setup are in the [Phase 1 plan](ph
 - The location line, unfocused, sending the selection and errors to the agent, and clickable file references.
 - The first editor tools for the agent: definitions, usages and diagnostics.
 - The keymap file and `castro keys`, with a starter set.
-- A complete revamp of Castro's terminal UI, built around the orchestrator's first version: an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message.
+- A complete revamp of Castro's terminal UI, built around the orchestrator's first version: an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message; with Castro's own header and footer in the agent, whose status line shows the subscription's 5-hour and weekly limit windows.
 - herdr reporting: the agent's state and its resume command.
 
 Done when Castro replaces plain pi for daily work.
@@ -775,7 +808,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 ### Phase 5: accounts and usage
 
 - Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
-- Recording usage, the status line, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings.
+- Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line since Phase 1.
 - What keeping frozen sessions warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents

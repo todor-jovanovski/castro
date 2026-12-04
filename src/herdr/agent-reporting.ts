@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isOwnOverlay } from "../agent/own-overlays.ts";
 import { log } from "../log.ts";
 
 export type AgentState = "idle" | "working" | "blocked";
@@ -20,6 +21,8 @@ export interface SessionRef {
 
 export type Report =
 	| { kind: "state"; state: AgentState; message: string | undefined; session: SessionRef | undefined }
+	/** What herdr shows for the pane, display only: the session's title, or none. */
+	| { kind: "title"; title: string | undefined }
 	| { kind: "release" };
 
 /** Runs one herdr command; resolves with its error message if it failed, never rejects. */
@@ -48,8 +51,9 @@ const runHerdr: HerdrRunner = (bin, args) =>
 	});
 
 /**
- * Sends reports to herdr one at a time. While one is in flight only the newest waiting report is kept, so a slow herdr
- * never delays the agent and never receives stale state.
+ * Sends reports to herdr one at a time, in the order they came. While one is in flight only the newest waiting report
+ * of each kind is kept, so a slow herdr never delays the agent and never receives stale state, and the session's title
+ * follows the state that makes the pane castro's.
  */
 export class HerdrChannel {
 	readonly #pane: HerdrPane;
@@ -57,7 +61,7 @@ export class HerdrChannel {
 	readonly #now: () => number;
 	#lastSeq = 0;
 	#inFlight: Promise<void> | undefined;
-	#waiting: Report | undefined;
+	readonly #waiting = new Map<Report["kind"], Report>();
 	/** Called with herdr's error when a report fails. */
 	onError: ((message: string) => void) | undefined;
 
@@ -68,21 +72,22 @@ export class HerdrChannel {
 	}
 
 	send(report: Report): void {
-		this.#waiting = report;
+		this.#waiting.set(report.kind, report);
 		if (!this.#inFlight) this.#sendWaiting();
 	}
 
 	/** Drops any waiting report, lets the one in flight finish, then sends this one and waits for it. */
 	async sendLast(report: Report): Promise<void> {
-		this.#waiting = undefined;
+		this.#waiting.clear();
 		await this.#inFlight;
 		await this.#deliver(report);
 	}
 
 	#sendWaiting(): void {
-		const report = this.#waiting;
-		if (!report) return;
-		this.#waiting = undefined;
+		const [next] = this.#waiting;
+		if (!next) return;
+		const [kind, report] = next;
+		this.#waiting.delete(kind);
 		this.#inFlight = this.#deliver(report).finally(() => {
 			this.#inFlight = undefined;
 			this.#sendWaiting();
@@ -94,7 +99,12 @@ export class HerdrChannel {
 		// reports from an earlier castro in the same pane, so the number follows the clock.
 		this.#lastSeq = Math.max(this.#now(), this.#lastSeq + 1);
 		const error = await this.#run(this.#pane.bin, herdrArgs(this.#pane.paneId, report, this.#lastSeq));
-		const what = report.kind === "release" ? "released the pane" : `reported ${report.state}`;
+		const what =
+			report.kind === "release"
+				? "released the pane"
+				: report.kind === "title"
+					? "reported the session's title"
+					: `reported ${report.state}`;
 		log("herdr", `${what} in ${this.#pane.paneId}${error ? ` but herdr refused: ${error}` : ""}`);
 		if (error) this.onError?.(error);
 	}
@@ -103,6 +113,10 @@ export class HerdrChannel {
 export function herdrArgs(paneId: string, report: Report, seq: number): string[] {
 	const common = ["--source", SOURCE, "--agent", CASTRO_AGENT, "--seq", String(seq)];
 	if (report.kind === "release") return ["pane", "release-agent", paneId, ...common];
+	if (report.kind === "title") {
+		const title = report.title ? ["--title", report.title] : ["--clear-title"];
+		return ["pane", "report-metadata", paneId, ...common, ...title];
+	}
 
 	const args = ["pane", "report-agent", paneId, ...common, "--state", report.state];
 	if (report.message) args.push("--message", report.message);
@@ -157,6 +171,11 @@ function watchStopSignals(): void {
 const pane = findHerdrPane();
 const paneChannel = pane && new HerdrChannel(pane);
 
+/** Has herdr show a session's title for the agent's pane, when the agent runs in one. */
+export function reportTitle(title: string | undefined, channel: HerdrChannel | undefined = paneChannel): void {
+	channel?.send({ kind: "title", title });
+}
+
 /** Reports the agent's state and resume command to herdr while it runs in pi's interactive mode in a herdr pane. */
 export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefined = paneChannel): void {
 	if (!channel) return;
@@ -164,8 +183,12 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 	let active = false;
 	let session: SessionRef | undefined;
 	let warned = false;
+	/** The question open now, if any, which keeps the pane blocked while a run under it starts or ends. */
+	let question: { title?: string } | undefined;
 	const report = (state: AgentState, message?: string) => {
-		if (active) channel.send({ kind: "state", state, message, session });
+		if (!active) return;
+		if (question) channel.send({ kind: "state", state: "blocked", message: question.title, session });
+		else channel.send({ kind: "state", state, message, session });
 	};
 	const reportCurrent = (ctx: ExtensionContext) => report(ctx.isIdle() ? "idle" : "working");
 
@@ -180,12 +203,21 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 			ctx.ui.notify(`herdr did not take Castro's state: ${message}`, "warning");
 		};
 		session = resumableSession(ctx.sessionManager.getSessionId(), ctx.sessionManager.getSessionFile());
+		question = undefined;
 		reportCurrent(ctx);
 	});
 	pi.on("agent_start", () => report("working"));
 	pi.on("agent_settled", () => report("idle"));
-	pi.on("ui_prompt_start", (event) => report("blocked", event.title));
-	pi.on("ui_prompt_end", (_event, ctx) => reportCurrent(ctx));
+	pi.on("ui_prompt_start", (event) => {
+		if (isOwnOverlay(event.kind)) return;
+		question = { title: event.title };
+		report("blocked");
+	});
+	pi.on("ui_prompt_end", (event, ctx) => {
+		if (isOwnOverlay(event.kind)) return;
+		question = undefined;
+		reportCurrent(ctx);
+	});
 	pi.on("session_shutdown", async (event) => {
 		// Replacing the session keeps the pane; the next session_start reports the new session.
 		if (!active || event.reason !== "quit") return;

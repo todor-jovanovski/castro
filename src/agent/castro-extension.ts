@@ -8,11 +8,19 @@ import { installLayout } from "../setup/install-layout.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
+import { castroLook } from "./look.ts";
+import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
+import { sessionsCommand } from "./sessions-command.ts";
+import { trackUsage } from "./usage-tracking.ts";
 
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
 export function castroExtension(pi: ExtensionAPI): void {
 	herdrReporting(pi);
+	openSession(pi);
+	trackUsage(pi);
+	castroLook(pi);
+	sessionsCommand(pi);
 	agentAndEditor(pi);
 	checkOnce(pi);
 	releaseNotice(pi);

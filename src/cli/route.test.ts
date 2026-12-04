@@ -21,6 +21,7 @@ describe("routeCommand", () => {
 		expect(routeCommand(["editor", "src/main.ts:12"])).toBe("editor");
 		expect(routeCommand(["doctor"])).toBe("doctor");
 		expect(routeCommand(["keys", "--list"])).toBe("keys");
+		expect(routeCommand(["sessions"])).toBe("sessions");
 		expect(routeCommand(["__current"])).toBe("current-step");
 		expect(routeCommand(["__keys", "installed"])).toBe("current-step");
 		expect(routeCommand(["__editor", "ensure-tools", "ruff"])).toBe("editor-step");

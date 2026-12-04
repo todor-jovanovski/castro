@@ -18,6 +18,7 @@ export interface HerdrPlace {
 export const HERDR_PLUGIN_ID = "castro";
 export const EDITOR_PANE_ENTRYPOINT = "editor";
 export const AGENT_PANE_ENTRYPOINT = "agent";
+export const SESSIONS_PANE_ENTRYPOINT = "sessions";
 
 /**
  * The herdr pane this process runs in, if it runs in one. A pane keeps the ids it started with after moving to

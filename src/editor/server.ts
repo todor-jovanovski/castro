@@ -3,25 +3,16 @@
 // finds it dead starts a new one. Each keeps a record beside its socket, which commands check before trusting the
 // socket, and which pruning reads to keep the version an editor server runs. A command run in a herdr pane names the
 // herdr workspace it claims the editor server for, which the herdr plugin stops it by (src/herdr/tidy.ts).
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-	closeSync,
-	existsSync,
-	mkdirSync,
-	openSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lock, lockSync } from "proper-lockfile";
 import { keysPaths } from "../keymap/places.ts";
 import { log, logFile } from "../log.ts";
 import { processCommand, processExists, startedBy } from "../processes.ts";
+import { ensureSocketDir, MAX_SOCKET_PATH, shortSocketDir } from "../socket-paths.ts";
 import { neovimEnvironment, neovimInit } from "./neovim-environment.ts";
 import { EditorConnection } from "./rpc.ts";
 import { type Workspace, withoutRepositoryVariables } from "./workspace.ts";
@@ -71,9 +62,6 @@ export interface HerdrUse {
 
 export const DEFAULT_IDLE_STOP_MS = 3 * 60 * 60 * 1000;
 
-/** macOS's limit on a socket's path, less its terminating zero. */
-const MAX_SOCKET_PATH = 103;
-
 /** What names a workspace's editor server's files: the first 16 hex digits of the SHA-256 of the workspace's root. */
 function editorServerId(root: string): string {
 	return createHash("sha256").update(root).digest("hex").slice(0, 16);
@@ -91,22 +79,13 @@ export function editorServerPaths(
 ): { socket: string; record: string; log: string; lock: string } {
 	const id = editorServerId(root);
 	let dir = join(home, ".castro", "editor-servers");
-	if (join(dir, `${id}.sock`).length > MAX_SOCKET_PATH) dir = `/tmp/castro-${userInfo().uid}`;
+	if (join(dir, `${id}.sock`).length > MAX_SOCKET_PATH) dir = shortSocketDir();
 	return {
 		socket: join(dir, `${id}.sock`),
 		record: join(dir, `${id}.json`),
 		log: join(dir, `${id}.log`),
 		lock: join(dir, `${id}.lock`),
 	};
-}
-
-/** The editor server's folder, created for this user alone; the one under /tmp is checked to be this user's own. */
-function ensureServerDir(dir: string): void {
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	if (!dir.startsWith("/tmp/")) return;
-	const owner = spawnSync("/usr/bin/stat", ["-f", "%u %Lp", dir], { encoding: "utf8" }).stdout.trim();
-	if (owner !== `${userInfo().uid} 700`)
-		throw new Error(`${dir} is not a folder only you can open, so Castro does not use it`);
 }
 
 export function readRecord(path: string): EditorServerRecord | undefined {
@@ -187,7 +166,7 @@ export async function ensureEditorServer(
 	if (existing && existing !== "stopping") return existing;
 
 	const paths = editorServerPaths(workspace.root, home);
-	ensureServerDir(dirname(paths.socket));
+	ensureSocketDir(dirname(paths.socket));
 	const release = await lock(paths.socket, {
 		...workspaceLock(paths),
 		// Another command may be starting it; wait for that rather than start another.
@@ -319,7 +298,7 @@ async function answers(socket: string): Promise<boolean> {
 
 /** The records of every live editor server, forgetting those of editor servers that are gone. */
 export function liveEditorServers(home: string = homedir()): EditorServerRecord[] {
-	const dirs = [join(home, ".castro", "editor-servers"), `/tmp/castro-${userInfo().uid}`];
+	const dirs = [join(home, ".castro", "editor-servers"), shortSocketDir()];
 	const live: EditorServerRecord[] = [];
 	for (const dir of dirs) {
 		let entries: string[];
