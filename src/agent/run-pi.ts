@@ -5,9 +5,11 @@ import { useCastrosNpm } from "./castro-npm.ts";
 import { useCastrosPackageFolders } from "./castro-package-folders.ts";
 import { watchPackageInstalls } from "./castro-package-installs.ts";
 import { commandsInCallersEnvironment, pointPackagesAtCastro } from "./package-environment.ts";
+import { rememberPiArgs } from "./restart.ts";
 
 /** Runs pi's own command line, which calls itself castro through the piConfig in its package.json. */
 export async function runPi(args: string[]): Promise<void> {
+	rememberPiArgs(args);
 	useCastrosNpm();
 	useCastrosPackageFolders();
 	watchPackageInstalls();

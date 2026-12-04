@@ -1,5 +1,16 @@
 import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
 
+/**
+ * The environment castro was started with, before Castro or pi changed any of it, taken as this module loads, which
+ * the entry point's first import does.
+ */
+const startedWith: NodeJS.ProcessEnv = { ...process.env };
+
+/** A copy of the environment castro was started with, which a restart starts it again with. */
+export function startingEnvironment(): NodeJS.ProcessEnv {
+	return { ...startedWith };
+}
+
 /** What each variable Castro sets for this process alone was when castro started, or undefined if it was unset. */
 const callersValues = new Map<string, string | undefined>();
 

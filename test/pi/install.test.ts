@@ -16,10 +16,12 @@ import { cp } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
+import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-sessions.ts";
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
+import { TerminalSession } from "../support/terminal.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -61,6 +63,27 @@ async function install(sandbox: CastroSandbox, env: Record<string, string>, from
 	return result;
 }
 
+/** Installs the built package again as another build, with the castro installed, as an update would. */
+async function installOtherBuild(sandbox: CastroSandbox, env: Record<string, string>) {
+	const other = join(sandbox.root, "other-build");
+	await cp(castroPackage, other, { recursive: true });
+	const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
+	manifest.castro.build = `${build}.other`;
+	writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
+	await seedEditorPlugins(sandbox.home, other);
+	const result = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
+	expect(result.status, result.stderr).toBe(0);
+	return result;
+}
+
+async function eventually(check: () => boolean, what: string, ms = 30_000): Promise<void> {
+	const deadline = Date.now() + ms;
+	while (!check()) {
+		if (Date.now() > deadline) throw new Error(`${what} never happened`);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
 // Each test installs, which may take up to 120 s when every test file runs at once, and may run one more step as long.
 describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 	test("installs a build that runs on its own Node, whatever node the PATH has, with its own Neovim", async ({
@@ -86,19 +109,47 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 	test("switches between builds with castro rollback", async ({ sandbox }) => {
 		const env = shellEnv(sandbox);
 		await install(sandbox, env);
-		const other = join(sandbox.root, "other-build");
-		await cp(castroPackage, other, { recursive: true });
-		const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
-		manifest.castro.build = `${build}.other`;
-		writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
-		await seedEditorPlugins(sandbox.home, other);
-		const second = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
+		const second = await installOtherBuild(sandbox, env);
 		expect(second.stdout).toContain(`castro rollback returns to ${build}.`);
 
 		const firstLine = async () => (await sandbox.exec("castro", ["--version"], { env })).stdout.split("\n")[0];
 		expect(await firstLine()).toBe(`castro ${build}.other`);
 		expect((await sandbox.exec("castro", ["rollback"], { env })).status).toBe(0);
 		expect(await firstLine()).toBe(`castro ${build}`);
+	});
+
+	test("restarts an agent on the version current now, in the same process and session", async ({ sandbox }) => {
+		const env = shellEnv(sandbox);
+		await install(sandbox, env);
+		const model = scriptedModel(sandbox, [{ text: "Hello there." }]);
+		const agent = TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), model.args, {
+			cwd: sandbox.cwd,
+			env: { ...sandbox.env, ...env, ...model.env },
+		});
+		try {
+			await agent.waitForScreen("ctx", 60_000);
+			agent.write("Hi\r");
+			await agent.waitForScreen("Hello there.", 30_000);
+			const [before] = openSessions(sandbox.home);
+			expect(before?.castro).toBe(build);
+
+			await installOtherBuild(sandbox, env);
+			agent.write("/restart\r");
+			let after: OpenSessionRecord | undefined;
+			await eventually(() => {
+				[after] = openSessions(sandbox.home);
+				return after?.castro === `${build}.other`;
+			}, "the agent restarting on the other build");
+			expect(after?.pid).toBe(before?.pid);
+			expect(after?.session.id).toBe(before?.session.id);
+			await agent.waitForScreen(`castro ${build}.other`, 30_000);
+			await agent.waitForScreen("Hello there.");
+
+			agent.write("\x04");
+			expect((await agent.waitForExit()).exitCode).toBe(0);
+		} finally {
+			agent.dispose();
+		}
 	});
 
 	test("keeps Castro's Node off the PATH of the agent's commands", async ({ sandbox }) => {

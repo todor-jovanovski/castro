@@ -10,8 +10,10 @@ import { type InstallLayout, installLayout } from "./install-layout.ts";
 export const PROCESS_TITLE = "castro";
 
 /** The installed version this process runs, from the path of the castro.js it was started with. */
-export function installedVersionOfThisProcess(layout: InstallLayout = installLayout()): string | undefined {
-	const script = process.argv[1];
+export function installedVersionOfThisProcess(
+	layout: InstallLayout = installLayout(),
+	script: string | undefined = process.argv[1],
+): string | undefined {
 	if (!script) return undefined;
 	let path: string;
 	try {
