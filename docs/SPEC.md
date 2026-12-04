@@ -254,6 +254,20 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The agent can start, restart, stop, read and wait on runs through herdr, within what the run file allows.
 - Debug sessions live in the editor server, so breakpoints, stepping and variables are in Neovim and shared with the agent.
 
+## Background commands
+
+- The agent runs a command that takes long, such as the full test suite, a build, a dev server or a wait on CI's checks, as a background command, and goes on with its work or ends its turn meanwhile: bash's `run_in_background` starts one and answers at once with its id, `bg1` and on, and bash's timeout, if it gives one, stops it once it passes.
+  Where the agent's process ends with its prompt, as in pi's print mode, bash runs it in the foreground instead.
+  The agent's key in the keymap's agent section, Ctrl+Option+B, moves the command the agent waits on in the foreground to the background, where it runs on, and the agent's call answers with what it wrote so far; the working indicator names the key once a command has run for 2 seconds.
+- A background command is a child of the agent, in a process group of its own, so it never outlives the agent ([ADR-0011](adr/0011-no-background-service.md)): it runs in pi's shell, with the environment and settings bash's commands get, and quitting the agent stops its background commands, as it does commands it waits on.
+  Its output goes to a log file in a folder of the agent's own under the temporary folder, removed as the agent exits, and those of agents gone are removed by the next; the agent keeps the latest 50 commands that ended, with their logs.
+  Runs, from Phase 4, are another thing: a started run configuration, in a herdr pane of its own you can see, which outlives the agent.
+- Its end reaches the session that started it as a message, with how it ended, its last 20 lines and its log, which starts a turn when the agent is idle and steers the run it works on otherwise; one you stopped is told without starting a turn, one its timeout stopped as one that ended, one the agent stopped or waits on is not told again, and another session the agent replaced it with only gets a notification.
+- The background tool lists the agent's background commands, gives what one wrote since the agent last read it, at most pi's 50 KB of its end with the log for the rest, waits until one ends, 10 minutes at most by default and as long as the agent's call is not stopped, and stops one.
+- Stopping a background command sends its process group SIGTERM, and SIGKILL 3 seconds later to what is left, stopping the group first so a shell's next command cannot start meanwhile.
+- The footer counts the background commands that run, beside the model, and Down in the empty message editor, or `/background`, shows them over the transcript: each with how it stands and for how long, and the end of the selected one's output as plain text as it writes it, where s stops it.
+- The open session stays in its state while only background commands run, idle as a rule, and its record counts them, which the orchestrator shows on its row and `castro sessions --list` on its line.
+
 ## Several agents
 
 - Agents you start yourself run side by side in herdr, each with its own session and, optionally, its own task.
@@ -267,7 +281,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ## Open sessions and the orchestrator
 
-- Every agent in pi's interactive mode, in herdr or any terminal, publishes its open session: its state, one line of detail, its workspace, herdr pane, title, model and context use, and takes the orchestrator's commands on a socket of its own ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)).
+- Every agent in pi's interactive mode, in herdr or any terminal, publishes its open session: its state, one line of detail, its workspace, herdr pane, title, model and context use, and how many background commands it runs, and takes the orchestrator's commands on a socket of its own ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)).
   - Working: a run is under way, with the tool it runs, such as `$ npm test`, or the start of what the model just said.
   - Waiting for you: a question or a confirmation waits on you, with its title.
   - Idle: no run, with the start of the last answer, or "stopped" after a stopped run.
@@ -287,9 +301,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 - Castro's own parts of the terminal UI draw in Rosé Pine, the editor's colorscheme, in its main variant on a dark terminal and its dawn variant on a light one; pi's transcript keeps pi's theme, which by default takes the terminal's own colors.
 - The agent has Castro's header, unless pi's `quietStartup` is on: Castro's wordmark, with its version, pi's, and pi's keys for the commonest actions, and the rest on pi's expand key.
-- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, and its model and thinking level, with its provider where several have models, the model a virtual model routed the last request to, and pi's xp flag when its experimental features are on; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
+- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, how many of its commands run in the background, and its model and thinking level, with its provider where several have models, the model a virtual model routed the last request to, and pi's xp flag when its experimental features are on; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
   It drops parts as the terminal narrows, the spend first, then the reset times and the bars, and the working indicator is a spinner in Castro's colors.
-- Changes move rather than jump: the meters glide to each new number and fill from empty as they first appear, the wordmark is crossed by a band of light once at startup, another session that starts waiting fades into the footer, and in the orchestrator a session's state flashes as it changes, a new session fades in, the selection brightens as it moves, a working session's spinner turns and a waiting session's mark breathes.
+- Changes move rather than jump: the meters glide to each new number and fill from empty as they first appear, the wordmark is crossed by a band of light once at startup, another session that starts waiting, or another command in the background, fades into the footer, and in the orchestrator a session's state flashes as it changes, a new session fades in, the selection brightens as it moves, a working session's spinner turns and a waiting session's mark breathes.
   Frames run only while something moves, at about 30 a second, or 12 for a spinner, and stop once it settles, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
 
 ## Providers and accounts
@@ -331,7 +345,7 @@ Memory loads once at session start and does not change mid-session, so the provi
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
-  - agent shortcuts belong to the Castro agent: Castro's own, such as toggling unfocused, and pi's, which keep pi's keys unless your keymap file changes them.
+  - agent shortcuts belong to the Castro agent: Castro's own, such as toggling unfocused and moving a command to the background, and pi's, which keep pi's keys unless your keymap file changes them.
 - Each version of Castro ships its starter keymap, and your keymap file, `~/.castro/keymap.toml`, holds only your changes to it: other keys for an action, or none, which unbinds it.
   Updates bring keys for new actions without touching your file, and `castro keys --list` shows the whole keymap by section, each action with its keys, marking those that are yours and the starter keys left out, with what took them.
   When the file is missing, `castro keys` creates it with only comments: how keys are written, an example for each section and where to find the actions' names; Castro never changes it after that.

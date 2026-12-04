@@ -17,6 +17,7 @@ import { LimitMeters } from "../tui/usage-meters.ts";
 import { SHIMMER_MS, WORDMARK_WIDTH, wordmark } from "../tui/wordmark.ts";
 import { type LimitWindow, mainWindows, readProviderLimits } from "../usage/limit-windows.ts";
 import { rememberTui } from "./agent-tui.ts";
+import { backgroundCommands } from "./background-tools.ts";
 import { Elsewhere } from "./elsewhere.ts";
 import { currentOpenSession, onOpenSessionChange } from "./open-session.ts";
 import { type Model, limitsModel as modelWithLimits, routedModel } from "./routed-model.ts";
@@ -128,6 +129,7 @@ class Header implements Component {
 			hint(key("app.suspend"), "suspend"),
 			hint("/sessions", "every open session"),
 			hint("/usage", "every subscription's limits"),
+			hint("↓ or /background", "commands in the background"),
 		];
 		const version = `${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, thisBuild())}${paint.fg(muted, ` · pi ${piVersion}`)}`;
 		const art = wordmark(paint, progress < 1 ? progress : undefined);
@@ -229,7 +231,9 @@ class Footer implements Component {
 	readonly #stopWatching: () => void;
 	readonly #elsewhere: Elsewhere;
 	readonly #stopOwnChanges: () => void;
+	readonly #stopBackground: () => void;
 	#waitingShown = { count: 0, at: 0 };
+	#backgroundShown = { count: 0, at: 0 };
 	#limits: { provider: string; windows: LimitWindow[] } | undefined;
 
 	constructor(
@@ -251,6 +255,7 @@ class Footer implements Component {
 		});
 		this.#elsewhere = new Elsewhere(requestRender);
 		this.#stopOwnChanges = onOpenSessionChange(() => requestRender());
+		this.#stopBackground = backgroundCommands().onChange(() => requestRender());
 	}
 
 	invalidate(): void {
@@ -262,6 +267,7 @@ class Footer implements Component {
 		this.#stopWatching();
 		this.#elsewhere.dispose();
 		this.#stopOwnChanges();
+		this.#stopBackground();
 	}
 
 	#windows(provider: string | undefined): LimitWindow[] {
@@ -300,9 +306,17 @@ class Footer implements Component {
 		} else if (waiting < this.#waitingShown.count) this.#waitingShown = { count: waiting, at: 0 };
 		// Another session that starts waiting fades in, so it catches your eye without flashing.
 		const waitingColor = paint.mix(muted, gold, fadeAt(this.#waitingShown.at, WAITING_FADE_MS, now));
+		// Commands running in the background, which Down in the empty message editor shows; a new one fades in too.
+		const background = backgroundCommands().running();
+		if (background > this.#backgroundShown.count) {
+			this.#backgroundShown = { count: background, at: now };
+			this.#frames.until(now + WAITING_FADE_MS);
+		} else if (background < this.#backgroundShown.count) this.#backgroundShown = { count: background, at: 0 };
+		const backgroundColor = paint.mix(muted, foam, fadeAt(this.#backgroundShown.at, WAITING_FADE_MS, now));
 		const modelText = (withProvider: boolean) =>
 			[
 				waiting ? `${paint.fg(waitingColor, `◆ ${waiting} waiting`)}${paint.fg(muted, " /sessions")}${dot}` : "",
+				background ? `${paint.fg(backgroundColor, `▸ ${background} in background`)}${paint.fg(muted, " ↓")}${dot}` : "",
 				model && withProvider ? paint.fg(muted, `${model.provider} `) : "",
 				model ? paint.fg(foam, model.id) : paint.fg(muted, "no model"),
 				routed ? paint.fg(subtle, ` → ${routed.id}`) : "",

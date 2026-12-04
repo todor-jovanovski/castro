@@ -5,6 +5,7 @@ import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
+import { backgroundInterface } from "./background.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
@@ -23,6 +24,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	castroLook(pi);
 	sessionsCommand(pi);
 	usageCommand(pi);
+	backgroundInterface(pi);
 	agentAndEditor(pi);
 	checkOnce(pi);
 	releaseNotice(pi);

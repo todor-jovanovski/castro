@@ -38,6 +38,8 @@ export interface OpenSessionRecord {
 	detail?: string;
 	model?: { provider: string; id: string; name?: string; thinking?: string };
 	context?: { tokens: number | null; window: number; percent: number | null };
+	/** How many commands its agent runs in the background, when it runs any. */
+	background?: number;
 	/** When it last changed, in milliseconds since the epoch. */
 	updated: number;
 }

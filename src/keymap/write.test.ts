@@ -95,6 +95,11 @@ describe("writeKeys", SPAWNS, () => {
 					description: "Toggle unfocused, which leaves the location line out of your messages",
 					keys: ["ctrl+shift+alt+u"],
 				},
+				{
+					name: "move-to-background",
+					description: "Move the command the agent runs to the background, where it runs on while the agent goes on",
+					keys: ["ctrl+alt+b"],
+				},
 			],
 		});
 		const castroWezterm = readFileSync(runtime.paths.wezterm, "utf8");
