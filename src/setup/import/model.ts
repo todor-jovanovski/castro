@@ -25,7 +25,7 @@ export type ImportAction =
 	| { kind: "move-login"; provider: string; from: string; to: string }
 	/** Moves a file, which the source then no longer has. */
 	| { kind: "move-file"; from: string; to: string }
-	/** Copies the sessions the target does not have. */
+	/** Copies the sessions the target does not have, and brings up to date those pi continued after an earlier copy. */
 	| { kind: "sessions"; from: string; to: string };
 
 export interface ImportItem {

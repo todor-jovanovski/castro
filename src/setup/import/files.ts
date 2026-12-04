@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 /** The names in a folder, without hidden ones such as .DS_Store, or none if it is not there. */
@@ -40,13 +40,6 @@ function digest(path: string): string {
 	};
 	visit(path, ".");
 	return hash.digest("hex");
-}
-
-/** The size of a file or folder in bytes, links not followed. */
-export function sizeOf(path: string): number {
-	const stats = lstatSync(path);
-	if (!stats.isDirectory()) return stats.size;
-	return readdirSync(path).reduce((total, entry) => total + sizeOf(join(path, entry)), 0);
 }
 
 export function formatSize(bytes: number): string {
