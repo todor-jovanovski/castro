@@ -153,6 +153,10 @@ The three steps are built; their check, in your herdr with your own subscription
 
 What daily use has asked for so far:
 
+- Ctrl+V pasting nothing, as the bundle left out pi-tui's native helper, which reads the clipboard: the package ships it beside the bundle, and a smoke test loads it.
+- The footer's lost marks: pi's (auto), xp, cache writes and hit rate, the provider and a virtual model's routed model are back, and the orchestrator's stop dismisses the question a stopped run asked.
+- Every subscription's usage, whatever the provider: `/usage` shows the limit windows of every subscription you are logged in to, asking Anthropic's, ChatGPT's, GitHub's and Kimi's usage endpoints, the spec's "Usage" section says how.
+
 - Commands in the background: the agent starts a long command, such as the full suite or a wait on CI's checks, in the background and goes on with its work or ends its turn, and the command's end reaches it as a message, which starts a turn if it is idle.
   pi's `bash` tool runs only in the foreground, so waiting on a pull request's CI held the session, and you with it, for up to 20 minutes.
 

@@ -12,6 +12,7 @@ import { castroLook } from "./look.ts";
 import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
 import { sessionsCommand } from "./sessions-command.ts";
+import { usageCommand } from "./usage-command.ts";
 import { trackUsage } from "./usage-tracking.ts";
 
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
@@ -21,6 +22,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	trackUsage(pi);
 	castroLook(pi);
 	sessionsCommand(pi);
+	usageCommand(pi);
 	agentAndEditor(pi);
 	checkOnce(pi);
 	releaseNotice(pi);

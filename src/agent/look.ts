@@ -15,7 +15,7 @@ import { Frames, fadeAt, Glide } from "../tui/motion.ts";
 import { Paint, palette } from "../tui/palette.ts";
 import { LimitMeters } from "../tui/usage-meters.ts";
 import { SHIMMER_MS, WORDMARK_WIDTH, wordmark } from "../tui/wordmark.ts";
-import { type LimitWindow, readProviderLimits } from "../usage/limit-windows.ts";
+import { type LimitWindow, mainWindows, readProviderLimits } from "../usage/limit-windows.ts";
 import { rememberTui } from "./agent-tui.ts";
 import { Elsewhere } from "./elsewhere.ts";
 import { currentOpenSession, onOpenSessionChange } from "./open-session.ts";
@@ -127,6 +127,7 @@ class Header implements Component {
 			hint(key("app.editor.external"), "external editor"),
 			hint(key("app.suspend"), "suspend"),
 			hint("/sessions", "every open session"),
+			hint("/usage", "every subscription's limits"),
 		];
 		const version = `${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, thisBuild())}${paint.fg(muted, ` · pi ${piVersion}`)}`;
 		const art = wordmark(paint, progress < 1 ? progress : undefined);
@@ -268,7 +269,7 @@ class Footer implements Component {
 		if (this.#limits?.provider !== provider) {
 			this.#limits = { provider, windows: readProviderLimits(provider)?.windows ?? [] };
 		}
-		return this.#limits.windows.filter((window) => window.kind === "session" || window.kind === "weekly");
+		return mainWindows(this.#limits.windows);
 	}
 
 	render(width: number): string[] {
