@@ -58,6 +58,7 @@ export function listLines(records: readonly OpenSessionRecord[]): string[] {
 				`  ${record.state.padEnd(8)}`,
 				titleOf(record),
 				record.detail ? `— ${record.detail}` : "",
+				record.background ? `[${record.background} in background]` : "",
 				record.herdr ? `(herdr pane ${record.herdr.pane})` : `(pid ${record.pid})`,
 			]
 				.filter(Boolean)

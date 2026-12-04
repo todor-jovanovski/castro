@@ -22,6 +22,7 @@ import {
 } from "../sessions/open-sessions.ts";
 import { ensureSocketDir } from "../socket-paths.ts";
 import { dismissDialog } from "./agent-tui.ts";
+import { backgroundCommands } from "./background-tools.ts";
 import { trailingLocationLine } from "./location-line.ts";
 import { isOwnOverlay } from "./own-overlays.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
@@ -240,6 +241,11 @@ export function openSession(pi: ExtensionAPI): void {
 		shared.server = listen(paths.socket);
 		if (!watchingExit) {
 			watchingExit = true;
+			// Its commands in the background, which leave its state as it is: a session idle meanwhile is idle.
+			backgroundCommands().onChange(() => {
+				const running = backgroundCommands().running() || undefined;
+				if (shared.record && shared.record.background !== running) publish({ background: running });
+			});
 			// Synchronous, so a record never outlives its agent when it exits on its own.
 			process.once("exit", withdraw);
 		}

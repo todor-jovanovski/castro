@@ -227,3 +227,7 @@ _Avoid_: compound, multi-launch
 **Run**:
 A started run configuration, shown in its own herdr pane.
 _Avoid_: process, job, task
+
+**Background command**:
+A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
+_Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)

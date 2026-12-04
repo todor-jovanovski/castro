@@ -159,6 +159,7 @@ What daily use has asked for so far:
 
 - Commands in the background: the agent starts a long command, such as the full suite or a wait on CI's checks, in the background and goes on with its work or ends its turn, and the command's end reaches it as a message, which starts a turn if it is idle.
   pi's `bash` tool runs only in the foreground, so waiting on a pull request's CI held the session, and you with it, for up to 20 minutes.
+  Built as the spec's "Background commands" section describes: bash's `run_in_background`, Ctrl+Option+B to move a command to the background, the background tool, the footer's count, and Down in the empty message editor or `/background` to see them and stop them.
 
 ## Repository layout
 
@@ -171,7 +172,8 @@ src/
   herdr/             calls to herdr
   keymap/            the keymap and the writers for each tool
   sessions/          open sessions' records and commands, and the orchestrator
-  usage/             limit windows, from responses and Anthropic's usage endpoint
+  usage/             limit windows, from responses and the providers' usage endpoints, and /usage's screen
+  background/        background commands, their processes and output, and their screen
   tui/               Castro's colors, meters, wordmark and transitions
   setup/             import sources and the installed layout
 nvim/                the Neovim configuration and castro.nvim
@@ -263,6 +265,7 @@ The agent keeps pi's own shortcuts, beside Castro's own:
 | Action | Key | Rider on macOS |
 |---|---|---|
 | Toggle unfocused, which leaves the location line out of your messages | Ctrl+Option+Shift+U | none |
+| Move the command the agent runs to the background, where it runs on | Ctrl+Option+B, B for background | none; Claude Code uses Ctrl+B, herdr's prefix |
 
 Taking these keys removes WezTerm's defaults for Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm keeps its Cmd keys, so its tabs keep Cmd+T, Cmd+W, Cmd+Shift+[ and ] and Cmd+1 to 9, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.

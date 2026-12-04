@@ -25,16 +25,27 @@ function agentKeys(path: string): AgentKeyFile["actions"] {
 	}
 }
 
-/** Registers each of Castro's agent actions that has a handler on its keys. */
+/** The keys of one of Castro's agent actions, in pi's notation, as the agent registers them. */
+export function agentActionKeys(name: string, path: string = keysPaths().agent): string[] {
+	return agentKeys(path).find((action) => action.name === name)?.keys ?? [];
+}
+
+/**
+ * Registers each of Castro's agent actions that has a handler here on its keys; each part of the agent registers its
+ * own. An action this version does not know, from a key file another version wrote, is logged.
+ */
 export function registerAgentKeys(
 	pi: ExtensionAPI,
 	handlers: Record<string, (ctx: ExtensionContext) => void | Promise<void>>,
 	path: string = keysPaths().agent,
 ): void {
+	const known = new Set(STARTER_KEYMAP.agent.map((action) => action.name));
 	for (const action of agentKeys(path)) {
 		const handler = handlers[action.name];
 		if (!handler) {
-			log("keys", `the agent has no action ${action.name}, which the key file ${path} names`);
+			if (!known.has(action.name)) {
+				log("keys", `the agent has no action ${action.name}, which the key file ${path} names`);
+			}
 			continue;
 		}
 		for (const key of action.keys) {

@@ -349,7 +349,7 @@ export class SessionsView implements Component {
 	}
 
 	#sessionLine(paint: Paint, record: OpenSessionRecord, width: number, now: number): string {
-		const { iris, text, subtle, muted, highlightHigh } = paint.colors;
+		const { iris, text, subtle, muted, highlightHigh, foam } = paint.colors;
 		const seen = this.#seen.get(record.pid);
 		const selected = record.pid === this.#selected;
 		const selection = selected ? fadeAt(this.#selectedAt, SELECT_MS, now) : 0;
@@ -368,7 +368,8 @@ export class SessionsView implements Component {
 			record.context?.percent === null || record.context?.percent === undefined
 				? ""
 				: ` ${Math.round(record.context.percent)}%`;
-		const right = `${paint.fg(fade(subtle), model)}${paint.fg(fade(muted), context)}  ${paint.fg(fade(muted), ago(record.since, now).padStart(3))}`;
+		const background = record.background ? `${paint.fg(fade(foam), `▸${record.background}`)}  ` : "";
+		const right = `${background}${paint.fg(fade(subtle), model)}${paint.fg(fade(muted), context)}  ${paint.fg(fade(muted), ago(record.since, now).padStart(3))}`;
 		const rightWidth = visibleWidth(right);
 		const lead = `  ${mark} ${state} `;
 		const available = Math.max(10, width - visibleWidth(lead) - rightWidth - 2);

@@ -6,13 +6,13 @@
 import { delimiter, join } from "node:path";
 import {
 	type BashOperations,
-	createBashToolDefinition,
 	createLocalBashOperations,
 	type ExtensionAPI,
 	getAgentDir,
 	getPackageDir,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { backgroundTool, bashWithBackground } from "./background-tools.ts";
 import { callersEnvironment, setForThisProcess } from "./environment.ts";
 
 /** Points packages that find pi's folder themselves at Castro's. Called once pi is loaded, before any package is. */
@@ -24,26 +24,13 @@ export function pointPackagesAtCastro(): void {
 /**
  * Runs the agent's bash commands and your ! commands in the environment castro was started with, through pi's own
  * shell execution: the bash tool with the spawn hook pi provides for changing a command's environment, and ! commands
- * through the user_bash event. Loaded as a replaceable extension, so a package of yours that replaces the bash tool
+ * through the user_bash event. The bash tool also runs commands in the background, beside the background tool
+ * (src/agent/background-tools.ts). Loaded as a replaceable extension, so a package of yours that replaces the bash tool
  * replaces this too.
  */
 export function commandsInCallersEnvironment(pi: ExtensionAPI): void {
-	pi.registerTool({
-		...createBashToolDefinition(process.cwd()),
-		// pi's tool selection still decides whether bash is active: by default it is, while --no-builtin-tools, --tools
-		// and the defaultTools setting can leave it out, which a tool that registering activates would override.
-		defaultActive: false,
-		execute(toolCallId, params, signal, onUpdate, ctx) {
-			// Built for each command, from the settings as they are, as pi builds its own bash tool.
-			const shell = shellSettings(pi);
-			const bash = createBashToolDefinition(ctx.cwd, {
-				commandPrefix: shell.getShellCommandPrefix(),
-				shellPath: shell.getShellPath(),
-				spawnHook: (context) => ({ ...context, env: callersEnvironment(context.env) }),
-			});
-			return bash.execute(toolCallId, params, signal, onUpdate, ctx);
-		},
-	});
+	pi.registerTool(bashWithBackground({ settings: () => shellSettings(pi), environment: callersEnvironment }));
+	pi.registerTool(backgroundTool());
 
 	pi.on("user_bash", () => {
 		const local = createLocalBashOperations({ shellPath: shellSettings(pi).getShellPath() });

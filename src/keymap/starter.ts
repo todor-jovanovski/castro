@@ -91,5 +91,11 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Toggle unfocused, which leaves the location line out of your messages",
 			keys: ["ctrl+alt+shift+u"],
 		},
+		// B for background; Claude Code's Ctrl+B is herdr's prefix.
+		{
+			name: "move-to-background",
+			description: "Move the command the agent runs to the background, where it runs on while the agent goes on",
+			keys: ["ctrl+alt+b"],
+		},
 	],
 };
