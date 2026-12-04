@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
  * Writes a file whole. A link is written through, so a configuration file kept elsewhere and linked into place, as
  * dotfile managers do, stays where it is, and an existing file keeps its permissions.
  */
-export function writeFileAtomically(path: string, content: string): void {
+export function writeFileAtomically(path: string, content: string | Uint8Array): void {
 	const target = resolvedPath(path);
 	mkdirSync(dirname(target), { recursive: true });
 	const temporary = join(dirname(target), `.${basename(target)}.${process.pid}.tmp`);
