@@ -151,6 +151,11 @@ It is built in three steps, each implemented whole, and the spec's "Open session
 
 The three steps are built; their check, in your herdr with your own subscription's limit windows, and daily use decide what the milestone takes next.
 
+What daily use has asked for so far:
+
+- Commands in the background: the agent starts a long command, such as the full suite or a wait on CI's checks, in the background and goes on with its work or ends its turn, and the command's end reaches it as a message, which starts a turn if it is idle.
+  pi's `bash` tool runs only in the foreground, so waiting on a pull request's CI held the session, and you with it, for up to 20 minutes.
+
 ## Repository layout
 
 ```
