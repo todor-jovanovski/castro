@@ -1,6 +1,6 @@
 # Phase 2 plan
 
-Status: being planned; the steps are settled, and their decisions are being settled one by one.
+Status: every decision below is made, and step 1 is next.
 
 Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -85,3 +85,8 @@ Tasks come first, since handoffs and compaction are written from the task state,
   `grep` over the session files was the alternative, but it is slow across months of sessions, has no ranking or snippets, and cannot tell your messages from tool output.
 - It must not grow without bound: the index stores only words, skips `read`'s output and thinking, trims other output to its start and end, and keeps 12 months, about 50 to 60 MB a year at your pace, and the agent's context sees at most about 1,500 tokens a search.
   pi's session files are what grows most, 291 MB in two months, about 1.7 GB a year, so `castro doctor` reports their size, and a retention setting, off by default, deletes older ones, since deleting your history is your call.
+
+## Settings
+
+- The settings these steps add, the handoff threshold, whether handoffs are automatic, the idle handoff's size, the history index's months and how long session files are kept, live in `~/.castro/config.toml`, Castro's first settings file, holding only what you change from the defaults, as the spec's "Storage" section describes.
+  Settings per project wait until there is a need for them.

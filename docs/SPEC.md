@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is being planned; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is planned, in the [Phase 2 plan](phase-2-plan.md); experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -128,7 +128,9 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
-- User-edited configuration is TOML: the keymap file, the account lists and run files.
+- User-edited configuration is TOML: Castro's settings, the keymap file, the account lists and run files.
+- Castro's settings live in `~/.castro/config.toml`, named like herdr's and unlike pi's `settings.json`, and hold only what you change from Castro's defaults, as the keymap file does: the handoff threshold, whether handoffs are automatic, the idle handoff's size, how many months the history index keeps, and how long session files are kept.
+  Settings per project wait until there is a need for them, when a project's `.castro/config.toml` can add them.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
 - Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
