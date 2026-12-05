@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallLayout, installLayout } from "../setup/install-layout.ts";
-import { restartArgs, restartProgram } from "./restart.ts";
+import { restartArgs, restartEnvironment, restartProgram, startedWith } from "./restart.ts";
 
 const SESSION = "/home/me/.castro/agent/sessions/--work--/2026-12-04_abc.jsonl";
 
@@ -63,6 +63,31 @@ describe("restartArgs", () => {
 
 	it("takes everything after -- for messages", () => {
 		expect(restartArgs(["--", "--offline", "-e", "x"], undefined)).toEqual([]);
+	});
+});
+
+describe("startedWith", () => {
+	it("is the command line castro was given, when no restart started it", () => {
+		expect(startedWith(["--model", "opus"], {})).toEqual(["--model", "opus"]);
+	});
+
+	it("is the command line of the castro a restart replaced, which a later restart starts a new session with", () => {
+		const first = ["--model", "opus", "--thinking", "high", "Fix the build"];
+		// /restart, continuing the session, leaves out the model and the thinking level, which the session keeps.
+		const env = restartEnvironment({ HOME: "/home/me" }, first);
+		const restarted = startedWith(restartArgs(first, SESSION), env);
+		expect(restarted).toEqual(first);
+		expect(env).toEqual({ HOME: "/home/me" });
+		// /restart-and-clear after it starts a new session with them, as castro started its first one.
+		expect(restartArgs(restarted, undefined)).toEqual(["--model", "opus", "--thinking", "high"]);
+	});
+
+	it("is the command line castro was given, when what a restart passed on is not one", () => {
+		for (const passed of ["not json", '{"model":"opus"}', '["--model", 4]']) {
+			const env: NodeJS.ProcessEnv = { CASTRO_STARTED_WITH: passed };
+			expect(startedWith(["-c"], env)).toEqual(["-c"]);
+			expect(env).toEqual({});
+		}
 	});
 });
 
