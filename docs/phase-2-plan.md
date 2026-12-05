@@ -24,6 +24,8 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - A task records its branches, the one it was created on unless that is the default branch and any other a session on it switches to, and a new session on one of them, in any worktree, takes it.
   A session's task changes only through `/task` or the agent attaching one, never by a branch switch alone.
   Only a branch switch the session made itself is recorded, since pi reports every switch in the checkout, whoever made it, and another agent's switch would otherwise draw the session's task onto another task's branch; such a switch is told to you and the agent instead.
+  Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
+  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
 - The task state holds the goal, the plan as a checklist, decisions with why, open questions and key files, which the agent writes one whole section at a time through a tool of its own, beside its other tool calls, under a cap of about 2,000 tokens; the footer shows the plan's progress.
   Decisions are added to the spec's list, since they are what sessions lose most, and what has later agents reopen settled questions.
   The agent editing the Markdown file itself was the alternative, but the file would drift out of shape, Castro could not show progress, and only the model's discipline would keep it small.
@@ -39,8 +41,6 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A project identified by its path carries its folder over once it gains an origin, a gap in the spec that new folders made this way would make common.
 - Two agents changing files in one checkout get in each other's way, with or without tasks: one's branch switch moves the other's commits, and one's `git add -A` takes the other's changes.
   So Phase 6's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 6; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
-  Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
-  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
 - Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.
   Making them tasks that have not started was the alternative, but an idea may become one task, several or none, and as tasks they would crowd every briefing and draw sessions to them by mistake.
   Sessions see only how many are open, which keeps the context small and the prompt cache valid, and the full text of one when it is used.
@@ -62,7 +62,6 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
 - The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
 - The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
-
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
