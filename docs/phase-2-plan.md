@@ -24,3 +24,6 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.
   Making them tasks that have not started was the alternative, but an idea may become one task, several or none, and as tasks they would crowd every briefing and draw sessions to them by mistake.
   Sessions see only how many are open, which keeps the context small and the prompt cache valid, and the full text of one when it is used.
+- An idea is editable at any time, and taking one up drafts its text into the message editor rather than sending it.
+  It is open, taken up, then done, kept as a record that is never loaded, and only you mark one done or delete it; the agent may suggest either.
+  Exporting ideas, and importing notes kept elsewhere, are left out until there is a need for them.

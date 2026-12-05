@@ -155,12 +155,13 @@ Memory loads once at session start and does not change mid-session, so the provi
 ### Who writes memory
 
 - Task state, handoffs and briefing entries are written automatically.
+- Ideas are written by you, or by the agent when you ask it to; only you mark one done or delete it.
 - The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
   Castro adds the facts it can collect without a model: files changed, commands run and test results.
 - Lessons, preferences and project knowledge are only proposed by the agent.
   Lessons are accepted, edited or rejected with one key; preferences and project knowledge are proposed as diffs.
 - The agent proposes a lesson when something cost real time, at each handoff, and when a task finishes.
-- Finishing a task asks which of its findings become lessons or project knowledge, then archives the task.
+- Finishing a task asks which of its findings become lessons or project knowledge, and what becomes of an idea it took up, then archives the task.
 
 ## Tasks and sessions
 
@@ -177,12 +178,18 @@ Memory loads once at session start and does not change mid-session, so the provi
 ### Ideas
 
 - Ideas are what you might do in a project, written down as they came to you, such as those of a brainstorm; work already shaped, such as a plan's next steps, can be tasks that have not started instead.
-- Each idea is one Markdown file in its project's folder: its title and text, when it was added and from which session, and whether it is open or taken up by a task.
-- You add one with `/idea <text>` in the agent or `castro idea <text>` in any shell, and neither goes through the model; in a brainstorming session the agent adds the ones you ask it to, one each, through a tool.
+- Each idea is one Markdown file in its project's folder: its title and text, when it was added and from which session, whether it is open, taken up or done, and the tasks that took it up.
+- You add one with `/idea <text>` in the agent or `castro idea <text>` in any shell, and neither goes through the model; `castro idea` without text opens a new idea in the workspace's editor, for a longer one.
+  In a brainstorming session the agent adds the ones you ask it to, one each, through a tool.
+- You edit an idea at any time: e in `/idea` opens it in the workspace's editor.
 - Every briefing says how many open ideas the project has, in one line that never grows with them.
   The agent reads an idea through a tool only when it is used: when you name one, when the agent creates a task, which may take one up rather than leave it as a duplicate, and when it plans work that an idea bears on.
-- `/idea` lists the open ideas, and takes one up into the session.
-- The agent never deletes an idea; only you do.
+- `/idea` lists the open ideas, and Enter takes one up: its text goes into the message editor as a draft you can reshape for the session before you send it, which changes that message only, never the idea.
+- An idea taken up leaves the open count and `/idea`'s list at once, so ideas being worked on never crowd anything.
+  Finishing the task that took it up asks what becomes of it: done, deleted, or open again when only part of it is built.
+- A done idea is kept as a record but never loaded; search and `/idea`'s done view find it, so the agent can say an idea was done in a task rather than suggest it again.
+- You delete an idea at any point, with d in `/idea` and one confirmation.
+- The agent takes an idea up when it creates a task from it, and may suggest marking one done or deleting it, as when it sees one already built or obsolete; only you mark an idea done or delete it.
 
 ## Context renewal
 
