@@ -213,10 +213,17 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ## Context renewal
 
-- When the context grows past the handoff threshold, Castro hands off at the end of the turn and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
-- The threshold is tuned for quality rather than capacity, starting around 100k tokens.
-- Compaction is only a safety net for a run that overflows before its turn ends, and it builds its summary from the task state.
-- `/handoff` hands off on demand.
+- When the context grows past the handoff threshold, Castro hands off as the run ends, never during it, and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
+- The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered for a model whose window cannot hold it with room to spare; automatic handoffs can be switched off.
+  The footer's context meter measures against it, so you see a handoff coming.
+- Handing off is one turn you see as "Handing off…", in which the agent updates the task state and writes the handoff through a tool: what it was doing, where things stand, what comes next and what to watch out for.
+  That turn reads the context from the prompt cache, so it costs little, and Castro adds what it collected without a model: files changed, commands run and test results.
+  The handoff is kept as Markdown in the project's folder.
+- The continued session starts in the same process, as a pi session linked to the one it carries on from, so the pane, herdr's resume command, background commands and the editor connection carry on.
+  Its context is the system prompt, with the task state, then the handoff and your last exchange, your last message and the agent's last answer, which the transcript shows at its top, the handoff folded; the earlier transcript stays in the session it carries on from.
+- Esc during the handoff's turn cancels it, and the session goes on until the next run ends past the threshold; a message you queued while the agent worked goes to the continued session.
+- Compaction is only a safety net for a run that overflows before its turn ends: Castro moves pi's trigger close to the end of the model's window, and builds compaction's summary from the task state.
+- `/handoff` hands off on demand, and `/handoff <focus>` tells the continued session what to focus on.
 - Between runs, pi keeps the provider's prompt cache warm while a refresh costs less than the miss it prevents, for up to 30 minutes.
   When it stops and the context is past a size worth renewing, Castro hands off just before the cache expires, so writing the handoff reads the cache cheaply and your next message starts small.
 

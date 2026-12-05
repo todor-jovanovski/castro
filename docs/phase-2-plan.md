@@ -49,3 +49,12 @@ Tasks come first, since handoffs and compaction are written from the task state,
   Exporting ideas, and importing notes kept elsewhere, are left out until there is a need for them.
 - `--general` keeps an idea in `~/.castro/ideas`, apart from any project, for a project that does not exist yet; taking it up in a session makes it that session's project's task, since you start a new project by opening its folder.
   More was weighed and left out to keep it simple: ideas added in the home folder being general by default, moving ideas between projects, and offering a brainstorm's other ideas along with the one taken up.
+
+## 2. Starting and continuing sessions
+
+- A handoff runs as the spec's "Context renewal" section describes: as a run ends past the threshold, the agent writes the handoff in one turn you see, Castro adds the facts it collected, and the continued session starts in the same pane and process, from the task state, the handoff and your last exchange.
+  pi lets only a command start a session, so the automatic handoff runs Castro's `/handoff`, which pi runs when an extension sends it as a message.
+  Asking before each automatic handoff was the alternative, but a question holds the run while you are in another pane; Esc during the handoff's turn cancels it instead.
+- The threshold defaults to 300k tokens, at your request, rather than the 100k first planned, since your work is mostly heavy tasks that 100k would hand off every few runs, each costing a turn and the new session's reading in; handoffs come only between runs, so a heavy run is never cut short, and daily use tunes the setting.
+- A handoff should leave the continued session working better, from a lean context, and losing little: the task state carries the plan and the decisions, your last exchange comes over word for word, and Castro adds what it collected without a model.
+  What no one wrote down, such as an exact error message or a dead end, is the risk, so the continued session can look into the session it carries on from, which step 5's search settles.
