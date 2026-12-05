@@ -10,7 +10,7 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 Each step is implemented whole, released, and used daily before the next, as [AGENTS.md](../AGENTS.md) describes.
 Tasks come first, since handoffs and compaction are written from the task state, and a session started on a task's branch already starts where its work stands.
 
-1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, and ideas, which a task can take up.
+1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, ideas, which a task can take up, and the warning when a second agent starts changing files in a checkout another is changing.
 2. Starting and continuing sessions: handoffs at the threshold and on `/handoff`, continued sessions, compaction built from the task state as the safety net, and briefings for new sessions, from the session index.
 3. Idle sessions: the handoff just before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
 4. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
@@ -23,6 +23,9 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - Each task has a short name you can type, used by `castro --task` and its folder, and a one-line goal.
 - A task records its branches, the one it was created on unless that is the default branch and any other a session on it switches to, and a new session on one of them, in any worktree, takes it.
   A session's task changes only through `/task` or the agent attaching one, never by a branch switch alone.
+  Only a branch switch the session made itself is recorded, since pi reports every switch in the checkout, whoever made it, and another agent's switch would otherwise draw the session's task onto another task's branch; such a switch is told to you and the agent instead.
+- Two agents changing files in one checkout get in each other's way, with or without tasks: one's branch switch moves the other's commits, and one's `git add -A` takes the other's changes.
+  So Phase 6's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 6; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
   Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
   Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
 - Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.

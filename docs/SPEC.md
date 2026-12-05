@@ -169,6 +169,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A new session takes the task named on the command line, or the open task for its branch when that is not the default branch, in any of the project's worktrees, and says so in one line.
   Otherwise it starts without a task, and the agent attaches one as soon as your message makes clear which.
 - A task records its branches: the one it was created on, unless that is the default branch, and any other that a session on it switches to, such as the one the agent creates for a step.
+  Only a switch the session made itself counts, which Castro tells from the branch before and after each command the session runs, its agent's or your own; a switch made elsewhere in the same checkout, as by another agent, is never recorded, and is told to you and the agent, so it does not commit onto another task's branch.
 - A session has one current task at a time, and remembers every task it worked on, for its line in later briefings.
   Switching branches never changes the task by itself, since checking out the default branch for a moment or rebasing should not move a session off its task; only `/task`, or the agent attaching one, does.
 - Attaching a task mid-session adds its task state as a message, never to the system prompt, so the prompt cache stays valid.
@@ -316,7 +317,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   They start in the background, herdr notifies you when they finish or need you, and their result note reaches the agent that started them as a message.
 - Only one agent writes in a workspace at a time.
   A helper that writes while the agent that started it keeps working gets its own worktree and editor server, and its branch is merged back when you accept its work.
-  Castro warns when a second writing agent starts in a workspace, and offers it a worktree.
+  When a second agent starts changing files in a workspace where another open session is changing them, Castro tells you and both agents, and offers the second a worktree.
 
 ## Open sessions and the orchestrator
 
@@ -854,6 +855,7 @@ The order of work is in the [Phase 2 plan](phase-2-plan.md).
 - The handoff before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
 - Lessons: proposals, approval, the index and the private per-project store.
 - Searching session history.
+- The warning when a second agent starts changing files in a workspace where another is, which tasks make more likely.
 
 Done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 
@@ -879,8 +881,9 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 ### Phase 6: several agents
 
-- Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the warning when a second writing agent starts.
+- Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the offer of a worktree when a second writing agent starts.
 - Helpers in the orchestrator, each under the agent that started it.
+- A worktree for every task, as a choice per project, which keeps the main checkout on the default branch, at the cost of an install and an editor server per worktree.
 
 ### Phase 7: the full keymap and remaining editor tools
 
