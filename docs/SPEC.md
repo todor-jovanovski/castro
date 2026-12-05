@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is planned, in the [Phase 2 plan](phase-2-plan.md); experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -128,15 +128,18 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
-- User-edited configuration is TOML: the keymap file, the account lists and run files.
+- User-edited configuration is TOML: Castro's settings, the keymap file, the account lists and run files.
+- Castro's settings live in `~/.castro/config.toml`, named like herdr's and unlike pi's `settings.json`, and hold only what you change from Castro's defaults, as the keymap file does: the handoff threshold, whether handoffs are automatic, the idle handoff's size, how many months the history index keeps, and how long session files are kept.
+  Settings per project wait until there is a need for them, when a project's `.castro/config.toml` can add them.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
-- Memory meant for people to read is Markdown: task state, handoffs and lessons.
-- Indexes and history are SQLite: the session index, briefing entries and usage.
-- Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
+- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
+- Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, with each session's line for briefings, and usage.
+- Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
+  A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
 - Checkpoints are git objects in the project's own repository, under refs that no branch or stash uses.
 
 ## Memory
@@ -147,47 +150,119 @@ These are defaults chosen while writing the build plan; they are easy to change 
 | Project knowledge | The project's docs (`AGENTS.md`, `CONTEXT.md`, ADRs), committed or untracked per repository | The instructions file always, the rest on demand |
 | Lessons | Private, outside the repository, one set per project shared by all its workspaces | A one-line index always, the full text when relevant |
 | Task state | With the task | Always, while the task is active |
+| Ideas | Private, outside the repository, one set per project shared by all its workspaces | How many are open always, an idea's full text when it is used |
 | Session history | pi's session files, inside Castro's folder | Only when searched |
 
 Memory loads once at session start and does not change mid-session, so the provider's prompt cache stays valid.
 
+### Session history
+
+- The agent searches it with its `history` tool, across the project's sessions in all its worktrees, and reads part of one: its handoff, its line, or the turns around a match; the session a continued session carries on from comes first, and the tool's instructions point the agent to it when something seems known but is not in its context, such as an earlier error or a dead end.
+  A search returns at most about 10 matches with short snippets, some 1,500 tokens, and reading part of a session is capped the same way, with a pointer to read more.
+- `/history <words>` lists the matches with when, the task and a snippet, newest first, and Enter resumes that session, as `/resume` does; `castro history <words>` prints them in any shell, and `--all` searches every project's sessions, imported pi sessions included.
+- What is searched: your messages, the agent's text, the commands and paths of its tool calls, and the start and end of each tool's output, so an exact error message is found, but not `read`'s output, which is the repository's own content, nor thinking.
+- The index is SQLite's full-text index through `node:sqlite`, kept in `~/.castro`, storing only the words, not the text again, since snippets are read from the session file at the matching entry; each search first indexes what the session files gained since the last one, so no background process keeps it ([ADR-0011](adr/0011-no-background-service.md)).
+- It keeps the last 12 months, a setting, and drops older sessions, which it can always index again from their files; your sessions took 291 MB in their first two months, of which about 10 MB is indexed.
+- Castro never deletes session files unless you set how long to keep them, which deletes older ones with their handoffs and index entries; `castro doctor` reports the space sessions and the index take.
+
 ### Who writes memory
 
 - Task state, handoffs and briefing entries are written automatically.
+- Ideas are written by you, or by the agent when you ask it to; only you mark one done or delete it.
 - The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
   Castro adds the facts it can collect without a model: files changed, commands run and test results.
-- Lessons, preferences and project knowledge are only proposed by the agent.
-  Lessons are accepted, edited or rejected with one key; preferences and project knowledge are proposed as diffs.
-- The agent proposes a lesson when something cost real time, at each handoff, and when a task finishes.
-- Finishing a task asks which of its findings become lessons or project knowledge, then archives the task.
+- Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
+  A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
+- `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
+  What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+- Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
+- The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes.
+- Accepted lessons load as one line each in the system prompt as a session starts, and the agent reads a lesson's full text through a tool when it is relevant.
+  The index stays under about 1,500 tokens, some 40 lessons; past that, `/lessons` asks you to merge or retire some, and the agent may propose merges.
+- Finishing a task offers its pending lesson proposals for review, and asks what becomes of an idea it took up, then archives the task.
 
 ## Tasks and sessions
 
 - A continued session keeps the task of the session it carries on from.
-- A new session takes the task named on the command line, or the open task for the current branch when that is not the default branch.
-  Otherwise it starts without a task.
-- Every new session starts with a briefing: the project's open tasks and its last few sessions, one line each, about 20 lines at most.
-- The agent attaches a session to a task when the work clearly belongs to one, and offers to turn research into a task when it becomes one.
-- The status line always shows the current task, and `/task` switches, renames or finishes tasks.
+- A new session takes the task named on the command line, or the open task for its branch when that is not the default branch, in any of the project's worktrees, and says so in one line.
+  Otherwise it starts without a task, and the agent attaches one as soon as your message makes clear which.
+- A task records its branches: the one it was created on, unless that is the default branch, and any other that a session on it switches to, such as the one the agent creates for a step.
+  Only a switch the session made itself counts, which Castro tells from the branch before and after each command the session runs, its agent's or your own; a switch made elsewhere in the same checkout, as by another agent, is never recorded, and is told to you and the agent, so it does not commit onto another task's branch.
+- A session has one current task at a time, and remembers every task it worked on, for its line in later briefings.
+  Switching branches never changes the task by itself, since checking out the default branch for a moment or rebasing should not move a session off its task; only `/task`, or the agent attaching one, does.
+- Attaching a task mid-session adds its task state as a message, never to the system prompt, so the prompt cache stays valid.
+- The task state holds the task's goal, its plan as a checklist, the decisions made and why, open questions and key files, under a header Castro keeps with the task's name and status, its branches, the idea it took up and its sessions.
+- The agent writes it through a tool, one whole section at a time, under a lock: as it finishes a step of the plan, makes a decision or meets an open question, and as its last step before a handoff.
+  It makes those calls beside its other tool calls rather than as steps of their own, so keeping the task state costs no extra round trip to the model; the facts Castro collects itself, such as files changed, go into handoffs instead.
+- The task state stays under about 2,000 tokens, and an update that would pass that asks the agent to condense it first, finished steps first, since it loads into every session of its task.
+- It loads into the system prompt as a session starts; what the agent writes during the session is not loaded again, and changes you make to it in the editor reach the running session as a short note with your next message.
+- The agent finishes a task when its goal is met, as when its pull request merges or you say it is done, or, for a task with no branch, when it has its answer, and says so; you finish one with `/task finish`, and `/task` reopens one.
+- Finishing adds an outcome line to the task state, such as "Merged as #30", then asks in one dialog what becomes of the idea the task took up, offers its pending lesson proposals, and whether to delete the task's local branches and its worktree, then archives the task: it leaves the briefings, stays searchable, and its branches no longer bring sessions onto it.
+- Deleting is only offered, never done unasked, and ticked only when nothing would be lost: a branch whose work reached the default branch, as git's history or its pull request shows, with no commits since, and a worktree with no uncommitted or untracked changes and no other open session in it; anything else shows unticked, with what it would lose.
+  A checkout on the task's branch moves to the default branch first, brought up to date, which Castro does only when it has no uncommitted changes, and a worktree the finishing session runs in is removed once that session quits.
+  Only local branches are deleted, and stale remote-tracking ones pruned; a remote branch is left alone, since deleting it means pushing.
+- A new session on a finished task's branch says the task is finished and that `/task` reopens it, rather than reopening it, since a follow-up may well be a new task.
+- A briefing marks an open task untouched for two weeks as stale, so forgotten tasks are finished or deleted rather than piling up.
+- Every new session starts with a briefing, about 20 lines at most: the project's open tasks, the one on the current branch first, each with its goal and progress, at most about 8; the last 5 to 8 sessions of all its worktrees that did something, each with when, its task, its line and its id, by which the agent can look into it; and how many open ideas the project has.
+  It goes into the system prompt as the session starts, and shows folded at the top of the transcript, so you see what the agent was told; a continued session starts from its handoff instead.
+- Each session's line, such as "Fixed the flaky restart test and released it as #30", is the agent's, which keeps it current as it works, through the tool it keeps the task state with, beside its other tool calls, so it is there however the session ends; a session that never wrote one gets a line Castro builds from its title and the facts it collected, such as its commits, pull requests and files changed.
+- The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
+  You create one yourself with `/task new` or `castro --task <name>`.
+- Each task has a short name you can type, such as `restart-command`, and a one-line goal.
+- Wherever a session's title shows, in the footer, as its herdr pane's title, which herdr's sidebar shows, and in the orchestrator, its task's name and the plan's progress show in its place, such as `restart-command 2/5`; a session without a task keeps its title.
+- `/task` lists the project's open tasks, the current one first, then by when they were last worked on, with stale ones marked, each with its goal, progress, branches and the open sessions on it.
+  Enter makes one the session's task, n creates one with its name and goal, r renames, f finishes with the finishing dialog, e opens its task state in the editor, d deletes one that should not exist after one confirmation, and a shows the finished ones, from which o reopens one; `/task new <name>` and `/task finish` work directly.
+
+### Ideas
+
+- Ideas are what you might do in a project, written down as they came to you, such as those of a brainstorm; work already shaped, such as a plan's next steps, can be tasks that have not started instead.
+- Each idea is one Markdown file in its project's folder: its title and text, when it was added and from which session, whether it is open, taken up or done, and the tasks that took it up.
+- You add one with `/idea <text>` in the agent or `castro idea <text>` in any shell, and neither goes through the model; `castro idea` without text opens a new idea in the workspace's editor, for a longer one.
+  With `--general`, an idea belongs to no project, for one that does not exist yet, and is kept in `~/.castro/ideas`; taking it up in a session makes it a task of that session's project, as you usually start a new project by opening its folder first.
+  In a brainstorming session the agent adds the ones you ask it to, one each, through a tool.
+- You edit an idea at any time: e in `/idea` opens it in the workspace's editor.
+- Every briefing says how many open ideas the project has, in one line that never grows with them.
+  The agent reads an idea through a tool only when it is used: when you name one, when the agent creates a task, which may take one up rather than leave it as a duplicate, and when it plans work that an idea bears on.
+- `/idea` lists the project's open ideas, then the general ones, which no briefing counts, and Enter takes one up: its text goes into the message editor as a draft you can reshape for the session before you send it, which changes that message only, never the idea.
+- An idea taken up leaves the open count and `/idea`'s list at once, so ideas being worked on never crowd anything.
+  Finishing the task that took it up asks what becomes of it: done, deleted, or open again when only part of it is built.
+- A done idea is kept as a record but never loaded; search and `/idea`'s done view find it, so the agent can say an idea was done in a task rather than suggest it again.
+- You delete an idea at any point, with d in `/idea` and one confirmation.
+- The agent takes an idea up when it creates a task from it, and may suggest marking one done or deleting it, as when it sees one already built or obsolete; only you mark an idea done or delete it.
 
 ## Context renewal
 
-- When the context grows past the handoff threshold, Castro hands off at the end of the turn and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
-- The threshold is tuned for quality rather than capacity, starting around 100k tokens.
-- Compaction is only a safety net for a run that overflows before its turn ends, and it builds its summary from the task state.
-- `/handoff` hands off on demand.
+- When the context grows past the handoff threshold, Castro hands off as the run ends, never during it, and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
+- The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered for a model whose window cannot hold it with room to spare; automatic handoffs can be switched off.
+  The footer's context meter measures against it, so you see a handoff coming.
+- Handing off is one turn you see as "Handing off…", in which the agent updates the task state and writes the handoff through a tool: what it was doing, where things stand, what comes next and what to watch out for.
+  That turn reads the context from the prompt cache, so it costs little, and Castro adds what it collected without a model: files changed, commands run and test results.
+  The handoff is kept as Markdown in the project's folder.
+- The continued session starts in the same process, as a pi session linked to the one it carries on from, so the pane, herdr's resume command, background commands and the editor connection carry on.
+  Its context is the system prompt, with the task state, then the handoff and your last exchange, your last message and the agent's last answer, which the transcript shows at its top, the handoff folded; the earlier transcript stays in the session it carries on from.
+- Esc during the handoff's turn cancels it, and the session goes on until the next run ends past the threshold; a message you queued while the agent worked goes to the continued session.
+- Compaction is only a safety net for a run that overflows before its turn ends: Castro moves pi's trigger close to the end of the model's window, and builds compaction's summary from the task state.
+- `/handoff` hands off on demand, and `/handoff <focus>` tells the continued session what to focus on.
 - Between runs, pi keeps the provider's prompt cache warm while a refresh costs less than the miss it prevents, for up to 30 minutes.
-  When it stops and the context is past a size worth renewing, Castro hands off just before the cache expires, so writing the handoff reads the cache cheaply and your next message starts small.
+  When it stops and the context is past a size worth renewing, 100k tokens by default, a setting, Castro hands off just before the cache expires, about 30 to 35 minutes after the last run, so writing the handoff reads the cache cheaply and your next message starts small.
+  Below that size the saving is small and the whole context worth more, so the session stays as it is; nor does a frozen session hand off, nor one whose question waits on you, nor one whose cache pi does not keep warm, since it then expires 5 minutes after the last run, too soon to take you for away.
+  The continued session says on top that it was handed off while you were away, before the prompt cache expired.
 
 ### Frozen sessions
 
+Frozen sessions come in Phase 5, since handoffs already keep contexts lean and coming back to an idle session cheap.
+
 - `/freeze` freezes the current session, and again unfreezes it; the status line shows a frozen session.
+- Everything in it stays as it was, so coming back is as if it never went idle: the agent, its open session and herdr pane, its background commands, its workspace's editor server, and its prompt cache.
 - A frozen session never hands off on its own, and compacts only to survive an overflow, so its context stays whole.
 - Its workspace's editor server never stops for being idle.
 - Castro keeps its prompt cache warm until you unfreeze or quit, moving it to the provider's 1-hour cache, which costs far less to keep: about $0.08 an hour for a 150k-token context on Opus, after one cache write.
   `/freeze` shows the expected cost per hour, and on a subscription the refreshes count against its limit windows.
-- pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi.
-  Until then, a frozen session stays warm for about 90 minutes: 30 of warming, then the 1-hour cache.
+- On an Anthropic subscription, Castro keeps the cache with Anthropic's keepalive beta, `cache-keepalive-2026-09-03`, as Claude Code 2.1.336 and oh-my-pi do: a request on the 1-hour cache that advertises the beta, and whose response answers `anthropic-cache-keepalive: active`, gets a record that `POST /v1/messages/cache_touch` with its request id renews, with the cache behind it, without sending the conversation again; a record lapses about 5 minutes after its last renewal, so Castro touches every 30 seconds while the session is frozen, and stops pi's own warming meanwhile.
+  Castro adds the beta, asks for the 1-hour cache and reads the answer through pi's extension events, and touches with the login pi keeps, as it asks the usage endpoint, so it patches nothing in pi.
+  A short experiment first settles whether Anthropic takes the beta and the touch from Castro, how long touching keeps a cache, and whether touches count against the limit windows.
+- Elsewhere, pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi, an issue drafted for you to file then if it is still needed.
+  Until then, a frozen session there stays warm for about 90 minutes, 30 of warming, then the 1-hour cache, and the footer shows the warmth left.
 
 ## Agent and editor
 
@@ -292,7 +367,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   They start in the background, herdr notifies you when they finish or need you, and their result note reaches the agent that started them as a message.
 - Only one agent writes in a workspace at a time.
   A helper that writes while the agent that started it keeps working gets its own worktree and editor server, and its branch is merged back when you accept its work.
-  Castro warns when a second writing agent starts in a workspace, and offers it a worktree.
+  When a second agent starts changing files in a workspace where another open session is changing them, Castro tells you and both agents, and offers the second a worktree.
 
 ## Open sessions and the orchestrator
 
@@ -310,6 +385,12 @@ Memory loads once at session start and does not change mid-session, so the provi
   - s stops the session's run, as Esc in its pane does, and m sends it a message, as typing it there does: started at once when it is idle, or steering the run it works on; a session waiting for an answer takes no message, and says so.
     A question the run asked is dismissed with it, as Esc in its dialog would, since one a tool asked without the run's signal would hold the stopped run open; a question asked outside a run is yours to answer, and s says so.
   - The orchestrator answers within a few seconds what happened, or that the session is not answering or no longer open.
+- Below each project's sessions, the orchestrator lists its open tasks that no open session works on, dimmed, so it shows everything in flight and not only what runs; a project with open tasks and no open session follows those with sessions.
+  - Enter on such a task starts an agent on it, and n creates a task, with its name and goal; both ask for the path the agent starts in, filled in with the task's place: the checkout with its branch checked out, or else its project's main checkout, or for n the selected row's project.
+  - An existing checkout of the task's project starts the agent in a new pane of its herdr workspace, opening one where herdr has none.
+  - A path that does not exist becomes, for a task of a git project, a worktree there on the task's branch, or on a new branch named after the task, made by herdr's `worktree create`, which opens it as a workspace of its own, and the agent is told it is new, so it installs what the project needs; for any other new task, Castro creates the folder with its parents, as a new project whose first task this is, without `git init`.
+  - An existing folder that is not a checkout of the task's project is refused, saying which project the task belongs to, while a new task joins the project of any existing folder.
+  - Outside herdr, Castro still creates the folder or worktree, then prints the command that starts the agent there.
 - `castro sessions` shows it full screen in any terminal, and `--list` prints one line per session; its global shortcut opens it in a herdr popup over the pane you are in, at 80% of the width and 70% of the height; `/sessions` shows it over the agent's transcript.
 
 ## Terminal UI
@@ -822,12 +903,15 @@ Done when Castro replaces plain pi for daily work.
 
 ### Phase 2: continuity
 
+The order of work is in the [Phase 2 plan](phase-2-plan.md).
+
 - Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr and in the orchestrator.
 - Briefings for new sessions.
 - Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
-- The handoff before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
+- The handoff before an idle session's prompt cache expires.
 - Lessons: proposals, approval, the index and the private per-project store.
 - Searching session history.
+- The warning when a second agent starts changing files in a workspace where another is, which tasks make more likely.
 
 Done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 
@@ -849,12 +933,13 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 - Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
 - Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
-- What keeping frozen sessions warm costs, in `/freeze`, the status line and the dashboard.
+- Frozen sessions with `/freeze`, and what keeping them warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents
 
-- Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the warning when a second writing agent starts.
+- Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the offer of a worktree when a second writing agent starts.
 - Helpers in the orchestrator, each under the agent that started it.
+- A worktree for every task, as a choice per project, which keeps the main checkout on the default branch, at the cost of an install and an editor server per worktree; Phase 2 already makes one when you start a task at a path that does not exist.
 
 ### Phase 7: the full keymap and remaining editor tools
 

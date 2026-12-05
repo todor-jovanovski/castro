@@ -3,7 +3,7 @@
 An agent-native development environment that lives entirely in the terminal.
 Castro joins herdr, Neovim and the pi agent harness into one environment for coding with agents: navigating code, running and debugging, reviewing changes, and an agent with memory that continues work across sessions.
 
-Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is planned, in the [Phase 2 plan](docs/phase-2-plan.md); experiment 5 waits until an Android device is at hand.
 Until Castro has a stable version, anything may change between releases.
 
 ## Installing
@@ -32,7 +32,8 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - [AGENTS.md](AGENTS.md): the quality bar and constraints for anyone, person or agent, working on Castro.
 - [docs/SPEC.md](docs/SPEC.md): what Castro does, how it is built, its risks and the build plan by phase.
 - [docs/adr](docs/adr/): the decisions that are hard to reverse, and why they were made.
-- [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 is built, in order.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 was built, in order.
+- [docs/phase-2-plan.md](docs/phase-2-plan.md): how Phase 2 is built, in order.
 - [src](src/): the `castro` command and Castro's code inside pi.
 - [nvim](nvim/): Castro's Neovim configuration.
 - [herdr-plugin](herdr-plugin/): Castro's herdr plugin, whose commands call `castro`.

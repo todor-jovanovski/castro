@@ -12,5 +12,5 @@ We chose this because model quality drops well before the context window is full
 ## Consequences
 
 - Sessions form chains: each continued session records the session it carries on from.
-- The handoff threshold is a setting tuned for quality, not capacity, starting around 100k tokens.
+- The handoff threshold is a setting tuned for quality, not capacity, at 300k tokens by default, since heavy work would hand off every few runs at the 100k first planned.
 - `/handoff` triggers a handoff on demand.

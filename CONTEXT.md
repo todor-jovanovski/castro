@@ -64,6 +64,11 @@ A task belongs to a project and carries its task state across any number of sess
 Tasks are optional: research, planning and grilling sessions often have none.
 _Avoid_: feature (as the unit of work), ticket, job
 
+**Idea**:
+Something you might do in a project, written down as it came to you and not yet shaped into a task; taking one up starts a task from it.
+Ideas are private, shared by all of a project's workspaces, and only you delete them; a general idea belongs to no project, until a task in one takes it up.
+_Avoid_: note, idle task, backlog item
+
 **New session**:
 A session that does not continue another one.
 It starts with a briefing.
@@ -96,7 +101,7 @@ A session an agent has open right now, in herdr or any terminal, which publishes
 _Avoid_: live session, running session, active session
 
 **Orchestrator**:
-Castro's overview of every open session, in every workspace, with each one's state, from which you go to a session, stop it or send it a message: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
+Castro's overview of every open session, in every workspace, with each one's state, and of the open tasks no session works on, from which you go to a session, stop it or send it a message, or start an agent on a task: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
 _Avoid_: dashboard (the usage dashboard is another thing), session list
 
 ### Providers

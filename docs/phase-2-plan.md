@@ -1,0 +1,91 @@
+# Phase 2 plan
+
+Status: every decision below is made, and step 1 is next.
+
+Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
+Terms are those of [CONTEXT.md](../CONTEXT.md).
+
+## Steps
+
+Each step is implemented whole, released, and used daily before the next, as [AGENTS.md](../AGENTS.md) describes.
+The idle handoff, a step of its own until frozen sessions moved to Phase 5, is part of step 2.
+Tasks come first, since handoffs and compaction are written from the task state, and a session started on a task's branch already starts where its work stands.
+
+1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, ideas, which a task can take up, and the warning when a second agent starts changing files in a checkout another is changing.
+2. Starting and continuing sessions: handoffs at the threshold and on `/handoff`, and just before an idle session's prompt cache expires, continued sessions, compaction built from the task state as the safety net, and briefings for new sessions, from the session index.
+3. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
+4. Searching session history.
+
+## 1. Tasks
+
+- The agent creates a task on its own as soon as a session's work has a goal and an end, and says so in one line; you rename, finish or delete it with `/task`, and create one yourself with `/task new` or `castro --task <name>`.
+  Asking first was the alternative, but a question holds the agent's run until you answer, and with several agents in herdr you are often in another pane by then.
+- Each task has a short name you can type, used by `castro --task` and its folder, and a one-line goal.
+- A task records its branches, the one it was created on unless that is the default branch and any other a session on it switches to, and a new session on one of them, in any worktree, takes it.
+  A session's task changes only through `/task` or the agent attaching one, never by a branch switch alone.
+  Only a branch switch the session made itself is recorded, since pi reports every switch in the checkout, whoever made it, and another agent's switch would otherwise draw the session's task onto another task's branch; such a switch is told to you and the agent instead.
+  Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
+  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
+- The task state holds the goal, the plan as a checklist, decisions with why, open questions and key files, which the agent writes one whole section at a time through a tool of its own, beside its other tool calls, under a cap of about 2,000 tokens; the footer shows the plan's progress.
+  Decisions are added to the spec's list, since they are what sessions lose most, and what has later agents reopen settled questions.
+  The agent editing the Markdown file itself was the alternative, but the file would drift out of shape, Castro could not show progress, and only the model's discipline would keep it small.
+  It must neither slow the agent nor bloat its context: its tool's definition and the task state sit in the cached system prompt, at most a few percent of the handoff threshold, and its updates ride with other tool calls; the step's tests check the system prompt's growth against that budget.
+- The agent finishes a task when its goal is met and says so, and finishing asks in one dialog what becomes of its idea and whether to delete its local branches and worktree, then archives it; you finish one with `/task finish`, and `/task` reopens one.
+  Only you finishing tasks was the alternative, but forgotten ones would linger in every briefing; finishing when a branch merges was another, but in a project that squash-merges, git cannot tell a branch merged without asking GitHub.
+  Deleting branches and worktrees, added at your request to keep the local state clean, is only offered, and ticked only when nothing would be lost; remote branches are left alone, since deleting one means pushing.
+  Open tasks untouched for two weeks show as stale in the briefing.
+- A session's task, with the plan's progress, shows in place of its title in the footer, as its herdr pane's title and in the orchestrator, and `/task` is an overlay of the project's open tasks with keys to switch, create, rename, finish, edit, delete and reopen.
+- The orchestrator also lists the open tasks no open session works on, dimmed below each project's sessions, at your request, so it shows everything in flight while keeping its sessions as they are; leaving this for later was the alternative, as `/task` and the briefings already show each project's tasks.
+- Starting an agent on a task from the orchestrator, or creating one there, asks for the path it starts in: an existing checkout of its project, or a path that does not exist, which becomes a worktree on the task's branch for a git project's task, through herdr's `worktree create`, and otherwise a new folder, created with its parents, as a new project.
+  This brings Phase 6's worktrees forward only for when you choose one, and the agent installs what a new worktree needs.
+  A project identified by its path carries its folder over once it gains an origin, a gap in the spec that new folders made this way would make common.
+- Two agents changing files in one checkout get in each other's way, with or without tasks: one's branch switch moves the other's commits, and one's `git add -A` takes the other's changes.
+  So Phase 6's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 6; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
+- Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.
+  Making them tasks that have not started was the alternative, but an idea may become one task, several or none, and as tasks they would crowd every briefing and draw sessions to them by mistake.
+  Sessions see only how many are open, which keeps the context small and the prompt cache valid, and the full text of one when it is used.
+- An idea is editable at any time, and taking one up drafts its text into the message editor rather than sending it.
+  It is open, taken up, then done, kept as a record that is never loaded, and only you mark one done or delete it; the agent may suggest either.
+  Exporting ideas, and importing notes kept elsewhere, are left out until there is a need for them.
+- `--general` keeps an idea in `~/.castro/ideas`, apart from any project, for a project that does not exist yet; taking it up in a session makes it that session's project's task, since you start a new project by opening its folder.
+  More was weighed and left out to keep it simple: ideas added in the home folder being general by default, moving ideas between projects, and offering a brainstorm's other ideas along with the one taken up.
+
+## 2. Starting and continuing sessions
+
+- A handoff runs as the spec's "Context renewal" section describes: as a run ends past the threshold, the agent writes the handoff in one turn you see, Castro adds the facts it collected, and the continued session starts in the same pane and process, from the task state, the handoff and your last exchange.
+  pi lets only a command start a session, so the automatic handoff runs Castro's `/handoff`, which pi runs when an extension sends it as a message.
+  Asking before each automatic handoff was the alternative, but a question holds the run while you are in another pane; Esc during the handoff's turn cancels it instead.
+- The threshold defaults to 300k tokens, at your request, rather than the 100k first planned, since your work is mostly heavy tasks that 100k would hand off every few runs, each costing a turn and the new session's reading in; handoffs come only between runs, so a heavy run is never cut short, and daily use tunes the setting.
+- A handoff should leave the continued session working better, from a lean context, and losing little: the task state carries the plan and the decisions, your last exchange comes over word for word, and Castro adds what it collected without a model.
+  What no one wrote down, such as an exact error message or a dead end, is the risk, so the continued session can look into the session it carries on from, which step 4's search settles.
+- Each session's line in later briefings is the agent's, kept current as it works beside its other tool calls, so it is there however the session ends, with a line Castro builds from the session's title and collected facts for one that never wrote its own.
+  A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
+- The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
+- The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
+- An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
+  Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
+  No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
+- Frozen sessions move to Phase 5, at your request, beside what keeping them warm costs, since handoffs already keep contexts lean and coming back cheap.
+  Their plan is in the spec's "Frozen sessions" section: on an Anthropic subscription, Anthropic's keepalive beta keeps the cache without patching pi, as oh-my-pi and Claude Code do, after an experiment confirms it works from Castro; elsewhere, about 90 minutes of warmth until pi lets an extension lift its 30-minute limit.
+
+## 3. Lessons
+
+- A lesson proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, the footer counts what waits, and `/lessons` reviews each with one key to accept, e to edit and r to reject, as the spec's "Who writes memory" section describes.
+  A dialog per proposal was the alternative, but it would hold the run while you are in another pane, as a question about a task would.
+- Besides the spec's moments, the agent proposes a lesson when you correct it on something it should have known, where most gotchas show.
+- Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
+- What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+- Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.
+  Your own rules have agents fix stale documentation as they find it, and the review queue is for what lives outside the repository, where no pull request reviews it.
+
+## 4. Searching session history
+
+- The agent's `history` tool and your `/history` and `castro history` search the project's sessions, or every project's with `--all`, as the spec's "Session history" section describes; the continued session's look into the session it carries on from, which a handoff needs for what no one wrote down, is this tool.
+  `grep` over the session files was the alternative, but it is slow across months of sessions, has no ranking or snippets, and cannot tell your messages from tool output.
+- It must not grow without bound: the index stores only words, skips `read`'s output and thinking, trims other output to its start and end, and keeps 12 months, about 50 to 60 MB a year at your pace, and the agent's context sees at most about 1,500 tokens a search.
+  pi's session files are what grows most, 291 MB in two months, about 1.7 GB a year, so `castro doctor` reports their size, and a retention setting, off by default, deletes older ones, since deleting your history is your call.
+
+## Settings
+
+- The settings these steps add, the handoff threshold, whether handoffs are automatic, the idle handoff's size, the history index's months and how long session files are kept, live in `~/.castro/config.toml`, Castro's first settings file, holding only what you change from the defaults, as the spec's "Storage" section describes.
+  Settings per project wait until there is a need for them.
