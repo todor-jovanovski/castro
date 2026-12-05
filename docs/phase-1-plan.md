@@ -1,6 +1,6 @@
 # Phase 1 plan
 
-Status: every decision below is made; milestones 1 to 8 are done, and milestone 9's three steps are built, waiting on their check.
+Status: every decision below is made, and every milestone is done, which ends Phase 1.
 
 Phase 1 is "a skeleton for daily use" in [SPEC.md](SPEC.md#phase-1-a-skeleton-for-daily-use), done when Castro replaces plain pi for daily work.
 This plan orders the work, lays out the repository, sets up the four test levels and CI, and says where each Phase 0 finding lands.
@@ -149,9 +149,9 @@ It is built in three steps, each implemented whole, and the spec's "Open session
 2. The orchestrator: `castro sessions`, opened by the global shortcut Ctrl+Option+S in a herdr popup over the pane you are in, and `/sessions` over the agent's transcript, listing every open session by workspace with those waiting for you first, under the limit windows; Enter goes to a session, s stops it, m sends it a message, and outside herdr going to a session says how to resume it.
 3. Castro's own look in the agent, in Rosé Pine as the editor: a header with Castro's wordmark and keys, a footer with the session's place and model and meters for the 5-hour and weekly limit windows and the context, read from every response's headers and from Anthropic's usage endpoint and shared by every agent, and a working indicator in Castro's colors; changes move rather than jump, with frames only while something moves.
 
-The three steps are built; their check, in your herdr with your own subscription's limit windows, and daily use decide what the milestone takes next.
+The three steps were built first; their check, in your herdr with your own subscription's limit windows, and daily use decided what the milestone took next.
 
-What daily use has asked for so far:
+What daily use asked for:
 
 - Ctrl+V pasting nothing, as the bundle left out pi-tui's native helper, which reads the clipboard: the package ships it beside the bundle, and a smoke test loads it.
 - The footer's lost marks: pi's (auto), xp, cache writes and hit rate, the provider and a virtual model's routed model are back, and the orchestrator's stop dismisses the question a stopped run asked.
@@ -164,6 +164,11 @@ What daily use has asked for so far:
 - Restarting the agent: after `castro update`, an agent ran its old version until you quit it and ran `castro` again.
   `/restart` starts it again in place on the version now current, continuing its session, and `/restart-and-clear` in a new session, as the spec's "Restarting the agent" section describes.
   `castro update` and `castro rollback` say how many open agents still run another version, and each such agent says so itself as the version changes.
+
+Done: everything above, with its tests at every level and the [findings](SPEC.md#findings).
+You checked it in your herdr on 0.1.2 and 0.1.3 with your own subscription: the 5-hour and weekly bars, Ctrl+Option+S and `/sessions` with their keys, the meters' glide and the wordmark's band of light, Ctrl+V with an image, `/usage`, a command in the background and Ctrl+Option+B, and `/restart`.
+Castro's log shows `castro update` installing 0.1.3, the orchestrator going to sessions in other herdr workspaces, and `/restart` continuing a session in place in its pane.
+Castro replaced plain pi for all your agent work, which ends Phase 1.
 
 ## Repository layout
 
