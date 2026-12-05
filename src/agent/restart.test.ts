@@ -57,6 +57,11 @@ describe("restartArgs", () => {
 		expect(restartArgs(started, undefined)).toEqual(["--agent-dir", "/agent", "--plan", "--depth=3", "--mode-x=fast"]);
 	});
 
+	it("leaves out the task castro --task named, which the session keeps", () => {
+		expect(restartArgs(["--task", "fix-login", "--plan"], SESSION)).toEqual(["--plan", "--session", SESSION]);
+		expect(restartArgs(["--task=fix-login"], undefined)).toEqual([]);
+	});
+
 	it("starts a new session kept only in memory as castro started one", () => {
 		expect(restartArgs(["--no-session"], undefined)).toEqual(["--no-session"]);
 	});

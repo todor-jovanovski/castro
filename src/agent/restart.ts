@@ -71,7 +71,7 @@ function takeAgentDir(args: readonly string[]): { agentDir: string[]; rest: stri
 
 /**
  * The command line castro starts again with: the flags it was started with that say how it runs, without those that
- * pick a session, the messages and files to send, or the session's name. Continuing a session, it also leaves out the
+ * pick a session or its task, the messages and files to send, or the session's name. Continuing a session, it also leaves out the
  * model, the thinking level and the API key, which the session keeps, as pi's resume command does; a new session
  * starts with them, as castro did.
  */
@@ -84,8 +84,10 @@ export function restartArgs(started: readonly string[], session: string | undefi
 	if (parsed.tuiMode !== undefined) args.push("--tui-mode", parsed.tuiMode);
 	if (parsed.useTheme !== undefined) args.push("--use-theme", parsed.useTheme);
 	if (parsed.verbose) args.push("--verbose");
-	// Packages' own flags, with a value in the form that keeps it apart from what follows.
+	// Packages' own flags, with a value in the form that keeps it apart from what follows; not Castro's --task, which
+	// picks the task a new session starts on, as the session keeps its own.
 	for (const [name, value] of parsed.unknownFlags) {
+		if (name === "task") continue;
 		if (value === true) args.push(`--${name}`);
 		else if (typeof value === "string") args.push(`--${name}=${value}`);
 	}

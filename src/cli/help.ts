@@ -14,8 +14,9 @@ const CASTRO_COMMANDS: readonly [string, string][] = [
 	],
 	[
 		"sessions [--list]",
-		"Every open session, by workspace, those waiting for you first: go to one, stop it or message it",
+		"Every open session, those waiting for you first, and every open task: go to a session, stop or message it, or start an agent on a task",
 	],
+	["idea [--general] [<text>]", "Note an idea for this project, or for none; without text, write it in the editor"],
 	["keys [--list|--remove]", "Write Castro's keymap, with your changes in ~/.castro/keymap.toml, into every tool"],
 	["doctor", "Check where Castro reaches into other tools, such as its herdr plugin, and fix what drifted"],
 ];
@@ -31,7 +32,7 @@ export function castroHelp(text: string): string | undefined {
 	);
 	return text
 		.replace(line, castroLines.join("\n"))
-		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/editor/sessions/keys/doctor/");
+		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/editor/sessions/idea/keys/doctor/");
 }
 
 /** Rewrites pi's help as pi prints it, for the rest of this process, which pi ends once its help is printed. */

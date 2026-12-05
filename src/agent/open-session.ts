@@ -18,6 +18,7 @@ import {
 	openSessionPaths,
 	openSessionsDir,
 	removeOpenSession,
+	type SessionTask,
 	writeOpenSession,
 } from "../sessions/open-sessions.ts";
 import { ensureSocketDir } from "../socket-paths.ts";
@@ -32,6 +33,8 @@ const WRITE_DELAY_MS = 60;
 /** How long a stopped run's question has to close on its own, as one asked with the run's signal does. */
 const QUESTION_CLOSE_MS = 150;
 const MAX_TITLE = 80;
+/** The messages that bring the agent what another agent noticed. */
+export const NOTICE_MESSAGE = "castro-notice";
 
 interface Runtime {
 	pi: ExtensionAPI;
@@ -40,11 +43,14 @@ interface Runtime {
 
 const shared: {
 	record?: OpenSessionRecord;
+	/** The session's project and task, kept apart from the record, which the agent publishes only interactively. */
+	task: { project?: string; task?: SessionTask };
 	runtime?: Runtime;
 	server?: Promise<Server | undefined>;
 	writeTimer?: NodeJS.Timeout;
 	listeners: Set<(record: OpenSessionRecord) => void>;
-} = { listeners: new Set() };
+	noticeListeners: Set<(from: string | undefined) => void>;
+} = { task: {}, listeners: new Set(), noticeListeners: new Set() };
 
 const home = homedir();
 const tracker = new SessionStateTracker();
@@ -52,6 +58,32 @@ const tracker = new SessionStateTracker();
 /** The agent's open session as it is now, while it has one. */
 export function currentOpenSession(): OpenSessionRecord | undefined {
 	return shared.record;
+}
+
+/** What shows for a session wherever its title does: its task's name and progress, or else its title. */
+export function shownTitle(record: Pick<OpenSessionRecord, "task" | "session">): string | undefined {
+	return record.task?.label ?? record.session.title;
+}
+
+/** Sets the session's project and task, which its record and herdr's title for its pane show. */
+export function setSessionTask(project: string | undefined, task: SessionTask | undefined): void {
+	shared.task = { project, task };
+	const record = shared.record;
+	if (!record) return;
+	if (shownTitle({ task, session: record.session }) !== shownTitle(record))
+		reportTitle(shownTitle({ task, session: record.session }));
+	publish({ project, task });
+}
+
+/** Records that the agent changed a file, for the warning when a second agent changes files in its checkout. */
+export function noteFileChange(at: number = Date.now()): void {
+	if (shared.record) publish({ changed: at });
+}
+
+/** Calls back with the open session a notice came from, by its pid@started, when it says; returns how to stop. */
+export function onNotice(listener: (from: string | undefined) => void): () => void {
+	shared.noticeListeners.add(listener);
+	return () => shared.noticeListeners.delete(listener);
 }
 
 /** Calls back whenever the agent's open session changes; returns how to stop. */
@@ -187,6 +219,16 @@ async function answerCommand(command: SessionCommand): Promise<SessionAnswer> {
 			log("sessions", `took a message from the orchestrator${idle ? "" : " while working, to steer its run"}`);
 			return { ok: true, said: idle ? "Sent" : "Sent, to steer its run" };
 		}
+		case "notice": {
+			if (ctx.hasUI) ctx.ui.notify(command.text, "warning");
+			pi.sendMessage(
+				{ customType: NOTICE_MESSAGE, content: command.text, display: true },
+				{ deliverAs: ctx.isIdle() ? "nextTurn" : "steer" },
+			);
+			for (const listener of shared.noticeListeners) listener(command.from);
+			log("sessions", `took a notice from another agent: ${command.text}`);
+			return { ok: true, said: "Told" };
+		}
 	}
 }
 
@@ -217,8 +259,14 @@ export function openSession(pi: ExtensionAPI): void {
 			file: ctx.sessionManager.getSessionFile(),
 			title,
 		};
-		const changes = { session, cwd: ctx.cwd, workspace: workspaceOf(ctx.cwd), model: modelOf(pi, ctx) };
-		reportTitle(title);
+		const changes = {
+			session,
+			cwd: ctx.cwd,
+			workspace: workspaceOf(ctx.cwd),
+			model: modelOf(pi, ctx),
+			...shared.task,
+		};
+		reportTitle(shownTitle(changes));
 		if (shared.record) {
 			publish({ ...changes, context: contextOf(ctx) });
 			return;
@@ -263,8 +311,9 @@ export function openSession(pi: ExtensionAPI): void {
 		const record = shared.record;
 		if (!record) return;
 		const title = sessionTitle(ctx);
-		if (title !== record.session.title) reportTitle(title);
-		publish({ session: { ...record.session, title } });
+		const session = { ...record.session, title };
+		if (shownTitle({ ...record, session }) !== shownTitle(record)) reportTitle(shownTitle({ ...record, session }));
+		publish({ session });
 	});
 
 	// The first prompt titles a session you have not named, whoever sent it.
@@ -273,8 +322,9 @@ export function openSession(pi: ExtensionAPI): void {
 		if (!record || record.session.title || event.message.role !== "user") return;
 		const title = promptTitle(textOf(event.message.content));
 		if (!title) return;
-		reportTitle(title);
-		publish({ session: { ...record.session, title } });
+		const session = { ...record.session, title };
+		if (!record.task) reportTitle(title);
+		publish({ session });
 	});
 
 	pi.on("agent_start", () => {

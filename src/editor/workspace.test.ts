@@ -1,9 +1,25 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { normaliseRemote, withoutRepositoryVariables, workspaceOf } from "./workspace.ts";
+import {
+	ensureProjectDir,
+	normaliseRemote,
+	projectLabel,
+	readProjectFile,
+	withoutRepositoryVariables,
+	workspaceOf,
+} from "./workspace.ts";
 
 let root: string;
 
@@ -47,6 +63,7 @@ describe("workspaceOf", () => {
 		const workspace = workspaceOf(folder, root);
 		expect(workspace.root).toBe(folder);
 		expect(workspace.projectIdentity).toBe(folder);
+		expect(workspace.git).toBe(false);
 		expect(workspace.projectDir).toMatch(new RegExp(`^${root}/\\.castro/projects/notes-[0-9a-f]{8}$`));
 	});
 
@@ -71,6 +88,24 @@ describe("workspaceOf", () => {
 		// Once the project has its folder, every spelling of its origin finds it.
 		mkdirSync(workspace.projectDir, { recursive: true });
 		expect(workspaceOf(second, root).projectDir).toBe(workspace.projectDir);
+	});
+
+	it("carries a project's folder over to its origin once it gains one, with what it keeps", () => {
+		const repo = repository("tool");
+		const before = workspaceOf(repo, root);
+		expect(before.git).toBe(true);
+		expect(before.mainCheckout).toBe(repo);
+		ensureProjectDir(before);
+		writeFileSync(join(before.projectDir, "kept.txt"), "x");
+		expect(readProjectFile(before.projectDir)).toEqual({ identity: repo, main: repo });
+
+		git(repo, "remote", "add", "origin", "git@github.com:me/castro-tool.git");
+		const after = workspaceOf(repo, root);
+		expect(after.projectIdentity).toBe("github.com/me/castro-tool");
+		expect(projectLabel(after.projectDir)).toBe("castro-tool");
+		expect(readFileSync(join(after.projectDir, "kept.txt"), "utf8")).toBe("x");
+		expect(existsSync(before.projectDir)).toBe(false);
+		expect(readProjectFile(after.projectDir)).toEqual({ identity: "github.com/me/castro-tool", main: repo });
 	});
 
 	it("is the superproject's checkout for a folder in a submodule", () => {

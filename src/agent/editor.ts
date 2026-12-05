@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earend
 import { Text } from "@earendil-works/pi-tui";
 import { thisCastroRuntime } from "../editor/runtime.ts";
 import type { HerdrUse } from "../editor/server.ts";
-import { type Workspace, workspaceOf } from "../editor/workspace.ts";
+import { folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
 import { findHerdrPane } from "../herdr/agent-reporting.ts";
 import { HerdrApi } from "../herdr/api.ts";
 import { recordLastAgent } from "../herdr/last-agents.ts";
@@ -67,7 +67,7 @@ function linkFor(cwd: string, watch: boolean): EditorLink {
 	try {
 		workspace = workspaceOf(cwd);
 	} catch {
-		workspace = { root: cwd, projectIdentity: cwd, projectDir: cwd };
+		workspace = folderOnly(cwd);
 	}
 	if (shared.link?.workspace.root !== workspace.root) {
 		void shared.link?.stop();

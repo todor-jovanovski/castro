@@ -18,6 +18,8 @@ export interface HerdrPlace {
 export const HERDR_PLUGIN_ID = "castro";
 export const EDITOR_PANE_ENTRYPOINT = "editor";
 export const AGENT_PANE_ENTRYPOINT = "agent";
+/** An agent on a task, which the orchestrator opens with the task's name in CASTRO_TASK. */
+export const TASK_AGENT_PANE_ENTRYPOINT = "task-agent";
 export const SESSIONS_PANE_ENTRYPOINT = "sessions";
 
 /**

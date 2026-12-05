@@ -1,5 +1,5 @@
 // What the orchestrator does with a session: goes to its herdr pane, wherever it is, or says how to resume it outside
-// herdr; stops its run; sends it a message.
+// herdr; stops its run; sends it a message. And with a task: starts an agent on it, or on a new one.
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { HerdrApi } from "../herdr/api.ts";
@@ -8,6 +8,7 @@ import { sendSessionCommand } from "./commands.ts";
 import type { OpenSessionRecord } from "./open-sessions.ts";
 import { titleOf } from "./overview.ts";
 import type { SessionActions } from "./sessions-view.ts";
+import { placeOf, type Started, startOnTask, typedPath } from "./task-start.ts";
 
 export interface Went {
 	/** Whether you are there now, as in the herdr session the orchestrator runs in. */
@@ -45,11 +46,30 @@ export async function goToSession(record: OpenSessionRecord, env: NodeJS.Process
 	return { there: here, said: here ? "" : `herdr shows it in ${pane.pane_id}, in its own herdr session` };
 }
 
-/** The orchestrator's actions on sessions, going as the caller says. */
-export function sessionActions(go: SessionActions["go"]): SessionActions {
+/**
+ * The orchestrator's actions on sessions and tasks, going to a session as the caller says, and saying what an agent
+ * started outside herdr as it says: there, the command that starts it.
+ */
+export function sessionActions(
+	go: SessionActions["go"],
+	started: (started: Started) => { close: boolean; said?: string },
+	env: NodeJS.ProcessEnv = process.env,
+): SessionActions {
+	const socket = env.HERDR_ENV === "1" ? env.HERDR_SOCKET_PATH : undefined;
 	return {
 		go,
 		stop: (record) => sendSessionCommand(record.socket, { command: "stop" }),
 		message: (record, text) => sendSessionCommand(record.socket, { command: "message", text }),
+		placeFor: (target) => (target.kind === "task" ? placeOf(target.task, target.project.main) : (target.main ?? "")),
+		start: async (target, typed) => {
+			const path = typedPath(typed);
+			const herdr = socket ? new HerdrApi(socket, 30_000) : undefined;
+			const result = await startOnTask(
+				path,
+				target.kind === "task" ? { task: target.task, main: target.project.main } : target,
+				herdr,
+			);
+			return result.there ? { close: true } : started(result);
+		},
 	};
 }

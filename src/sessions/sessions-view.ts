@@ -1,7 +1,9 @@
 // The orchestrator's screen (CONTEXT.md, "Orchestrator"): every open session by workspace, those waiting for you first,
 // each with its state, title, what it does and its model, under the limit windows; Enter goes to a session, s stops
-// it, m sends it a message. It is one pi-tui component, which castro sessions shows full screen, in a herdr popup or any
-// terminal, and the agent's /sessions shows over its transcript.
+// it, m sends it a message. Below each project's sessions, dimmed, its open tasks no open session works on: Enter starts
+// an agent on one, and n creates a task, both asking for the path the agent starts in. It is one pi-tui component,
+// which castro sessions shows full screen, in a herdr popup or any terminal, and the agent's /sessions shows over its
+// transcript.
 //
 // Its transitions: a session's state flashes as it changes and a new one fades in, the selection's mark and title
 // brighten as it moves, a working session's spinner turns and a waiting one's mark breathes, and the limit windows'
@@ -16,6 +18,7 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+import { asTaskName, goal, type Task, taskLabel } from "../tasks/tasks.ts";
 import { ago } from "../tui/meters.ts";
 import { Frames, fadeAt, pulse, spinnerFrame } from "../tui/motion.ts";
 import type { Paint } from "../tui/palette.ts";
@@ -23,21 +26,32 @@ import { LimitMeters } from "../tui/usage-meters.ts";
 import type { ProviderLimits } from "../usage/limit-windows.ts";
 import type { SessionAnswer } from "./commands.ts";
 import type { OpenSessionRecord, SessionState } from "./open-sessions.ts";
-import { groupByWorkspace, titleOf, waitingCount } from "./overview.ts";
+import { type OverviewRow, overviewRows, type ProjectTasks, titleOf, waitingCount } from "./overview.ts";
 
 export interface SessionsSource {
 	sessions(): OpenSessionRecord[];
 	/** The limit windows of every provider with any. */
 	limits(): ProviderLimits[];
-	/** Calls back when either may have changed; returns how to stop. */
+	/** Every project's open tasks. */
+	tasks?(): ProjectTasks[];
+	/** Calls back when any may have changed; returns how to stop. */
 	watch(changed: () => void): () => void;
 }
+
+/** What an agent starts on: an open task, or a new one, of the project it names if any. */
+export type TaskTarget =
+	| { kind: "task"; task: Task; project: ProjectTasks }
+	| { kind: "new"; name: string; goal: string; project?: string; main?: string };
 
 export interface SessionActions {
 	/** Goes to a session; says whether the view is done, and what to tell you if it stays. */
 	go(record: OpenSessionRecord): Promise<{ close: boolean; said?: string }>;
 	stop(record: OpenSessionRecord): Promise<SessionAnswer>;
 	message(record: OpenSessionRecord, text: string): Promise<SessionAnswer>;
+	/** Where an agent on a task starts unless you say otherwise. */
+	placeFor?(target: TaskTarget): string;
+	/** Starts an agent on a task at a path; says whether the view is done, and what to tell you if it stays. */
+	start?(target: TaskTarget, path: string): Promise<{ close: boolean; said?: string }>;
 }
 
 export interface SessionsViewOptions {
@@ -60,7 +74,18 @@ const APPEAR_MS = 500;
 const SELECT_MS = 180;
 const NOTE_MS = 4000;
 
-type Row = { kind: "group"; label: string; workspace: string } | { kind: "session"; record: OpenSessionRecord };
+/** What a row is, by which the selection stays on it as the list reorders. */
+function keyOf(row: OverviewRow): string | undefined {
+	if (row.kind === "session") return `s${row.record.pid}`;
+	if (row.kind === "task") return `t${row.task.project}|${row.task.id}`;
+	return undefined;
+}
+
+type Asking =
+	| { kind: "message"; record: OpenSessionRecord; field: Input }
+	| { kind: "name"; project?: string; main?: string; field: Input }
+	| { kind: "goal"; name: string; project?: string; main?: string; field: Input }
+	| { kind: "path"; target: TaskTarget; field: Input };
 
 function homeShort(path: string): string {
 	const home = process.env.HOME;
@@ -75,14 +100,15 @@ export class SessionsView implements Component {
 	readonly #stopWatching: () => void;
 	#records: OpenSessionRecord[] = [];
 	#limits: ProviderLimits[] = [];
-	#rows: Row[] = [];
-	/** The selected session, by pid, so the selection stays on it as the list reorders. */
-	#selected: number | undefined;
+	#projects: ProjectTasks[] = [];
+	#rows: OverviewRow[] = [];
+	/** The selected row, by its key, so the selection stays on it as the list reorders. */
+	#selected: string | undefined;
 	#selectedAt = 0;
 	#scroll = 0;
 	readonly #seen = new Map<number, { state: SessionState; appeared: number; changed: number }>();
 	#note: { text: string; at: number; error: boolean } | undefined;
-	#input: { record: OpenSessionRecord; field: Input } | undefined;
+	#input: Asking | undefined;
 	#busy = false;
 	#first = true;
 
@@ -105,19 +131,23 @@ export class SessionsView implements Component {
 
 	invalidate(): void {}
 
+	/** The selected session, if a session is selected. */
 	get selected(): OpenSessionRecord | undefined {
-		return this.#records.find((record) => record.pid === this.#selected);
+		const row = this.#selectedRow();
+		return row?.kind === "session" ? row.record : undefined;
+	}
+
+	#selectedRow(): OverviewRow | undefined {
+		const selected = this.#selected;
+		return selected === undefined ? undefined : this.#rows.find((row) => keyOf(row) === selected);
 	}
 
 	#refresh(): void {
 		const now = this.#now();
 		this.#records = this.#options.source.sessions();
 		this.#limits = this.#options.source.limits();
-		const groups = groupByWorkspace(this.#records);
-		this.#rows = groups.flatMap((group): Row[] => [
-			{ kind: "group", label: group.label, workspace: group.workspace },
-			...group.sessions.map((record): Row => ({ kind: "session", record })),
-		]);
+		this.#projects = this.#options.source.tasks?.() ?? [];
+		this.#rows = overviewRows(this.#records, this.#projects);
 		const live = new Set(this.#records.map((record) => record.pid));
 		for (const pid of this.#seen.keys()) if (!live.has(pid)) this.#seen.delete(pid);
 		for (const record of this.#records) {
@@ -132,10 +162,8 @@ export class SessionsView implements Component {
 				this.#frames.until(now + FLASH_MS);
 			}
 		}
-		if (this.#selected === undefined || !live.has(this.#selected)) {
-			this.#select(this.#sessionRows()[0]?.pid, now);
-		}
-		if (this.#input && !live.has(this.#input.record.pid)) {
+		if (!this.#selectedRow()) this.#select(this.#selectable()[0], now);
+		if (this.#input?.kind === "message" && !live.has(this.#input.record.pid)) {
 			this.#input = undefined;
 			this.#say("The session closed before your message went", true);
 		}
@@ -150,23 +178,24 @@ export class SessionsView implements Component {
 		);
 	}
 
-	#sessionRows(): OpenSessionRecord[] {
-		return this.#rows.flatMap((row) => (row.kind === "session" ? [row.record] : []));
+	/** The keys of the rows you can select: sessions and tasks. */
+	#selectable(): string[] {
+		return this.#rows.flatMap((row) => keyOf(row) ?? []);
 	}
 
-	#select(pid: number | undefined, now: number): void {
-		if (pid === this.#selected) return;
-		this.#selected = pid;
+	#select(key: string | undefined, now: number): void {
+		if (key === this.#selected) return;
+		this.#selected = key;
 		this.#selectedAt = now;
 		this.#frames.until(now + SELECT_MS);
 	}
 
 	#move(step: number): void {
-		const sessions = this.#sessionRows();
-		if (sessions.length === 0) return;
-		const index = sessions.findIndex((record) => record.pid === this.#selected);
-		const next = Math.min(sessions.length - 1, Math.max(0, (index === -1 ? 0 : index) + step));
-		this.#select(sessions[next]?.pid, this.#now());
+		const keys = this.#selectable();
+		if (keys.length === 0) return;
+		const index = keys.indexOf(this.#selected ?? "");
+		const next = Math.min(keys.length - 1, Math.max(0, (index === -1 ? 0 : index) + step));
+		this.#select(keys[next], this.#now());
 	}
 
 	#say(text: string, error = false): void {
@@ -190,9 +219,10 @@ export class SessionsView implements Component {
 
 	handleInput(data: string): void {
 		if (this.#input) {
-			this.#handleMessageInput(data);
+			this.#handleAsking(data);
 			return;
 		}
+		const row = this.#selectedRow();
 		const record = this.selected;
 		// A letter as you typed it, also from a terminal that reports every key, as the Kitty keyboard protocol does.
 		const typed = decodePrintableKey(data) ?? data;
@@ -206,40 +236,88 @@ export class SessionsView implements Component {
 			this.#move(-Infinity);
 		} else if (matchesKey(data, "end") || typed === "G") {
 			this.#move(Infinity);
+		} else if (matchesKey(data, "enter") && row?.kind === "task" && this.#options.actions.start) {
+			this.#askPath({ kind: "task", task: row.task, project: row.project });
 		} else if (matchesKey(data, "enter") && record) {
 			void this.#act(async () => {
 				const went = await this.#options.actions.go(record);
 				if (went.close) this.#options.close();
 				else if (went.said) this.#say(went.said);
 			});
+		} else if (typed === "n" && this.#options.actions.start) {
+			const project = this.#projectOf(row);
+			this.#input = { kind: "name", ...project, field: this.#field("") };
 		} else if (typed === "s" && record) {
 			void this.#act(async () => {
 				const answer = await this.#options.actions.stop(record);
 				this.#say(answer.ok ? answer.said : answer.error, !answer.ok);
 			});
 		} else if (typed === "m" && record) {
-			const field = new Input({ prompt: "", placeholder: "your message" });
-			field.focused = true;
-			field.onSubmit = (text) => this.#send(record, text);
-			field.onEscape = () => {
-				this.#input = undefined;
-			};
-			this.#input = { record, field };
+			this.#input = { kind: "message", record, field: this.#field("", "your message") };
 		}
 		this.#options.requestRender();
 	}
 
-	#handleMessageInput(data: string): void {
+	#field(value: string, placeholder = ""): Input {
+		const field = new Input({ prompt: "", placeholder });
+		field.focused = true;
+		if (value) field.setValue(value);
+		return field;
+	}
+
+	/** The project a row belongs to, which a task created there joins, with its main checkout. */
+	#projectOf(row: OverviewRow | undefined): { project?: string; main?: string } {
+		if (row?.kind === "task") return { project: row.project.project, main: row.project.main };
+		if (row?.kind !== "session" || !row.record.project) return {};
+		const known = this.#projects.find((project) => project.project === row.record.project);
+		return { project: row.record.project, main: known?.main ?? row.record.workspace };
+	}
+
+	#askPath(target: TaskTarget): void {
+		const place = this.#options.actions.placeFor?.(target) ?? "";
+		this.#input = { kind: "path", target, field: this.#field(homeShort(place), "the folder to start in") };
+	}
+
+	#handleAsking(data: string): void {
 		const input = this.#input;
 		if (!input) return;
-		if (matchesKey(data, "escape")) input.field.onEscape?.();
+		if (matchesKey(data, "escape")) this.#input = undefined;
+		else if (matchesKey(data, "enter")) this.#submit(input, input.field.getValue().trim());
 		else input.field.handleInput(data);
 		this.#options.requestRender();
 	}
 
+	#submit(input: Asking, text: string): void {
+		if (!text) return;
+		this.#input = undefined;
+		switch (input.kind) {
+			case "message":
+				this.#send(input.record, text);
+				return;
+			case "name": {
+				const name = asTaskName(text);
+				if (name)
+					this.#input = { kind: "goal", name, project: input.project, main: input.main, field: this.#field("") };
+				return;
+			}
+			case "goal":
+				this.#askPath({ kind: "new", name: input.name, goal: text, project: input.project, main: input.main });
+				return;
+			case "path": {
+				const start = this.#options.actions.start;
+				if (!start) return;
+				void this.#act(async () => {
+					const started = await start(input.target, text);
+					if (started.close) this.#options.close();
+					else if (started.said) this.#say(started.said);
+				});
+				return;
+			}
+		}
+	}
+
 	#send(record: OpenSessionRecord, text: string): void {
 		if (!text.trim()) return;
-		this.#input = undefined;
 		void this.#act(async () => {
 			const answer = await this.#options.actions.message(record, text);
 			this.#say(answer.ok ? `${answer.said}: ${truncateToWidth(text, 60, "…")}` : answer.error, !answer.ok);
@@ -313,19 +391,22 @@ export class SessionsView implements Component {
 				`   ${paint.fg(muted, "Start one with castro in any terminal, or in herdr.")}`,
 			];
 		}
-		const lines: { text: string; pid?: number }[] = [];
+		const lines: { text: string; key?: string }[] = [];
 		for (const row of this.#rows) {
-			if (row.kind === "group") {
+			if (row.kind === "workspace" || row.kind === "project") {
 				if (lines.length > 0) lines.push({ text: "" });
+				const path = row.kind === "workspace" ? row.workspace : row.path;
 				lines.push({
-					text: ` ${paint.style(row.label, { fg: iris, bold: true })}  ${paint.fg(muted, homeShort(row.workspace))}`,
+					text: ` ${paint.style(row.label, { fg: iris, bold: true })}${path ? `  ${paint.fg(muted, homeShort(path))}` : ""}`,
 				});
+			} else if (row.kind === "task") {
+				lines.push({ text: this.#taskLine(paint, row.task, width, now), key: keyOf(row) });
 			} else {
-				lines.push({ text: this.#sessionLine(paint, row.record, width, now), pid: row.record.pid });
+				lines.push({ text: this.#sessionLine(paint, row.record, width, now), key: keyOf(row) });
 			}
 		}
-		// Keeps the selected session in view, with its workspace's name when it is the first of it.
-		const selected = lines.findIndex((line) => line.pid !== undefined && line.pid === this.#selected);
+		// Keeps the selected row in view, with its workspace's name when it is the first of it.
+		const selected = lines.findIndex((line) => line.key !== undefined && line.key === this.#selected);
 		if (selected !== -1) {
 			if (selected - 1 < this.#scroll) this.#scroll = Math.max(0, selected - 1);
 			if (selected >= this.#scroll + room) this.#scroll = selected - room + 1;
@@ -351,7 +432,7 @@ export class SessionsView implements Component {
 	#sessionLine(paint: Paint, record: OpenSessionRecord, width: number, now: number): string {
 		const { iris, text, subtle, muted, highlightHigh, foam } = paint.colors;
 		const seen = this.#seen.get(record.pid);
-		const selected = record.pid === this.#selected;
+		const selected = `s${record.pid}` === this.#selected;
 		const selection = selected ? fadeAt(this.#selectedAt, SELECT_MS, now) : 0;
 		const appear = seen?.appeared ? fadeAt(seen.appeared, APPEAR_MS, now) : 1;
 		const flash = seen?.changed ? 1 - fadeAt(seen.changed, FLASH_MS, now) : 0;
@@ -386,16 +467,59 @@ export class SessionsView implements Component {
 		return `${left}${" ".repeat(pad)}${right}`;
 	}
 
+	/** A task no open session works on: dimmed, with its progress, goal and branches. */
+	#taskLine(paint: Paint, task: Task, width: number, now: number): string {
+		const { iris, muted, subtle, highlightHigh, pine } = paint.colors;
+		const selected = `t${task.project}|${task.id}` === this.#selected;
+		const selection = selected ? fadeAt(this.#selectedAt, SELECT_MS, now) : 0;
+		const mark = selected ? paint.fg(paint.mix(highlightHigh, iris, selection), "▌") : " ";
+		const lead = `  ${mark} ${paint.fg(muted, "○ task   ")} `;
+		const right = `${task.branches.length > 0 ? `${paint.fg(paint.mix(muted, pine, 0.5), task.branches[0] ?? "")}  ` : ""}${paint.fg(muted, ago(task.worked, now).padStart(3))}`;
+		const available = Math.max(10, width - visibleWidth(lead) - visibleWidth(right) - 2);
+		const label = truncateToWidth(
+			taskLabel(task),
+			Math.min(Math.max(16, Math.floor(available * 0.45)), available),
+			"…",
+		);
+		const labelText = paint.style(label, {
+			fg: selected ? paint.mix(muted, subtle, 0.5 + selection / 2) : muted,
+			bold: selected,
+		});
+		const goalRoom = available - visibleWidth(labelText) - 2;
+		const about = goal(task);
+		const goalText = goalRoom > 6 && about ? `  ${paint.fg(muted, truncateToWidth(about, goalRoom, "…"))}` : "";
+		const left = `${lead}${labelText}${goalText}`;
+		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
+	}
+
+	/** What the line along the foot asks for, while it asks. */
+	#asking(paint: Paint): string {
+		const { text, subtle } = paint.colors;
+		const input = this.#input;
+		switch (input?.kind) {
+			case "message":
+				return `${paint.fg(subtle, "message to")} ${paint.fg(text, truncateToWidth(titleOf(input.record), 40, "…"))}`;
+			case "name":
+				return paint.fg(subtle, "new task's name");
+			case "goal":
+				return paint.fg(subtle, `${input.name}'s goal, in one line`);
+			case "path":
+				return `${paint.fg(subtle, "start")} ${paint.fg(text, input.target.kind === "task" ? input.target.task.name : input.target.name)} ${paint.fg(subtle, "in")}`;
+			default:
+				return "";
+		}
+	}
+
 	#footer(paint: Paint, width: number, now: number): string[] {
 		const { text, muted, subtle, highlightMed, love, gold, foam } = paint.colors;
 		const lines = [paint.fg(highlightMed, "─".repeat(width))];
 		if (this.#input) {
-			const to = truncateToWidth(titleOf(this.#input.record), 40, "…");
-			const prompt = ` ${paint.fg(subtle, "message to")} ${paint.fg(text, to)} ${paint.fg(foam, "›")} `;
+			const prompt = ` ${this.#asking(paint)} ${paint.fg(foam, "›")} `;
 			const field = this.#input.field.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "";
 			lines.push(prompt + field);
+			const done = this.#input.kind === "message" ? "send" : this.#input.kind === "path" ? "start" : "next";
 			lines.push(
-				` ${paint.fg(text, "enter")} ${paint.fg(muted, "send")}  ${paint.fg(text, "esc")} ${paint.fg(muted, "cancel")}`,
+				` ${paint.fg(text, "enter")} ${paint.fg(muted, done)}  ${paint.fg(text, "esc")} ${paint.fg(muted, "cancel")}`,
 			);
 			return lines;
 		}
@@ -408,10 +532,16 @@ export class SessionsView implements Component {
 		} else {
 			lines.push("");
 		}
+		const onTask = this.#selectedRow()?.kind === "task";
 		const keys = [
-			["enter", "go"],
-			["s", "stop"],
-			["m", "message"],
+			...(onTask
+				? [["enter", "start an agent"]]
+				: [
+						["enter", "go"],
+						["s", "stop"],
+						["m", "message"],
+					]),
+			...(this.#options.actions.start ? [["n", "new task"]] : []),
 			["q", "quit"],
 		]
 			.map(([key, what]) => `${paint.fg(text, key as string)} ${paint.fg(muted, what as string)}`)
