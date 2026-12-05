@@ -32,7 +32,8 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - [AGENTS.md](AGENTS.md): the quality bar and constraints for anyone, person or agent, working on Castro.
 - [docs/SPEC.md](docs/SPEC.md): what Castro does, how it is built, its risks and the build plan by phase.
 - [docs/adr](docs/adr/): the decisions that are hard to reverse, and why they were made.
-- [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 is built, in order.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): how Phase 1 was built, in order.
+- [docs/phase-2-plan.md](docs/phase-2-plan.md): how Phase 2 is built, in order.
 - [src](src/): the `castro` command and Castro's code inside pi.
 - [nvim](nvim/): Castro's Neovim configuration.
 - [herdr-plugin](herdr-plugin/): Castro's herdr plugin, whose commands call `castro`.

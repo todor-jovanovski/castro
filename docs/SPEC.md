@@ -822,6 +822,8 @@ Done when Castro replaces plain pi for daily work.
 
 ### Phase 2: continuity
 
+The order of work is in the [Phase 2 plan](phase-2-plan.md).
+
 - Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr and in the orchestrator.
 - Briefings for new sessions.
 - Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
