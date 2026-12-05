@@ -153,6 +153,16 @@ These are defaults chosen while writing the build plan; they are easy to change 
 
 Memory loads once at session start and does not change mid-session, so the provider's prompt cache stays valid.
 
+### Session history
+
+- The agent searches it with its `history` tool, across the project's sessions in all its worktrees, and reads part of one: its handoff, its line, or the turns around a match; the session a continued session carries on from comes first, and the tool's instructions point the agent to it when something seems known but is not in its context, such as an earlier error or a dead end.
+  A search returns at most about 10 matches with short snippets, some 1,500 tokens, and reading part of a session is capped the same way, with a pointer to read more.
+- `/history <words>` lists the matches with when, the task and a snippet, newest first, and Enter resumes that session, as `/resume` does; `castro history <words>` prints them in any shell, and `--all` searches every project's sessions, imported pi sessions included.
+- What is searched: your messages, the agent's text, the commands and paths of its tool calls, and the start and end of each tool's output, so an exact error message is found, but not `read`'s output, which is the repository's own content, nor thinking.
+- The index is SQLite's full-text index through `node:sqlite`, kept in `~/.castro`, storing only the words, not the text again, since snippets are read from the session file at the matching entry; each search first indexes what the session files gained since the last one, so no background process keeps it ([ADR-0011](adr/0011-no-background-service.md)).
+- It keeps the last 12 months, a setting, and drops older sessions, which it can always index again from their files; your sessions took 291 MB in their first two months, of which about 10 MB is indexed.
+- Castro never deletes session files unless you set how long to keep them, which deletes older ones with their handoffs and index entries; `castro doctor` reports the space sessions and the index take.
+
 ### Who writes memory
 
 - Task state, handoffs and briefing entries are written automatically.

@@ -78,3 +78,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
 - Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.
   Your own rules have agents fix stale documentation as they find it, and the review queue is for what lives outside the repository, where no pull request reviews it.
+
+## 4. Searching session history
+
+- The agent's `history` tool and your `/history` and `castro history` search the project's sessions, or every project's with `--all`, as the spec's "Session history" section describes; the continued session's look into the session it carries on from, which a handoff needs for what no one wrote down, is this tool.
+  `grep` over the session files was the alternative, but it is slow across months of sessions, has no ranking or snippets, and cannot tell your messages from tool output.
+- It must not grow without bound: the index stores only words, skips `read`'s output and thinking, trims other output to its start and end, and keeps 12 months, about 50 to 60 MB a year at your pace, and the agent's context sees at most about 1,500 tokens a search.
+  pi's session files are what grows most, 291 MB in two months, about 1.7 GB a year, so `castro doctor` reports their size, and a retention setting, off by default, deletes older ones, since deleting your history is your call.
