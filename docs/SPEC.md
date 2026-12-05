@@ -137,6 +137,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
+  A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
 - Checkpoints are git objects in the project's own repository, under refs that no branch or stash uses.
 
 ## Memory
@@ -350,6 +351,11 @@ Memory loads once at session start and does not change mid-session, so the provi
     A question the run asked is dismissed with it, as Esc in its dialog would, since one a tool asked without the run's signal would hold the stopped run open; a question asked outside a run is yours to answer, and s says so.
   - The orchestrator answers within a few seconds what happened, or that the session is not answering or no longer open.
 - Below each project's sessions, the orchestrator lists its open tasks that no open session works on, dimmed, so it shows everything in flight and not only what runs; a project with open tasks and no open session follows those with sessions.
+  - Enter on such a task starts an agent on it, and n creates a task, with its name and goal; both ask for the path the agent starts in, filled in with the task's place: the checkout with its branch checked out, or else its project's main checkout, or for n the selected row's project.
+  - An existing checkout of the task's project starts the agent in a new pane of its herdr workspace, opening one where herdr has none.
+  - A path that does not exist becomes, for a task of a git project, a worktree there on the task's branch, or on a new branch named after the task, made by herdr's `worktree create`, which opens it as a workspace of its own, and the agent is told it is new, so it installs what the project needs; for any other new task, Castro creates the folder with its parents, as a new project whose first task this is, without `git init`.
+  - An existing folder that is not a checkout of the task's project is refused, saying which project the task belongs to, while a new task joins the project of any existing folder.
+  - Outside herdr, Castro still creates the folder or worktree, then prints the command that starts the agent there.
 - `castro sessions` shows it full screen in any terminal, and `--list` prints one line per session; its global shortcut opens it in a herdr popup over the pane you are in, at 80% of the width and 70% of the height; `/sessions` shows it over the agent's transcript.
 
 ## Terminal UI
@@ -898,7 +904,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 - Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the offer of a worktree when a second writing agent starts.
 - Helpers in the orchestrator, each under the agent that started it.
-- A worktree for every task, as a choice per project, which keeps the main checkout on the default branch, at the cost of an install and an editor server per worktree.
+- A worktree for every task, as a choice per project, which keeps the main checkout on the default branch, at the cost of an install and an editor server per worktree; Phase 2 already makes one when you start a task at a path that does not exist.
 
 ### Phase 7: the full keymap and remaining editor tools
 
