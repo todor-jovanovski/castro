@@ -173,6 +173,11 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A session has one current task at a time, and remembers every task it worked on, for its line in later briefings.
   Switching branches never changes the task by itself, since checking out the default branch for a moment or rebasing should not move a session off its task; only `/task`, or the agent attaching one, does.
 - Attaching a task mid-session adds its task state as a message, never to the system prompt, so the prompt cache stays valid.
+- The task state holds the task's goal, its plan as a checklist, the decisions made and why, open questions and key files, under a header Castro keeps with the task's name and status, its branches, the idea it took up and its sessions.
+- The agent writes it through a tool, one whole section at a time, under a lock: as it finishes a step of the plan, makes a decision or meets an open question, and as its last step before a handoff.
+  It makes those calls beside its other tool calls rather than as steps of their own, so keeping the task state costs no extra round trip to the model; the facts Castro collects itself, such as files changed, go into handoffs instead.
+- The task state stays under about 2,000 tokens, and an update that would pass that asks the agent to condense it first, finished steps first, since it loads into every session of its task.
+- It loads into the system prompt as a session starts; what the agent writes during the session is not loaded again, and changes you make to it in the editor reach the running session as a short note with your next message.
 - Every new session starts with a briefing: the project's open tasks and its last few sessions, one line each, about 20 lines at most.
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
