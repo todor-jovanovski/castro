@@ -166,13 +166,16 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Tasks and sessions
 
 - A continued session keeps the task of the session it carries on from.
-- A new session takes the task named on the command line, or the open task for the current branch when that is not the default branch.
-  Otherwise it starts without a task.
+- A new session takes the task named on the command line, or the open task for its branch when that is not the default branch, in any of the project's worktrees, and says so in one line.
+  Otherwise it starts without a task, and the agent attaches one as soon as your message makes clear which.
+- A task records its branches: the one it was created on, unless that is the default branch, and any other that a session on it switches to, such as the one the agent creates for a step.
+- A session has one current task at a time, and remembers every task it worked on, for its line in later briefings.
+  Switching branches never changes the task by itself, since checking out the default branch for a moment or rebasing should not move a session off its task; only `/task`, or the agent attaching one, does.
+- Attaching a task mid-session adds its task state as a message, never to the system prompt, so the prompt cache stays valid.
 - Every new session starts with a briefing: the project's open tasks and its last few sessions, one line each, about 20 lines at most.
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
-- The agent attaches a session to a task when the work clearly belongs to one.
 - The status line always shows the current task, and `/task` switches, renames, finishes or deletes tasks, the last for one that should not exist.
 
 ### Ideas

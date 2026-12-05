@@ -21,6 +21,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - The agent creates a task on its own as soon as a session's work has a goal and an end, and says so in one line; you rename, finish or delete it with `/task`, and create one yourself with `/task new` or `castro --task <name>`.
   Asking first was the alternative, but a question holds the agent's run until you answer, and with several agents in herdr you are often in another pane by then.
 - Each task has a short name you can type, used by `castro --task` and its folder, and a one-line goal.
+- A task records its branches, the one it was created on unless that is the default branch and any other a session on it switches to, and a new session on one of them, in any worktree, takes it.
+  A session's task changes only through `/task` or the agent attaching one, never by a branch switch alone.
+  Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
+  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
 - Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.
   Making them tasks that have not started was the alternative, but an idea may become one task, several or none, and as tasks they would crowd every briefing and draw sessions to them by mistake.
   Sessions see only how many are open, which keeps the context small and the prompt cache valid, and the full text of one when it is used.
