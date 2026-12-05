@@ -3,5 +3,10 @@
 		"package": "ws",
 		"reason": "ws 8.21.0 comes with Google's GenAI SDK, whose WebSocket client connects only to Google's API over TLS; the unbounded pong responses take a server, or someone able to break TLS, sending endless pings.",
 		"until": "pi's lockfile moves to ws 8.23.0 or later"
+	},
+	"GHSA-3924-r96c-gp9w": {
+		"package": "minimatch",
+		"reason": "minimatch 11.0.9 comes with pi, which passes it only options written in its own code, never options parsed from JSON, which poisoning its shared matcher cache with a __proto__ key takes; Castro's own copy, through Sigstore's TUF client, is 11.0.10.",
+		"until": "pi's lockfile moves to minimatch 11.0.10 or later"
 	}
 }
