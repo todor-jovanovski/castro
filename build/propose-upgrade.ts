@@ -123,7 +123,7 @@ async function propose(component: Component, summary: Extract<Summary, { title: 
 	if (number === undefined)
 		gh("pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", description);
 	else gh("pr", "edit", String(number), "--title", title, "--body", description);
-	if (!waits) gh("pr", "merge", branch, "--auto", "--squash");
+	if (!waits) gh("pr", "merge", branch, "--auto", "--merge");
 	console.log(`Proposed "${title}" on ${branch}${waits ? ", where it waits for you" : ""}.`);
 }
 

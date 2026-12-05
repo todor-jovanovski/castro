@@ -4,7 +4,8 @@
 //   - main: CI must pass on a branch up to date with it before a pull request merges, and it is never force-pushed or
 //     deleted; you, the admin, push to it directly.
 //   - release tags (v*): only you create, move or delete them, so no workflow or other account can cut a release.
-//   - pull requests: auto-merge, which the upgrade job and Dependabot use, squash merges only, merged branches deleted.
+//   - pull requests: auto-merge, which the upgrade job and Dependabot use, merge commits only, which keep each branch's
+//     commits and take the pull request's title and description, merged branches deleted.
 //   - Actions: workflows' tokens read unless a job asks for more, and open no pull requests, since Castro's GitHub App
 //     opens the upgrade job's; only GitHub's own actions and the two others the workflows name may run, pinned to a full
 //     commit; workflows of pull requests from anyone outside the repository wait for your approval.
@@ -47,11 +48,11 @@ const calls: Call[] = [
 			has_projects: false,
 			has_discussions: false,
 			allow_auto_merge: true,
-			allow_squash_merge: true,
-			allow_merge_commit: false,
+			allow_squash_merge: false,
+			allow_merge_commit: true,
 			allow_rebase_merge: false,
-			squash_merge_commit_title: "PR_TITLE",
-			squash_merge_commit_message: "PR_BODY",
+			merge_commit_title: "PR_TITLE",
+			merge_commit_message: "PR_BODY",
 			delete_branch_on_merge: true,
 			allow_update_branch: true,
 			security_and_analysis: {

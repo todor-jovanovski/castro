@@ -116,5 +116,5 @@ To set it up once:
 
 ## GitHub's settings
 
-`node build/github-settings.ts` prints the settings the public repository needs, and `--apply` sets them through `gh`: the rule that `main` takes only what passed CI on a branch up to date with it, release tags that only you create, auto-merge and squash merges, Actions limited to GitHub's own and the two others the workflows use, pinned to a commit, the `upgrade` environment for the App's key, private vulnerability reporting, Dependabot's alerts and security updates, secret scanning, CodeQL and immutable releases.
+`node build/github-settings.ts` prints the settings the public repository needs, and `--apply` sets them through `gh`: the rule that `main` takes only what passed CI on a branch up to date with it, release tags that only you create, auto-merge with merge commits, which keep each branch's commits, Actions limited to GitHub's own and the two others the workflows use, pinned to a commit, the `upgrade` environment for the App's key, private vulnerability reporting, Dependabot's alerts and security updates, secret scanning, CodeQL and immutable releases.
 They apply to a public repository only, since GitHub keeps rulesets, auto-merge and attestations from private ones on its free plan.
