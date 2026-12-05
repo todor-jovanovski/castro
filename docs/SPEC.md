@@ -132,7 +132,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
 - Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
-- Indexes and history are SQLite: the session index, briefing entries and usage.
+- Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, with each session's line for briefings, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
@@ -186,7 +186,9 @@ Memory loads once at session start and does not change mid-session, so the provi
   Only local branches are deleted, and stale remote-tracking ones pruned; a remote branch is left alone, since deleting it means pushing.
 - A new session on a finished task's branch says the task is finished and that `/task` reopens it, rather than reopening it, since a follow-up may well be a new task.
 - A briefing marks an open task untouched for two weeks as stale, so forgotten tasks are finished or deleted rather than piling up.
-- Every new session starts with a briefing: the project's open tasks and its last few sessions, one line each, about 20 lines at most.
+- Every new session starts with a briefing, about 20 lines at most: the project's open tasks, the one on the current branch first, each with its goal and progress, at most about 8; the last 5 to 8 sessions of all its worktrees that did something, each with when, its task, its line and its id, by which the agent can look into it; and how many open ideas the project has.
+  It goes into the system prompt as the session starts, and shows folded at the top of the transcript, so you see what the agent was told; a continued session starts from its handoff instead.
+- Each session's line, such as "Fixed the flaky restart test and released it as #30", is the agent's, which keeps it current as it works, through the tool it keeps the task state with, beside its other tool calls, so it is there however the session ends; a session that never wrote one gets a line Castro builds from its title and the facts it collected, such as its commits, pull requests and files changed.
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
