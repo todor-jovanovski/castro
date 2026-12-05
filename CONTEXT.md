@@ -101,7 +101,7 @@ A session an agent has open right now, in herdr or any terminal, which publishes
 _Avoid_: live session, running session, active session
 
 **Orchestrator**:
-Castro's overview of every open session, in every workspace, with each one's state, from which you go to a session, stop it or send it a message: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
+Castro's overview of every open session, in every workspace, with each one's state, and of the open tasks no session works on, from which you go to a session, stop it or send it a message, or start an agent on a task: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
 _Avoid_: dashboard (the usage dashboard is another thing), session list
 
 ### Providers

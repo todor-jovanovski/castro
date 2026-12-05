@@ -189,7 +189,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
-- The status line always shows the current task, and `/task` switches, renames, finishes or deletes tasks, the last for one that should not exist.
+- Wherever a session's title shows, in the footer, as its herdr pane's title, which herdr's sidebar shows, and in the orchestrator, its task's name and the plan's progress show in its place, such as `restart-command 2/5`; a session without a task keeps its title.
+- `/task` lists the project's open tasks, the current one first, then by when they were last worked on, with stale ones marked, each with its goal, progress, branches and the open sessions on it.
+  Enter makes one the session's task, n creates one with its name and goal, r renames, f finishes with the finishing dialog, e opens its task state in the editor, d deletes one that should not exist after one confirmation, and a shows the finished ones, from which o reopens one; `/task new <name>` and `/task finish` work directly.
 
 ### Ideas
 
@@ -347,6 +349,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   - s stops the session's run, as Esc in its pane does, and m sends it a message, as typing it there does: started at once when it is idle, or steering the run it works on; a session waiting for an answer takes no message, and says so.
     A question the run asked is dismissed with it, as Esc in its dialog would, since one a tool asked without the run's signal would hold the stopped run open; a question asked outside a run is yours to answer, and s says so.
   - The orchestrator answers within a few seconds what happened, or that the session is not answering or no longer open.
+- Below each project's sessions, the orchestrator lists its open tasks that no open session works on, dimmed, so it shows everything in flight and not only what runs; a project with open tasks and no open session follows those with sessions.
 - `castro sessions` shows it full screen in any terminal, and `--list` prints one line per session; its global shortcut opens it in a herdr popup over the pane you are in, at 80% of the width and 70% of the height; `/sessions` shows it over the agent's transcript.
 
 ## Terminal UI
