@@ -62,3 +62,9 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
 - The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
 - The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
+
+## 3. Idle sessions
+
+- An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
+  Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
+  No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.

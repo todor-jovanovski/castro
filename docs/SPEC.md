@@ -227,7 +227,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Compaction is only a safety net for a run that overflows before its turn ends: Castro moves pi's trigger close to the end of the model's window, and builds compaction's summary from the task state.
 - `/handoff` hands off on demand, and `/handoff <focus>` tells the continued session what to focus on.
 - Between runs, pi keeps the provider's prompt cache warm while a refresh costs less than the miss it prevents, for up to 30 minutes.
-  When it stops and the context is past a size worth renewing, Castro hands off just before the cache expires, so writing the handoff reads the cache cheaply and your next message starts small.
+  When it stops and the context is past a size worth renewing, 100k tokens by default, a setting, Castro hands off just before the cache expires, about 30 to 35 minutes after the last run, so writing the handoff reads the cache cheaply and your next message starts small.
+  Below that size the saving is small and the whole context worth more, so the session stays as it is; nor does a frozen session hand off, nor one whose question waits on you, nor one whose cache pi does not keep warm, since it then expires 5 minutes after the last run, too soon to take you for away.
+  The continued session says on top that it was handed off while you were away, before the prompt cache expired.
 
 ### Frozen sessions
 
