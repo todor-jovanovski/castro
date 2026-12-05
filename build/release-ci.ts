@@ -1,7 +1,7 @@
 // Whether CI passed on the commit a release is cut from (ADR-0021). It passed when a run of CI on that commit did, or
 // when the commit is a pull request's merge with the very files a passing run tested: a merge that auto-merge makes
 // with a workflow's token starts no CI on main, but the rule on main had CI pass on the pull request's head, up to date
-// with main, and a squash merge keeps its files whole.
+// with main, so the merge commit holds the very files of the head it merged.
 
 export interface CiRun {
 	status: string;

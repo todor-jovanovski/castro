@@ -34,10 +34,11 @@ writeFileSync(
 	{ mode: 0o755 },
 );
 
-// The first release has no tag before it, and its notes list no commits.
+// The first release has no tag before it, and its notes list no commits. Following main's first parents lists each
+// pull request once, by its merge commit, which takes its title, and leaves out the commits on its branch.
 const previous = git(["describe", "--tags", "--abbrev=0", "--match", "v*", `${tag}^`], { optional: true });
 const commits = previous
-	? git(["log", "--no-merges", "--format=%s", `${previous}..${tag}`])
+	? git(["log", "--first-parent", "--format=%s", `${previous}..${tag}`])
 			.split("\n")
 			.filter(Boolean)
 	: [];

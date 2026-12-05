@@ -117,7 +117,7 @@ describe("proposing upgrades", { timeout: 60_000 }, () => {
 		expect(calls()).toEqual([
 			"pr list --head upgrade/tools --state open --json number",
 			expect.stringMatching(/^pr create --head upgrade\/tools --base main --title Upgrade tools --body Why\./),
-			"pr merge upgrade/tools --auto --squash",
+			"pr merge upgrade/tools --auto --merge",
 		]);
 
 		// The next day, with nothing new, the branch is left as it is.
@@ -139,7 +139,7 @@ describe("proposing upgrades", { timeout: 60_000 }, () => {
 		const result = propose(prepared);
 		expect(result.status, result.stderr).toBe(0);
 		expect(calls()).toContain("pr create --head upgrade/node-major --base main --title Upgrade node-major --body Why.");
-		expect(calls()).not.toContain("pr merge upgrade/node-major --auto --squash");
+		expect(calls()).not.toContain("pr merge upgrade/node-major --auto --merge");
 	});
 
 	it("refuses changes beyond what the component moves", () => {
