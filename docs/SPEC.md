@@ -228,7 +228,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - An idea taken up leaves the open count and `/idea`'s list at once, so ideas being worked on never crowd anything.
   Finishing the task that took it up asks what becomes of it: done, deleted, or open again when only part of it is built.
 - A done idea is kept as a record but never loaded; search and `/idea`'s done view find it, so the agent can say an idea was done in a task rather than suggest it again.
-- You delete an idea at any point, with d in `/idea` and one confirmation.
+- You delete an idea at any point, with d in `/idea` and one confirmation, and mark one done with x; n in `/idea` adds one.
 - The agent takes an idea up when it creates a task from it, and may suggest marking one done or deleting it, as when it sees one already built or obsolete; only you mark an idea done or delete it.
 
 ## Context renewal

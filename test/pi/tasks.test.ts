@@ -134,6 +134,9 @@ describe("tasks", () => {
 			expect(agent.screen()).toContain("A dark mode for the orchestrator");
 			agent.write("\r");
 			await agent.waitForScreen("Deleted the branch feat/login", 30_000);
+			// Castro moved the checkout to main itself, which is no switch made elsewhere.
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			expect(agent.screen()).not.toContain("The branch changed to main");
 			expect(readTask(project, "login")).toMatchObject({
 				status: "finished",
 				state: { sections: { outcome: "Merged as #7" } },

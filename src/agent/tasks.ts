@@ -144,7 +144,11 @@ async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: 
 	if (main && choices.ticked.length > 0) {
 		const herdr = herdrHere();
 		const finishing = await plan;
-		const outcome = await applyFinishing(finishing, choices.ticked, workspace?.root ?? "", herdr?.api);
+		// Moving a checkout to the default branch is the session's own switch, never one made elsewhere.
+		taskSession.commandStarted();
+		const outcome = await applyFinishing(finishing, choices.ticked, workspace?.root ?? "", herdr?.api).finally(() =>
+			taskSession.commandEnded(),
+		);
 		said.push(...outcome.said);
 		if (outcome.afterQuit) taskSession.afterQuit = { main, ...outcome.afterQuit };
 	}

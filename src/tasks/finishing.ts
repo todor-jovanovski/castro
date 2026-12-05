@@ -148,10 +148,16 @@ async function moveToBase(path: string, base: string | undefined): Promise<strin
 	if (await uncommitted(path)) throw new Error(`${path} has uncommitted changes`);
 	await git(path, ["switch", base]);
 	const said = [`Moved ${path} to ${base}`];
+	// Only a branch that follows a remote one has anything to be brought up to date with.
+	const upstream = await git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).catch(
+		() => undefined,
+	);
+	if (!upstream) return said;
 	try {
 		await git(path, ["pull", "--ff-only", "--quiet"], 60_000);
+		said.push(`Brought ${base} up to date with ${upstream}`);
 	} catch (error) {
-		said.push(`Could not bring ${base} up to date in ${path}: ${(error as Error).message}`);
+		said.push(`Could not bring ${base} up to date with ${upstream}: ${(error as Error).message.split("\n")[0]}`);
 	}
 	return said;
 }
