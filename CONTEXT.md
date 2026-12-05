@@ -66,7 +66,7 @@ _Avoid_: feature (as the unit of work), ticket, job
 
 **Idea**:
 Something you might do in a project, written down as it came to you and not yet shaped into a task; taking one up starts a task from it.
-Ideas are private, shared by all of a project's workspaces, and only you delete them.
+Ideas are private, shared by all of a project's workspaces, and only you delete them; a general idea belongs to no project, until a task in one takes it up.
 _Avoid_: note, idle task, backlog item
 
 **New session**:

@@ -131,7 +131,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - User-edited configuration is TOML: the keymap file, the account lists and run files.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
-- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons.
+- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
@@ -199,11 +199,12 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Ideas are what you might do in a project, written down as they came to you, such as those of a brainstorm; work already shaped, such as a plan's next steps, can be tasks that have not started instead.
 - Each idea is one Markdown file in its project's folder: its title and text, when it was added and from which session, whether it is open, taken up or done, and the tasks that took it up.
 - You add one with `/idea <text>` in the agent or `castro idea <text>` in any shell, and neither goes through the model; `castro idea` without text opens a new idea in the workspace's editor, for a longer one.
+  With `--general`, an idea belongs to no project, for one that does not exist yet, and is kept in `~/.castro/ideas`; taking it up in a session makes it a task of that session's project, as you usually start a new project by opening its folder first.
   In a brainstorming session the agent adds the ones you ask it to, one each, through a tool.
 - You edit an idea at any time: e in `/idea` opens it in the workspace's editor.
 - Every briefing says how many open ideas the project has, in one line that never grows with them.
   The agent reads an idea through a tool only when it is used: when you name one, when the agent creates a task, which may take one up rather than leave it as a duplicate, and when it plans work that an idea bears on.
-- `/idea` lists the open ideas, and Enter takes one up: its text goes into the message editor as a draft you can reshape for the session before you send it, which changes that message only, never the idea.
+- `/idea` lists the project's open ideas, then the general ones, which no briefing counts, and Enter takes one up: its text goes into the message editor as a draft you can reshape for the session before you send it, which changes that message only, never the idea.
 - An idea taken up leaves the open count and `/idea`'s list at once, so ideas being worked on never crowd anything.
   Finishing the task that took it up asks what becomes of it: done, deleted, or open again when only part of it is built.
 - A done idea is kept as a record but never loaded; search and `/idea`'s done view find it, so the agent can say an idea was done in a task rather than suggest it again.

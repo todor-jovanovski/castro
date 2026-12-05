@@ -47,3 +47,5 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - An idea is editable at any time, and taking one up drafts its text into the message editor rather than sending it.
   It is open, taken up, then done, kept as a record that is never loaded, and only you mark one done or delete it; the agent may suggest either.
   Exporting ideas, and importing notes kept elsewhere, are left out until there is a need for them.
+- `--general` keeps an idea in `~/.castro/ideas`, apart from any project, for a project that does not exist yet; taking it up in a session makes it that session's project's task, since you start a new project by opening its folder.
+  More was weighed and left out to keep it simple: ideas added in the home folder being general by default, moving ideas between projects, and offering a brainstorm's other ideas along with the one taken up.
