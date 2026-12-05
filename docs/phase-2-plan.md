@@ -15,3 +15,9 @@ Tasks come first, since handoffs and compaction are written from the task state,
 3. Idle sessions: the handoff just before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
 4. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
 5. Searching session history.
+
+## 1. Tasks
+
+- The agent creates a task on its own as soon as a session's work has a goal and an end, and says so in one line; you rename, finish or delete it with `/task`, and create one yourself with `/task new` or `castro --task <name>`.
+  Asking first was the alternative, but a question holds the agent's run until you answer, and with several agents in herdr you are often in another pane by then.
+- Each task has a short name you can type, used by `castro --task` and its folder, and a one-line goal.
