@@ -1,9 +1,12 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
+import { parseState } from "../tasks/task-state.ts";
+import type { Task } from "../tasks/tasks.ts";
 import { Paint, palette } from "../tui/palette.ts";
 import type { SessionAnswer } from "./commands.ts";
 import type { OpenSessionRecord, SessionState } from "./open-sessions.ts";
-import { type SessionActions, SessionsView } from "./sessions-view.ts";
+import type { ProjectTasks } from "./overview.ts";
+import { type SessionActions, SessionsView, type TaskTarget } from "./sessions-view.ts";
 
 function session(pid: number, workspace: string, state: SessionState, title: string): OpenSessionRecord {
 	return {
@@ -23,7 +26,7 @@ function session(pid: number, workspace: string, state: SessionState, title: str
 	};
 }
 
-function view(records: OpenSessionRecord[], actions: Partial<SessionActions> = {}) {
+function view(records: OpenSessionRecord[], actions: Partial<SessionActions> = {}, projects: ProjectTasks[] = []) {
 	let changed: () => void = () => {};
 	const calls: string[] = [];
 	let closed = false;
@@ -32,6 +35,7 @@ function view(records: OpenSessionRecord[], actions: Partial<SessionActions> = {
 	const shown = new SessionsView({
 		source: {
 			sessions: () => records,
+			tasks: () => projects,
 			limits: () => [
 				{
 					provider: "anthropic",
@@ -135,5 +139,53 @@ describe("SessionsView", () => {
 		shown.changed();
 		expect(shown.screen()).toContain("No open sessions.");
 		shown.shown.dispose();
+	});
+
+	it("lists the tasks no session works on, and starts an agent on one, or on a new task, where you say", async () => {
+		const task: Task = {
+			name: "cart",
+			project: "/c/shop",
+			id: "t1",
+			status: "open",
+			created: 0,
+			worked: 0,
+			branches: ["feat/cart"],
+			ideas: [],
+			sessions: [],
+			fresh: [],
+			state: parseState("## Goal\nA cart\n## Plan\n- [ ] it"),
+		};
+		const started: string[] = [];
+		const record = { ...session(1, "/p/api", "idle", "One"), project: "/c/api" };
+		const { shown, screen, closed } = view(
+			[record],
+			{
+				placeFor: (target: TaskTarget) => (target.kind === "task" ? "/p/shop-cart" : (target.main ?? "")),
+				start: async (target: TaskTarget, path: string) => {
+					started.push(`${target.kind === "task" ? target.task.name : `${target.name}: ${target.goal}`} at ${path}`);
+					return { close: target.kind === "task" };
+				},
+			},
+			[{ project: "/c/shop", label: "shop", main: "/p/shop", tasks: [task] }],
+		);
+		expect(screen()).toMatch(/shop {2}\/p\/shop\n.*○ task +cart 0\/1 {2}A cart .*feat\/cart/);
+		shown.handleInput("n");
+		for (const key of "Fix login") shown.handleInput(key);
+		shown.handleInput("\r");
+		expect(screen()).toContain("fix-login's goal, in one line ›");
+		for (const key of "Let people in") shown.handleInput(key);
+		shown.handleInput("\r");
+		expect(screen()).toContain("start fix-login in › /p/api");
+		shown.handleInput("\r");
+		await settle();
+		shown.handleInput("j");
+		expect(screen()).toContain("enter start an agent");
+		shown.handleInput("\r");
+		expect(screen()).toContain("start cart in › /p/shop-cart");
+		shown.handleInput("\r");
+		await settle();
+		expect(started).toEqual(["fix-login: Let people in at /p/api", "cart at /p/shop-cart"]);
+		expect(closed()).toBe(true);
+		shown.dispose();
 	});
 });

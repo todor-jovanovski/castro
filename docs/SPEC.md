@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is planned, in the [Phase 2 plan](phase-2-plan.md); experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is under way, in the [Phase 2 plan](phase-2-plan.md), whose first step, tasks, is built; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -136,7 +136,8 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
 - Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, with each session's line for briefings, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
-  It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
+  It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
+  A task keeps its state in `tasks/<name>/task.md` there, and each idea is a file of its own in `ideas`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
   A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
@@ -371,7 +372,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 ## Open sessions and the orchestrator
 
-- Every agent in pi's interactive mode, in herdr or any terminal, publishes its open session: its state, one line of detail, its workspace, herdr pane, title, model and context use, and how many background commands it runs, and takes the orchestrator's commands on a socket of its own ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)).
+- Every agent in pi's interactive mode, in herdr or any terminal, publishes its open session: its state, one line of detail, its workspace and project, herdr pane, title and task, model and context use, how many background commands it runs, and when it last changed a file, and takes the orchestrator's commands on a socket of its own ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)).
   - Working: a run is under way, with the tool it runs, such as `$ npm test`, or the start of what the model just said.
   - Waiting for you: a question or a confirmation waits on you, with its title.
   - Idle: no run, with the start of the last answer, or "stopped" after a stopped run.
@@ -561,7 +562,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
   - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, open the editor's searches, open the orchestrator in a popup, and open the runs tab, the usage dashboard and the account picker, which the global shortcuts call
-  - the editor pane, and the agent pane the switch opens where a workspace has no agent
+  - the editor pane, the agent pane the switch opens where a workspace has no agent, and the agent pane the orchestrator opens on a task
   - the link handler that opens a Ctrl+clicked file reference in the editor
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
 - A herdr workspace shows its editor in one editor pane, which runs `castro editor` and so closes when you quit the editor.

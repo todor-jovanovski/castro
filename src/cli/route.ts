@@ -20,6 +20,7 @@ export type Route =
 	| "doctor"
 	| "keys"
 	| "sessions"
+	| "idea"
 	| "editor-step"
 	| "herdr-step"
 	| "current-step"
@@ -34,6 +35,7 @@ export function routeCommand(args: readonly string[]): Route {
 	if (args[0] === "doctor") return "doctor";
 	if (args[0] === "keys") return "keys";
 	if (args[0] === "sessions") return "sessions";
+	if (args[0] === "idea") return "idea";
 	if (args[0] === EDITOR_STEP_COMMAND) return "editor-step";
 	if (args[0] === HERDR_STEP_COMMAND) return "herdr-step";
 	if (args[0] === CURRENT_STEP_COMMAND) return "current-step";

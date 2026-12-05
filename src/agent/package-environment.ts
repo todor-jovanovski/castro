@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { backgroundTool, bashWithBackground } from "./background-tools.ts";
 import { callersEnvironment, setForThisProcess } from "./environment.ts";
+import { aroundUserCommand } from "./user-commands.ts";
 
 /** Points packages that find pi's folder themselves at Castro's. Called once pi is loaded, before any package is. */
 export function pointPackagesAtCastro(): void {
@@ -24,7 +25,7 @@ export function pointPackagesAtCastro(): void {
 /**
  * Runs the agent's bash commands and your ! commands in the environment castro was started with, through pi's own
  * shell execution: the bash tool with the spawn hook pi provides for changing a command's environment, and ! commands
- * through the user_bash event. The bash tool also runs commands in the background, beside the background tool
+ * through the user_bash event, telling Castro as each starts and ends (src/agent/user-commands.ts). The bash tool also runs commands in the background, beside the background tool
  * (src/agent/background-tools.ts). Loaded as a replaceable extension, so a package of yours that replaces the bash tool
  * replaces this too.
  */
@@ -36,7 +37,9 @@ export function commandsInCallersEnvironment(pi: ExtensionAPI): void {
 		const local = createLocalBashOperations({ shellPath: shellSettings(pi).getShellPath() });
 		const operations: BashOperations = {
 			exec: (command, cwd, options) =>
-				local.exec(command, cwd, { ...options, env: callersEnvironment(options.env ?? shellEnvironment()) }),
+				aroundUserCommand(() =>
+					local.exec(command, cwd, { ...options, env: callersEnvironment(options.env ?? shellEnvironment()) }),
+				),
 		};
 		return { operations };
 	});

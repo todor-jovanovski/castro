@@ -9,7 +9,12 @@ export type SessionCommand =
 	/** Sends it a message, as typing it in its pane does: started at once when idle, or steering the run it works on. */
 	| { command: "message"; text: string }
 	/** Answers its record as it is now. */
-	| { command: "record" };
+	| { command: "record" }
+	/**
+	 * Tells it something another agent noticed, as that a second agent started changing files in its checkout: shown
+	 * to you in its pane, and given to its agent with its next turn, or steering the run it works on.
+	 */
+	| { command: "notice"; text: string; from?: string };
 
 export type SessionAnswer = { ok: true; said: string; record?: OpenSessionRecord } | { ok: false; error: string };
 
@@ -104,10 +109,14 @@ function parseCommand(line: string): SessionCommand | string {
 	} catch {
 		return "A command is one line of JSON";
 	}
-	const { command, text } = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<string, unknown>;
+	const { command, text, from } = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<
+		string,
+		unknown
+	>;
 	if (command === "stop" || command === "record") return { command };
-	if (command !== "message") return `There is no command ${String(command)}`;
-	if (typeof text !== "string" || !text.trim()) return "A message needs some text";
+	if (command !== "message" && command !== "notice") return `There is no command ${String(command)}`;
+	if (typeof text !== "string" || !text.trim()) return `A ${command} needs some text`;
+	if (command === "notice") return { command, text, ...(typeof from === "string" ? { from } : {}) };
 	return { command, text };
 }
 

@@ -33,6 +33,12 @@ export interface OpenSessionRecord {
 	/** The herdr pane the agent runs in, by the herdr server's socket, which names its session. */
 	herdr?: { session: string; pane: string };
 	session: { id: string; file?: string; title?: string };
+	/** The folder under ~/.castro/projects of the project its workspace belongs to. */
+	project?: string;
+	/** The session's task, whose name and plan's progress show in place of its title. */
+	task?: SessionTask;
+	/** When its agent last changed a file with its edit or write tool, in milliseconds since the epoch. */
+	changed?: number;
 	state: SessionState;
 	/** When it entered its state, in milliseconds since the epoch. */
 	since: number;
@@ -44,6 +50,13 @@ export interface OpenSessionRecord {
 	background?: number;
 	/** When it last changed, in milliseconds since the epoch. */
 	updated: number;
+}
+
+export interface SessionTask {
+	id: string;
+	name: string;
+	/** Its name with the plan's progress, as restart-command 2/5. */
+	label: string;
 }
 
 export function openSessionsDir(home: string = homedir()): string {

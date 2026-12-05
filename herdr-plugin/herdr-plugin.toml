@@ -47,7 +47,7 @@ command = ["./castro", "__herdr", "find-in-files"]
 
 [[actions]]
 id = "sessions"
-title = "Every open session: go to one, stop it or send it a message"
+title = "Every open session and task: go to a session, stop it or send it a message, or start an agent on a task"
 contexts = ["workspace"]
 command = ["./castro", "__herdr", "sessions"]
 
@@ -82,6 +82,13 @@ id = "agent"
 title = "agent"
 placement = "tab"
 command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\""]
+
+# An agent on a task, which the orchestrator starts with the task's name in CASTRO_TASK, kept from the agent's commands.
+[[panes]]
+id = "task-agent"
+title = "agent"
+placement = "tab"
+command = ["/bin/sh", "-c", "exec env -u CASTRO_TASK \"$HERDR_PLUGIN_ROOT/castro\" --task \"$CASTRO_TASK\""]
 
 # The orchestrator, over whatever you are doing, until you go to a session or quit it.
 [[panes]]

@@ -7,6 +7,7 @@ import { confirmOpenSessions, openSessions } from "../sessions/open-sessions.ts"
 import { listLines } from "../sessions/overview.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";
 import { fileSessionsSource } from "../sessions/source.ts";
+import { projectTasks } from "../sessions/task-start.ts";
 import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
 import { Paint, palette } from "../tui/palette.ts";
 
@@ -15,7 +16,7 @@ const USAGE = "Usage: castro sessions [--list]";
 export async function runSessions(args: string[]): Promise<void> {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(
-			`${USAGE}\n\nEvery open session, by workspace, with those waiting for you first.\n  --list  one line per session, without the interactive screen`,
+			`${USAGE}\n\nEvery open session, by workspace, with those waiting for you first, and the open tasks no session works on.\n  --list  one line per session and task, without the interactive screen`,
 		);
 		return;
 	}
@@ -27,7 +28,7 @@ export async function runSessions(args: string[]): Promise<void> {
 	}
 	if (args.includes("--list") || !process.stdin.isTTY || !process.stdout.isTTY) {
 		await confirmOpenSessions();
-		const lines = listLines(openSessions());
+		const lines = listLines(openSessions(), projectTasks());
 		console.log(lines.length > 0 ? lines.join("\n") : "No open sessions.");
 		return;
 	}
@@ -56,16 +57,23 @@ async function showSessions(): Promise<void> {
 	});
 	const view = new SessionsView({
 		source: fileSessionsSource(),
-		actions: sessionActions(async (record) => {
-			const went = await goToSession(record);
-			if (went.there) return { close: true };
-			if (!record.herdr) {
-				// Outside herdr there is no pane to go to: what resumes it is printed as you leave, to copy.
-				printed = outsideHerdr(record);
+		actions: sessionActions(
+			async (record) => {
+				const went = await goToSession(record);
+				if (went.there) return { close: true };
+				if (!record.herdr) {
+					// Outside herdr there is no pane to go to: what resumes it is printed as you leave, to copy.
+					printed = outsideHerdr(record);
+					return { close: true };
+				}
+				return { close: false, said: went.said };
+			},
+			(started) => {
+				// Outside herdr, the command that starts the agent is printed as you leave, to copy.
+				printed = started.said;
 				return { close: true };
-			}
-			return { close: false, said: went.said };
-		}),
+			},
+		),
 		paint: () => paint,
 		requestRender: () => tui.requestRender(),
 		close: () => finish(),

@@ -161,6 +161,15 @@ export function keepPaneForRestart(): void {
 }
 
 /**
+ * Whether the agent quits for good: not to start again in its place, and not stopped by a signal, as herdr's restart
+ * stops it before it resumes the session. Asked as the session shuts down, after a macrotask, since pi's own signal
+ * handler may get there before the listener that tells.
+ */
+export function quitsForGood(): boolean {
+	return !stoppedBySignal && !restarting;
+}
+
+/**
  * pi ends the session with reason "quit" both when you quit and when it gets SIGHUP or SIGTERM, which is what a herdr
  * server restart sends. Only the first may release the pane: releasing on a restart would make herdr forget the resume
  * command. Called only once pi's interactive mode has installed its own handlers, which exit the process; a listener

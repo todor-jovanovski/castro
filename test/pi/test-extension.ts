@@ -4,6 +4,7 @@
 //   CASTRO_TEST_PROBE    "themes": record the themes pi loaded in its interactive mode, then quit
 //                        "environment": record the variables packages read to find pi's folder, as they see them
 //                        "native": record whether pi-tui finds its native helper, which reads the clipboard
+//                        "system-prompt": record the system prompt of each run's first turn, as the provider sees it
 // It always adds /castro-test-confirm, which waits on a confirmation dialog, and the tool castro_test_ask, which asks
 // one from inside a run, without the run's signal, as a package's tool may.
 //   CASTRO_TEST_RESULTS  the JSON Lines file probes record to
@@ -58,6 +59,12 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 		pi.on("session_start", () => {
 			const clipboard = getNativeClipboard();
 			record({ probe: "native", getImage: typeof clipboard?.getImage, getText: typeof clipboard?.getText });
+		});
+	}
+
+	if (process.env.CASTRO_TEST_PROBE === "system-prompt") {
+		pi.on("turn_start", (event, ctx) => {
+			if (event.turnIndex === 0) record({ probe: "system-prompt", systemPrompt: ctx.getSystemPrompt() });
 		});
 	}
 

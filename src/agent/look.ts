@@ -287,8 +287,10 @@ class Footer implements Component {
 		const dot = paint.fg(muted, " · ");
 
 		const branch = this.#data.getGitBranch();
-		// The name you gave the session, or else its first prompt, as the orchestrator shows it.
-		const title = ctx.sessionManager.getSessionName() ?? currentOpenSession()?.session.title;
+		// The session's task with the plan's progress, or else the name you gave the session, or else its first prompt, as
+		// the orchestrator shows it.
+		const record = currentOpenSession();
+		const title = record?.task?.label ?? ctx.sessionManager.getSessionName() ?? record?.session.title;
 		const where = [
 			`${paint.fg(iris, "◆")} ${paint.fg(subtle, homePath(ctx.sessionManager.getCwd()))}`,
 			branch ? ` ${paint.fg(pine, branch)}` : "",

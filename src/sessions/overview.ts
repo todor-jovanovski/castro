@@ -1,7 +1,26 @@
 // The orchestrator's overview (CONTEXT.md, "Orchestrator"): every open session, by workspace, with those that wait for
-// you first: a question to answer, then a failed run, then a finished one, then those still working.
+// you first: a question to answer, then a failed run, then a finished one, then those still working; and below each
+// project's sessions, its open tasks no open session works on, with projects that have only those last.
 import { basename } from "node:path";
+import { goal, type Task, taskLabel } from "../tasks/tasks.ts";
 import type { OpenSessionRecord, SessionState } from "./open-sessions.ts";
+
+/** A project's open tasks, for the orchestrator. */
+export interface ProjectTasks {
+	/** Its folder under ~/.castro/projects. */
+	project: string;
+	label: string;
+	/** Its main checkout, as an agent last found it. */
+	main?: string;
+	tasks: Task[];
+}
+
+export type OverviewRow =
+	| { kind: "workspace"; label: string; workspace: string }
+	| { kind: "session"; record: OpenSessionRecord }
+	/** A project with open tasks and no open session. */
+	| { kind: "project"; label: string; path?: string }
+	| { kind: "task"; project: ProjectTasks; task: Task };
 
 export interface WorkspaceGroup {
 	workspace: string;
@@ -44,25 +63,66 @@ export function waitingCount(records: readonly OpenSessionRecord[]): number {
 	return records.filter((record) => record.state === "waiting").length;
 }
 
-/** A session's title, or what stands for one before its first message. */
+/** What shows for a session: its task's name and progress, or else its title, or what stands for one before either. */
 export function titleOf(record: OpenSessionRecord): string {
-	return record.session.title ?? "New session";
+	return record.task?.label ?? record.session.title ?? "New session";
 }
 
-/** One line per open session, for castro sessions --list. */
-export function listLines(records: readonly OpenSessionRecord[]): string[] {
-	return groupByWorkspace(records).flatMap((group) => [
-		`${group.label}  ${group.workspace}`,
-		...group.sessions.map((record) =>
-			[
-				`  ${record.state.padEnd(8)}`,
-				titleOf(record),
-				record.detail ? `— ${record.detail}` : "",
-				record.background ? `[${record.background} in background]` : "",
-				record.herdr ? `(herdr pane ${record.herdr.pane})` : `(pid ${record.pid})`,
-			]
-				.filter(Boolean)
-				.join("  "),
-		),
-	]);
+/**
+ * The orchestrator's rows: each workspace's sessions, and after the last workspace of each project its open tasks that
+ * no open session works on, then the projects with open tasks and no open session, by name.
+ */
+export function overviewRows(records: readonly OpenSessionRecord[], projects: readonly ProjectTasks[]): OverviewRow[] {
+	const worked = new Set(records.flatMap((record) => (record.task ? [record.task.id] : [])));
+	const idle = new Map(
+		projects.map((project) => [project, project.tasks.filter((task) => !worked.has(task.id))] as const),
+	);
+	const byDir = new Map(projects.map((project) => [project.project, project]));
+	const groups = groupByWorkspace(records);
+	const rows: OverviewRow[] = [];
+	const shown = new Set<ProjectTasks>();
+	const taskRows = (project: ProjectTasks): OverviewRow[] =>
+		(idle.get(project) ?? []).map((task) => ({ kind: "task", project, task }));
+	groups.forEach((group, index) => {
+		rows.push({ kind: "workspace", label: group.label, workspace: group.workspace });
+		for (const record of group.sessions) rows.push({ kind: "session", record });
+		const dir = group.sessions.find((record) => record.project)?.project;
+		const project = dir ? byDir.get(dir) : undefined;
+		if (!project || shown.has(project)) return;
+		const later = groups.slice(index + 1).some((other) => other.sessions.some((record) => record.project === dir));
+		if (later) return;
+		shown.add(project);
+		rows.push(...taskRows(project));
+	});
+	const rest = projects
+		.filter((project) => !shown.has(project) && (idle.get(project)?.length ?? 0) > 0)
+		.sort((a, b) => a.label.localeCompare(b.label));
+	for (const project of rest) {
+		rows.push({ kind: "project", label: project.label, path: project.main }, ...taskRows(project));
+	}
+	return rows;
+}
+
+/** One line per open session, and per open task no session works on, for castro sessions --list. */
+export function listLines(records: readonly OpenSessionRecord[], projects: readonly ProjectTasks[] = []): string[] {
+	return overviewRows(records, projects).map(listLine);
+}
+
+function listLine(row: OverviewRow): string {
+	if (row.kind === "workspace") return `${row.label}  ${row.workspace}`;
+	if (row.kind === "project") return row.path ? `${row.label}  ${row.path}` : row.label;
+	if (row.kind === "task")
+		return [`  ${"task".padEnd(8)}`, taskLabel(row.task), goal(row.task) ? `— ${goal(row.task)}` : ""]
+			.filter(Boolean)
+			.join("  ");
+	const { record } = row;
+	return [
+		`  ${record.state.padEnd(8)}`,
+		titleOf(record),
+		record.detail ? `— ${record.detail}` : "",
+		record.background ? `[${record.background} in background]` : "",
+		record.herdr ? `(herdr pane ${record.herdr.pane})` : `(pid ${record.pid})`,
+	]
+		.filter(Boolean)
+		.join("  ");
 }
