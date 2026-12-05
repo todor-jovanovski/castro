@@ -126,10 +126,14 @@ export async function branchLoss(root: string, branch: string, base: string): Pr
 	if (merged) {
 		if (merged.head === tip) return undefined;
 		const since = await git(root, ["rev-list", "--count", `${merged.head}..${tip}`]).catch(() => undefined);
-		return since ? `${since} commits since #${merged.number} merged` : `commits since #${merged.number} merged`;
+		return since ? `${commits(since)} since #${merged.number} merged` : `commits since #${merged.number} merged`;
 	}
 	const ahead = await git(root, ["rev-list", "--count", `refs/heads/${base}..${tip}`]).catch(() => undefined);
-	return ahead && ahead !== "0" ? `${ahead} commits not on ${base}` : "commits not on the default branch";
+	return ahead && ahead !== "0" ? `${commits(ahead)} not on ${base}` : "commits not on the default branch";
+}
+
+function commits(count: string): string {
+	return `${count} ${count === "1" ? "commit" : "commits"}`;
 }
 
 /** The merged pull request whose head was a branch, as GitHub's CLI tells, if it is installed and signed in. */
