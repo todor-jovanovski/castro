@@ -159,10 +159,15 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Ideas are written by you, or by the agent when you ask it to; only you mark one done or delete it.
 - The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
   Castro adds the facts it can collect without a model: files changed, commands run and test results.
-- Lessons, preferences and project knowledge are only proposed by the agent.
-  Lessons are accepted, edited or rejected with one key; preferences and project knowledge are proposed as diffs.
-- The agent proposes a lesson when something cost real time, at each handoff, and when a task finishes.
-- Finishing a task asks which of its findings become lessons or project knowledge, and what becomes of an idea it took up, then archives the task.
+- Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
+  A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
+- `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
+  What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+- Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
+- The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes.
+- Accepted lessons load as one line each in the system prompt as a session starts, and the agent reads a lesson's full text through a tool when it is relevant.
+  The index stays under about 1,500 tokens, some 40 lessons; past that, `/lessons` asks you to merge or retire some, and the agent may propose merges.
+- Finishing a task offers its pending lesson proposals for review, and asks what becomes of an idea it took up, then archives the task.
 
 ## Tasks and sessions
 
@@ -180,7 +185,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The task state stays under about 2,000 tokens, and an update that would pass that asks the agent to condense it first, finished steps first, since it loads into every session of its task.
 - It loads into the system prompt as a session starts; what the agent writes during the session is not loaded again, and changes you make to it in the editor reach the running session as a short note with your next message.
 - The agent finishes a task when its goal is met, as when its pull request merges or you say it is done, or, for a task with no branch, when it has its answer, and says so; you finish one with `/task finish`, and `/task` reopens one.
-- Finishing adds an outcome line to the task state, such as "Merged as #30", then asks in one dialog what becomes of the idea the task took up, and whether to delete the task's local branches and its worktree, then archives the task: it leaves the briefings, stays searchable, and its branches no longer bring sessions onto it.
+- Finishing adds an outcome line to the task state, such as "Merged as #30", then asks in one dialog what becomes of the idea the task took up, offers its pending lesson proposals, and whether to delete the task's local branches and its worktree, then archives the task: it leaves the briefings, stays searchable, and its branches no longer bring sessions onto it.
 - Deleting is only offered, never done unasked, and ticked only when nothing would be lost: a branch whose work reached the default branch, as git's history or its pull request shows, with no commits since, and a worktree with no uncommitted or untracked changes and no other open session in it; anything else shows unticked, with what it would lose.
   A checkout on the task's branch moves to the default branch first, brought up to date, which Castro does only when it has no uncommitted changes, and a worktree the finishing session runs in is removed once that session quits.
   Only local branches are deleted, and stale remote-tracking ones pruned; a remote branch is left alone, since deleting it means pushing.

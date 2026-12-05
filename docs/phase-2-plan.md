@@ -68,3 +68,13 @@ Tasks come first, since handoffs and compaction are written from the task state,
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
 - Frozen sessions move to Phase 5, at your request, beside what keeping them warm costs, since handoffs already keep contexts lean and coming back cheap.
   Their plan is in the spec's "Frozen sessions" section: on an Anthropic subscription, Anthropic's keepalive beta keeps the cache without patching pi, as oh-my-pi and Claude Code do, after an experiment confirms it works from Castro; elsewhere, about 90 minutes of warmth until pi lets an extension lift its 30-minute limit.
+
+## 3. Lessons
+
+- A lesson proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, the footer counts what waits, and `/lessons` reviews each with one key to accept, e to edit and r to reject, as the spec's "Who writes memory" section describes.
+  A dialog per proposal was the alternative, but it would hold the run while you are in another pane, as a question about a task would.
+- Besides the spec's moments, the agent proposes a lesson when you correct it on something it should have known, where most gotchas show.
+- Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
+- What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+- Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.
+  Your own rules have agents fix stale documentation as they find it, and the review queue is for what lives outside the repository, where no pull request reviews it.
