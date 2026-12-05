@@ -8,13 +8,13 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 ## Steps
 
 Each step is implemented whole, released, and used daily before the next, as [AGENTS.md](../AGENTS.md) describes.
+The idle handoff, a step of its own until frozen sessions moved to Phase 5, is part of step 2.
 Tasks come first, since handoffs and compaction are written from the task state, and a session started on a task's branch already starts where its work stands.
 
 1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, ideas, which a task can take up, and the warning when a second agent starts changing files in a checkout another is changing.
-2. Starting and continuing sessions: handoffs at the threshold and on `/handoff`, continued sessions, compaction built from the task state as the safety net, and briefings for new sessions, from the session index.
-3. Idle sessions: the handoff just before an idle session's prompt cache expires.
-4. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
-5. Searching session history.
+2. Starting and continuing sessions: handoffs at the threshold and on `/handoff`, and just before an idle session's prompt cache expires, continued sessions, compaction built from the task state as the safety net, and briefings for new sessions, from the session index.
+3. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
+4. Searching session history.
 
 ## 1. Tasks
 
@@ -57,13 +57,11 @@ Tasks come first, since handoffs and compaction are written from the task state,
   Asking before each automatic handoff was the alternative, but a question holds the run while you are in another pane; Esc during the handoff's turn cancels it instead.
 - The threshold defaults to 300k tokens, at your request, rather than the 100k first planned, since your work is mostly heavy tasks that 100k would hand off every few runs, each costing a turn and the new session's reading in; handoffs come only between runs, so a heavy run is never cut short, and daily use tunes the setting.
 - A handoff should leave the continued session working better, from a lean context, and losing little: the task state carries the plan and the decisions, your last exchange comes over word for word, and Castro adds what it collected without a model.
-  What no one wrote down, such as an exact error message or a dead end, is the risk, so the continued session can look into the session it carries on from, which step 5's search settles.
+  What no one wrote down, such as an exact error message or a dead end, is the risk, so the continued session can look into the session it carries on from, which step 4's search settles.
 - Each session's line in later briefings is the agent's, kept current as it works beside its other tool calls, so it is there however the session ends, with a line Castro builds from the session's title and collected facts for one that never wrote its own.
   A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
 - The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
 - The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
-
-## 3. Idle sessions
 
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
