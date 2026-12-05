@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 are done, and Phase 1 is being built; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is being planned; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
