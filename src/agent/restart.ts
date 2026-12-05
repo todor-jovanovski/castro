@@ -22,11 +22,35 @@ const CLEAR_SCREEN = "\x1b[2J\x1b[H\x1b[3J";
 /** How long the install folder has to be still after a change before the agent reads which version is current. */
 const CURRENT_SETTLE_MS = 100;
 
+/** Carries the command line castro was first started with through restarts, since a restart leaves some of it out. */
+const STARTED_WITH = "CASTRO_STARTED_WITH";
+
 let piArgs: readonly string[] = [];
 
-/** Keeps the command line pi was started with, which a restart starts it again with. */
+/**
+ * The command line castro was started with: the one it was given, or, in a castro a restart started, the one the castro
+ * before it was started with, which the restart passed on. It takes the restart's variable out of env, so the commands
+ * you and the agent run never see it.
+ */
+export function startedWith(args: readonly string[], env: NodeJS.ProcessEnv): string[] {
+	const passed = env[STARTED_WITH];
+	delete env[STARTED_WITH];
+	if (passed === undefined) return [...args];
+	try {
+		const parsed: unknown = JSON.parse(passed);
+		if (Array.isArray(parsed) && parsed.every((arg) => typeof arg === "string")) return parsed;
+	} catch {}
+	return [...args];
+}
+
+/** The environment a restart starts castro with: the one castro was started with, and its command line. */
+export function restartEnvironment(environment: NodeJS.ProcessEnv, started: readonly string[]): NodeJS.ProcessEnv {
+	return { ...environment, [STARTED_WITH]: JSON.stringify(started) };
+}
+
+/** Keeps the command line castro was started with, which a restart starts it again with. */
 export function rememberPiArgs(args: readonly string[]): void {
-	piArgs = [...args];
+	piArgs = startedWith(args, process.env);
 }
 
 /** pi's --agent-dir, with its value as typed, which pi takes out of its command line before it parses the rest. */
@@ -197,7 +221,7 @@ async function restart(ctx: ExtensionCommandContext, newSession: boolean): Promi
 	);
 	restarting = true;
 	keepPaneForRestart();
-	becomeAtExit(execve, program, startingEnvironment());
+	becomeAtExit(execve, program, restartEnvironment(startingEnvironment(), piArgs));
 	ctx.shutdown();
 }
 

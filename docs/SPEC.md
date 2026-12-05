@@ -83,7 +83,7 @@ The folders of a major version no installed version runs any more are removed: y
   A local build run from its folder starts again from that folder, so a build made since is the one that starts.
 - The agent quits as `/quit` has it quit, then replaces its own process with the new one, so it keeps its pid, its terminal and its herdr pane, which keeps its agent and resume command throughout.
   It clears the screen and its scrollback first, as pi does when it shows another session, and the new agent shows the continued session from its start.
-- It starts again with the environment and the flags it was started with, less those that pick a session, the messages and files to send, and the session's name.
+- It starts again with the environment and the flags castro was started with, before any restart, less those that pick a session, the messages and files to send, and the session's name.
   `/restart` also leaves out the model, the thinking level and the API key, which the session keeps, as pi's resume command does.
 - When a run is under way or commands run in the background, it asks first, since restarting stops them, as quitting does.
   A session kept only in memory, as with `--no-session`, cannot be continued, so only `/restart-and-clear` restarts it.
