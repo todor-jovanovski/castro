@@ -12,7 +12,7 @@ Tasks come first, since handoffs and compaction are written from the task state,
 
 1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, ideas, which a task can take up, and the warning when a second agent starts changing files in a checkout another is changing.
 2. Starting and continuing sessions: handoffs at the threshold and on `/handoff`, continued sessions, compaction built from the task state as the safety net, and briefings for new sessions, from the session index.
-3. Idle sessions: the handoff just before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
+3. Idle sessions: the handoff just before an idle session's prompt cache expires.
 4. Lessons: the agent's proposals, your approval, the index loaded with every session, and each project's private store.
 5. Searching session history.
 
@@ -68,3 +68,5 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
+- Frozen sessions move to Phase 5, at your request, beside what keeping them warm costs, since handoffs already keep contexts lean and coming back cheap.
+  Their plan is in the spec's "Frozen sessions" section: on an Anthropic subscription, Anthropic's keepalive beta keeps the cache without patching pi, as oh-my-pi and Claude Code do, after an experiment confirms it works from Castro; elsewhere, about 90 minutes of warmth until pi lets an extension lift its 30-minute limit.

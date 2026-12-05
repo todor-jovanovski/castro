@@ -233,13 +233,19 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ### Frozen sessions
 
+Frozen sessions come in Phase 5, since handoffs already keep contexts lean and coming back to an idle session cheap.
+
 - `/freeze` freezes the current session, and again unfreezes it; the status line shows a frozen session.
+- Everything in it stays as it was, so coming back is as if it never went idle: the agent, its open session and herdr pane, its background commands, its workspace's editor server, and its prompt cache.
 - A frozen session never hands off on its own, and compacts only to survive an overflow, so its context stays whole.
 - Its workspace's editor server never stops for being idle.
 - Castro keeps its prompt cache warm until you unfreeze or quit, moving it to the provider's 1-hour cache, which costs far less to keep: about $0.08 an hour for a 150k-token context on Opus, after one cache write.
   `/freeze` shows the expected cost per hour, and on a subscription the refreshes count against its limit windows.
-- pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi.
-  Until then, a frozen session stays warm for about 90 minutes: 30 of warming, then the 1-hour cache.
+- On an Anthropic subscription, Castro keeps the cache with Anthropic's keepalive beta, `cache-keepalive-2026-09-03`, as Claude Code 2.1.336 and oh-my-pi do: a request on the 1-hour cache that advertises the beta, and whose response answers `anthropic-cache-keepalive: active`, gets a record that `POST /v1/messages/cache_touch` with its request id renews, with the cache behind it, without sending the conversation again; a record lapses about 5 minutes after its last renewal, so Castro touches every 30 seconds while the session is frozen, and stops pi's own warming meanwhile.
+  Castro adds the beta, asks for the 1-hour cache and reads the answer through pi's extension events, and touches with the login pi keeps, as it asks the usage endpoint, so it patches nothing in pi.
+  A short experiment first settles whether Anthropic takes the beta and the touch from Castro, how long touching keeps a cache, and whether touches count against the limit windows.
+- Elsewhere, pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi, an issue drafted for you to file then if it is still needed.
+  Until then, a frozen session there stays warm for about 90 minutes, 30 of warming, then the 1-hour cache, and the footer shows the warmth left.
 
 ## Agent and editor
 
@@ -885,7 +891,7 @@ The order of work is in the [Phase 2 plan](phase-2-plan.md).
 - Tasks with their binding rules, task state kept current by the agent, `/task`, and the current task on the agent's row in herdr and in the orchestrator.
 - Briefings for new sessions.
 - Handoffs at the threshold and on `/handoff`, continued sessions, and compaction built from the task state as the safety net.
-- The handoff before an idle session's prompt cache expires, and frozen sessions with `/freeze`.
+- The handoff before an idle session's prompt cache expires.
 - Lessons: proposals, approval, the index and the private per-project store.
 - Searching session history.
 - The warning when a second agent starts changing files in a workspace where another is, which tasks make more likely.
@@ -910,7 +916,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 - Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
 - Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
-- What keeping frozen sessions warm costs, in `/freeze`, the status line and the dashboard.
+- Frozen sessions with `/freeze`, and what keeping them warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents
 
