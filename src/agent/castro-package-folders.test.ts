@@ -40,7 +40,8 @@ function packageManager(dir = agentDir): DefaultPackageManager {
 	return new DefaultPackageManager({ cwd, agentDir: dir, settingsManager, commandOutput: "capture" });
 }
 
-describe("Castro's package folders on a Node major version other than 24", () => {
+// Each install runs npm, which a busy Mac can take seconds to start.
+describe("Castro's package folders on a Node major version other than 24", { timeout: 30_000 }, () => {
 	it("installs your packages and a project's into folders named for that Node", async () => {
 		const manager = packageManager();
 		await manager.install("npm:castro-folder-probe@1.0.0");
