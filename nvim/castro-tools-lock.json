@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-04-sinful-area",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-04-sinful-area/registry.json.zip",
-		"sha256": "e70ed5e13eadf5beddfc802704496b2590122617af5345b2cbff8bb281fcf113"
+		"tag": "2026-12-05-this-hunt",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-05-this-hunt/registry.json.zip",
+		"sha256": "f5146b6380187fca8b16915a59b1d14687d31ec1c8d5d8183bd3750a1bc3c156"
 	},
 	"tools": {
 		"roslyn-language-server": {
