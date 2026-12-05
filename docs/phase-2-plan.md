@@ -28,6 +28,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
   Decisions are added to the spec's list, since they are what sessions lose most, and what has later agents reopen settled questions.
   The agent editing the Markdown file itself was the alternative, but the file would drift out of shape, Castro could not show progress, and only the model's discipline would keep it small.
   It must neither slow the agent nor bloat its context: its tool's definition and the task state sit in the cached system prompt, at most a few percent of the handoff threshold, and its updates ride with other tool calls; the step's tests check the system prompt's growth against that budget.
+- The agent finishes a task when its goal is met and says so, and finishing asks in one dialog what becomes of its idea and whether to delete its local branches and worktree, then archives it; you finish one with `/task finish`, and `/task` reopens one.
+  Only you finishing tasks was the alternative, but forgotten ones would linger in every briefing; finishing when a branch merges was another, but git cannot tell a squash-merged branch merged without asking GitHub.
+  Deleting branches and worktrees, added at your request to keep the local state clean, is only offered, and ticked only when nothing would be lost; remote branches are left alone, since deleting one means pushing.
+  Open tasks untouched for two weeks show as stale in the briefing.
 - Two agents changing files in one checkout get in each other's way, with or without tasks: one's branch switch moves the other's commits, and one's `git add -A` takes the other's changes.
   So Phase 6's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 6; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
   Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
