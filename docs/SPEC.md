@@ -131,9 +131,9 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - User-edited configuration is TOML: the keymap file, the account lists and run files.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
-- Memory meant for people to read is Markdown: task state, handoffs and lessons.
+- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons.
 - Indexes and history are SQLite: the session index, briefing entries and usage.
-- Each project has its own folder under `~/.castro/projects`, holding its tasks, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
+- Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
@@ -147,6 +147,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 | Project knowledge | The project's docs (`AGENTS.md`, `CONTEXT.md`, ADRs), committed or untracked per repository | The instructions file always, the rest on demand |
 | Lessons | Private, outside the repository, one set per project shared by all its workspaces | A one-line index always, the full text when relevant |
 | Task state | With the task | Always, while the task is active |
+| Ideas | Private, outside the repository, one set per project shared by all its workspaces | How many are open always, an idea's full text when it is used |
 | Session history | pi's session files, inside Castro's folder | Only when searched |
 
 Memory loads once at session start and does not change mid-session, so the provider's prompt cache stays valid.
@@ -172,6 +173,16 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
 - The agent attaches a session to a task when the work clearly belongs to one.
 - The status line always shows the current task, and `/task` switches, renames, finishes or deletes tasks, the last for one that should not exist.
+
+### Ideas
+
+- Ideas are what you might do in a project, written down as they came to you, such as those of a brainstorm; work already shaped, such as a plan's next steps, can be tasks that have not started instead.
+- Each idea is one Markdown file in its project's folder: its title and text, when it was added and from which session, and whether it is open or taken up by a task.
+- You add one with `/idea <text>` in the agent or `castro idea <text>` in any shell, and neither goes through the model; in a brainstorming session the agent adds the ones you ask it to, one each, through a tool.
+- Every briefing says how many open ideas the project has, in one line that never grows with them.
+  The agent reads an idea through a tool only when it is used: when you name one, when the agent creates a task, which may take one up rather than leave it as a duplicate, and when it plans work that an idea bears on.
+- `/idea` lists the open ideas, and takes one up into the session.
+- The agent never deletes an idea; only you do.
 
 ## Context renewal
 

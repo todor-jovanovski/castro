@@ -64,6 +64,11 @@ A task belongs to a project and carries its task state across any number of sess
 Tasks are optional: research, planning and grilling sessions often have none.
 _Avoid_: feature (as the unit of work), ticket, job
 
+**Idea**:
+Something you might do in a project, written down as it came to you and not yet shaped into a task; taking one up starts a task from it.
+Ideas are private, shared by all of a project's workspaces, and only you delete them.
+_Avoid_: note, idle task, backlog item
+
 **New session**:
 A session that does not continue another one.
 It starts with a briefing.
