@@ -27,6 +27,9 @@ const taskParameters = Type.Object({
 	files: Type.Optional(Type.String({ description: "Key files" })),
 	idea: Type.Optional(Type.String({ description: "create: the id of an open idea the task takes up" })),
 	outcome: Type.Optional(Type.String({ description: "finish: one line, as Merged as #30" })),
+	line: Type.Optional(
+		Type.String({ description: "This session's line for later briefings: what it has done, as Fixed the flaky test" }),
+	),
 });
 
 const ideaParameters = Type.Object({
@@ -63,11 +66,12 @@ export function taskTool(): ToolDefinition<typeof taskParameters> {
 		name: "task",
 		label: "Task",
 		description:
-			"The session's task: one piece of work with a goal and an end, whose task state (goal, plan, decisions with why, open questions, key files) carries across its sessions. create: a new task, which becomes the session's. switch: make an open task the session's. update: replace whole sections of its state; an empty text clears one. finish: once its goal is met. list: the project's open tasks.",
+			"The session's task: one piece of work with a goal and an end, whose task state (goal, plan, decisions with why, open questions, key files) carries across its sessions. create: a new task, which becomes the session's. switch: make an open task the session's. update: replace whole sections of its state; an empty text clears one. finish: once its goal is met. list: the project's open tasks. line goes with any action, with or without a task.",
 		promptSnippet: "Create, switch to, update and finish the session's task, whose state carries across sessions",
 		promptGuidelines: [
 			"Create a task with the task tool as soon as the session's work has a goal and an end, such as a feature, a bugfix or an investigation, and say so in one line; research and planning stay without one until they turn into work. When the project has open ideas, list them first, and take up one the task builds.",
 			"Keep the task state current with the task tool beside your other tool calls, never as a step of its own: tick plan steps as you finish them, and add decisions with why and open questions as they come.",
+			"Keep this session's line current the same way, with or without a task, once the session has done something.",
 			"Finish the task with the task tool once its goal is met, as when its pull request merges or the user says it is done, and say so in one line.",
 		],
 		parameters: taskParameters,
@@ -112,13 +116,18 @@ export function taskTool(): ToolDefinition<typeof taskParameters> {
 					);
 				}
 				case "update": {
+					// The session's line lives in this call, in the session's file, which the session index reads.
+					const kept = params.line ? " Kept this session's line." : "";
 					const changes = sectionsOf(params);
 					const names = Object.keys(changes) as SectionName[];
-					if (names.length === 0) throw new Error("update needs at least one section to write");
+					if (names.length === 0) {
+						if (kept) return text(kept.trim());
+						throw new Error("update needs at least one section to write, or this session's line");
+					}
 					const task = await session.update(changes);
 					const { done, total } = progress(task);
 					return text(
-						`Updated ${names.map((name) => HEADINGS[name]).join(", ")}${total > 0 ? `; plan ${done}/${total}` : ""}; about ${stateTokens(task.state)} of ${STATE_TOKEN_CAP} tokens.`,
+						`Updated ${names.map((name) => HEADINGS[name]).join(", ")}${total > 0 ? `; plan ${done}/${total}` : ""}; about ${stateTokens(task.state)} of ${STATE_TOKEN_CAP} tokens.${kept}`,
 					);
 				}
 				case "finish": {
@@ -132,8 +141,8 @@ export function taskTool(): ToolDefinition<typeof taskParameters> {
 	};
 }
 
-function sectionNames(args: Partial<Record<SectionName, string>>): string {
-	const names = SECTION_PARAMETERS.filter((name) => args[name] !== undefined);
+function sectionNames(args: Partial<Record<SectionName | "line", string>>): string {
+	const names = [...SECTION_PARAMETERS, "line" as const].filter((name) => args[name] !== undefined);
 	return names.length > 0 ? ` ${names.join(", ")}` : "";
 }
 

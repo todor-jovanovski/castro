@@ -135,7 +135,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
 - Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
-- Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, with each session's line for briefings, and usage.
+- Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, `~/.castro/session-index.db`, with each session's line for briefings, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
   A task keeps its state in `tasks/<name>/task.md` there, and each idea is a file of its own in `ideas`.
@@ -237,21 +237,22 @@ Memory loads once at session start and does not change mid-session, so the provi
 ## Context renewal
 
 - When the context grows past the handoff threshold, Castro hands off as the run ends, never during it, and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
-- The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered for a model whose window cannot hold it with room to spare; automatic handoffs can be switched off.
+- The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered to three quarters of the window of a model that cannot hold it with room to spare; automatic handoffs can be switched off.
   The footer's context meter measures against it, so you see a handoff coming.
 - Handing off is one turn you see as "Handing off…", in which the agent updates the task state and answers with the handoff: what it was doing, where things stand, what comes next and what to watch out for.
   An answer rather than a tool, since a tool's definition would sit in every session's cached system prompt for a call made once a session, and could not be there for that turn alone without breaking the prompt cache; a turn that ends without an answer, or fails, hands off nothing, and the session goes on.
-  That turn reads the context from the prompt cache, so it costs little, and Castro adds what it collected without a model: files changed, commands run and test results.
-  The handoff is kept as Markdown in the project's folder.
+  That turn reads the context from the prompt cache, so it costs little, and Castro adds what it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended.
+  The handoff is kept as Markdown in the project's folder, as `handoffs/<session id>.md`, named for the session that wrote it.
 - The continued session starts in the same process, as a pi session linked to the one it carries on from, so the pane, herdr's resume command, background commands and the editor connection carry on.
   Its context is the system prompt, with the task state, then the handoff and your last exchange, your last message and the agent's last answer, which the transcript shows at its top, the handoff folded; the earlier transcript stays in the session it carries on from.
   It stays lean: the handoff about 1,500 tokens at most, Castro's facts capped, and each message of the exchange word for word up to about 3,000 tokens, past which its middle is cut.
-- Esc during the handoff's turn cancels it, and the session goes on until the next run ends past the threshold; a message you queued while the agent worked goes to the continued session.
-- Compaction is only a safety net for a run that overflows before its turn ends: Castro moves pi's trigger close to the end of the model's window, and builds compaction's summary from the task state.
+- Esc during the handoff's turn cancels it, and the session goes on until the next run ends past the threshold; a message you send during the handoff's turn waits for the continued session, which answers it, or goes back into the message editor when the handoff is cancelled, as pi puts back a message queued for a run you stop.
+  So does a background command's end, which reaches the continued session as it would have the session that started it.
+- Compaction is only a safety net for a run that overflows before its turn ends: pi's trigger already sits close to the end of the model's window, 16k tokens short of it by default, where Castro leaves it, and Castro builds compaction's summary from the task state of a session with a task; `/compact`, which you ask for, keeps pi's own summary.
 - `/handoff` hands off on demand, and `/handoff <focus>` tells the continued session what to focus on.
 - Between runs, pi keeps the provider's prompt cache warm while a refresh costs less than the miss it prevents, for up to 30 minutes.
   When it stops and the context is past a size worth renewing, 100k tokens by default, a setting, Castro hands off just before the cache expires, about 30 to 35 minutes after the last run, so writing the handoff reads the cache cheaply and your next message starts small.
-  Below that size the saving is small and the whole context worth more, so the session stays as it is; nor does a frozen session hand off, nor one whose question waits on you, nor one whose cache pi does not keep warm, since it then expires 5 minutes after the last run, too soon to take you for away.
+  Below that size the saving is small and the whole context worth more, so the session stays as it is; nor does a frozen session hand off, nor one whose question waits on you, nor one you have typed a message into without sending it, nor one whose cache pi does not keep warm, since it then expires 5 minutes after the last run, too soon to take you for away: Castro takes you for away when the cache expires at least 20 minutes after the last run, as an hour-long cache, which pi does not warm while idle, does too.
   The continued session says on top that it was handed off while you were away, before the prompt cache expired.
 
 ### Frozen sessions

@@ -84,7 +84,7 @@ _Avoid_: digest, recap, summary
 
 **Handoff**:
 The note a session leaves for the continued session that carries on its work.
-Castro writes one automatically when the context grows past the handoff threshold or an account switch happens with a large context, and on request.
+A session hands off on its own when its context grows past the handoff threshold, when its prompt cache is about to expire while you are away, or when an account switch happens with a large context, and on request.
 _Avoid_: compaction, summary, task state (a handoff is written from the task state, not the same thing)
 
 **Frozen session**:

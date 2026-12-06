@@ -19,6 +19,7 @@ import { type LimitWindow, mainWindows, readProviderLimits } from "../usage/limi
 import { rememberTui } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { Elsewhere } from "./elsewhere.ts";
+import { handoffLimit } from "./handoff.ts";
 import { currentOpenSession, onOpenSessionChange } from "./open-session.ts";
 import { type Model, limitsModel as modelWithLimits, routedModel } from "./routed-model.ts";
 import { onLimitWindowsChange } from "./usage-tracking.ts";
@@ -332,7 +333,9 @@ class Footer implements Component {
 		const lines = [spread(where, right, width)];
 
 		const usage = ctx.getContextUsage();
-		const share = usage?.percent === null || usage?.percent === undefined ? undefined : usage.percent / 100;
+		// While handoffs are automatic the meter measures against the threshold, so you see a handoff coming.
+		const limit = usage ? (handoffLimit(usage.contextWindow) ?? usage.contextWindow) : undefined;
+		const share = usage?.tokens === null || usage?.tokens === undefined || !limit ? undefined : usage.tokens / limit;
 		if (share !== undefined) this.#frames.until(this.#contextGlide.set(share, now));
 		const totals = this.#totals.of(ctx);
 		const subscription = limitsModel ? onSubscription(ctx, limitsModel) : false;
@@ -346,7 +349,8 @@ class Footer implements Component {
 		]
 			.filter(Boolean)
 			.join(" ");
-		const auto = autoCompaction(this.#pi) ? " (auto)" : "";
+		// pi's (auto) for its compaction, which handoffs leave only as a safety net while they are automatic.
+		const auto = limit !== usage?.contextWindow || !autoCompaction(this.#pi) ? "" : " (auto)";
 		// Limit windows belong to subscriptions; an API key's session has none, whatever other agents learned.
 		const windows = subscription ? this.#windows(limitsModel?.provider) : [];
 		const meterLine = (barWidth: number, resets: boolean, withSpend: boolean) => {
@@ -359,7 +363,7 @@ class Footer implements Component {
 			}
 			if (usage) {
 				const shown = this.#contextGlide.value(now);
-				const size = `${usage.tokens === null ? "?" : tokens(usage.tokens)}/${tokens(usage.contextWindow)}`;
+				const size = `${usage.tokens === null ? "?" : tokens(usage.tokens)}/${tokens(limit ?? usage.contextWindow)}`;
 				parts.push(
 					[
 						paint.fg(subtle, "ctx"),

@@ -7,38 +7,38 @@ import { type Component, matchesKey, truncateToWidth } from "@earendil-works/pi-
 import { BackgroundView } from "../background/background-view.ts";
 import type { BackgroundCommand } from "../background/commands.ts";
 import { lastLines, plainOutput, stateText } from "../background/describe.ts";
+import { BACKGROUND_MESSAGE, type BackgroundEndDetails } from "../history/entries.ts";
 import { log } from "../log.ts";
 import { Paint, palette } from "../tui/palette.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { editorHasFocus } from "./agent-tui.ts";
 import { backgroundCommands, waitedOn } from "./background-tools.ts";
+import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
 import { showOwnOverlay } from "./own-overlays.ts";
 
-export const BACKGROUND_MESSAGE = "castro-background";
 const HEIGHT_SHARE = 0.8;
 /** How many lines of its output the message of a command's end carries. */
 const END_LINES = 20;
 
-interface EndDetails {
-	id: string;
-	command: string;
+interface EndDetails extends BackgroundEndDetails {
 	state: BackgroundCommand["state"];
-	said: string;
-	tail: string;
 }
 
 const shared: {
 	runtime?: { pi: ExtensionAPI; ctx: ExtensionContext };
-	/** The commands that ended while pi replaced the session, told once the next one starts. */
+	/** The commands that ended while pi replaced the session or a handoff was under way, told once either is done. */
 	endedBetween: BackgroundCommand[];
 	listening: boolean;
 } = { endedBetween: [], listening: false };
 
 /** Tells the session that started a command of its end, unless the agent stopped it or waits on it. */
-function reportEnd(command: BackgroundCommand): void {
+function reportEnd(ended: BackgroundCommand): void {
+	// As it is now: a handoff since its end may have given it to the session that carries on.
+	const command = backgroundCommands().get(ended.id) ?? ended;
 	if (command.stoppedBy === "agent" || command.stoppedBy === "quit" || waitedOn.has(command.id)) return;
 	const runtime = shared.runtime;
-	if (!runtime) {
+	// During a handoff, it waits for the session that goes on, which carries on the work it was part of.
+	if (!runtime || handoffUnderWay()) {
 		shared.endedBetween.push(command);
 		return;
 	}
@@ -179,6 +179,9 @@ export function backgroundInterface(pi: ExtensionAPI): void {
 		if (shared.listening) return;
 		shared.listening = true;
 		backgroundCommands().onEnd(reportEnd);
+		onHandoffEnd(() => {
+			for (const command of shared.endedBetween.splice(0)) reportEnd(command);
+		});
 		// Synchronous, so no command outlives an agent that exits without its shutdown.
 		process.once("exit", () => {
 			exiting = true;

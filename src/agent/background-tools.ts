@@ -18,6 +18,7 @@ import {
 import { Type } from "typebox";
 import { type BackgroundCommand, BackgroundCommands, type CommandSpec } from "../background/commands.ts";
 import { describeCommand, lastLines, plainOutput } from "../background/describe.ts";
+import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../history/entries.ts";
 import { agentActionKeys } from "./agent-keys.ts";
 
 let commands: BackgroundCommands | undefined;
@@ -64,7 +65,7 @@ function moveKey(): string | undefined {
 function movedText(command: BackgroundCommand): string {
 	const tail = lastLines(plainOutput(backgroundCommands().tail(command.id)), LAST_LINES);
 	return [
-		`The user moved this command to the background as ${command.id}, where it runs on; its end will reach you as a message.`,
+		`${BACKGROUND_MOVED}${command.id}, where it runs on; its end will reach you as a message.`,
 		"Go on with your work, or end your turn; use the background tool to read its output, wait on it or stop it.",
 		tail ? `Its output so far:\n${tail}` : "It wrote no output so far.",
 		`Full output: ${command.log}`,
@@ -136,7 +137,7 @@ export function bashWithBackground(
 				const started = backgroundCommands().start(prepared, bashParams.timeout);
 				if (started.state === "failed") throw new Error(`The command did not start: ${started.error}`);
 				const said = [
-					`Started in the background as ${started.id}; its end will reach you as a message.`,
+					`${BACKGROUND_STARTED}${started.id}; its end will reach you as a message.`,
 					"Go on with your work, or end your turn; use the background tool to read its output, wait on it or stop it.",
 					`Full output: ${started.log}`,
 				].join("\n");

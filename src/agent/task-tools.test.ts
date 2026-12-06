@@ -1,7 +1,8 @@
-// What tasks add to every request's cached prefix: the task and idea tools' definitions, their lines among the system
-// prompt's rules, and the session's memory with a task state at its cap. The Phase 2 plan keeps it to a few percent of
-// the handoff threshold, so tasks neither slow the agent nor bloat its context.
+// What tasks and briefings add to every request's cached prefix: the task and idea tools' definitions, their lines
+// among the system prompt's rules, and the session's memory with a briefing and a task state each at its cap. The
+// Phase 2 plan keeps it to a few percent of the handoff threshold, so neither slows the agent nor bloats its context.
 import { describe, expect, it } from "vitest";
+import { BRIEFING_TOKEN_CAP } from "../history/briefing.ts";
 import { estimateTokens, parseState, STATE_TOKEN_CAP } from "../tasks/task-state.ts";
 import type { Task } from "../tasks/tasks.ts";
 import { memoryText } from "./task-session.ts";
@@ -50,9 +51,13 @@ describe("what tasks add to the system prompt", () => {
 		expect(definitionTokens()).toBeLessThan(1200);
 	});
 
-	it("stays within a few percent of the handoff threshold, with a task state at its cap", () => {
-		const memory = memoryText(fullTask(), true, 12);
-		expect(estimateTokens(memory)).toBeLessThan(STATE_TOKEN_CAP + 150);
+	it("stays within a few percent of the handoff threshold, with a briefing and a task state at their caps", () => {
+		const briefing = "A line of the briefing, as long as its lines run, naming a task or a session\n".repeat(
+			Math.floor((BRIEFING_TOKEN_CAP * 4) / 77),
+		);
+		expect(estimateTokens(briefing)).toBeGreaterThan(BRIEFING_TOKEN_CAP - 30);
+		const memory = memoryText(fullTask(), true, 12, briefing);
+		expect(estimateTokens(memory)).toBeLessThan(BRIEFING_TOKEN_CAP + STATE_TOKEN_CAP + 150);
 		expect(definitionTokens() + estimateTokens(memory)).toBeLessThan(BUDGET);
 	});
 
@@ -60,6 +65,12 @@ describe("what tasks add to the system prompt", () => {
 		expect(memoryText(undefined, false, 0)).toBe("This session has no task yet.");
 		expect(memoryText(undefined, false, 1)).toBe(
 			"This session has no task yet.\n\nThe project has 1 open idea; the idea tool lists them.",
+		);
+	});
+
+	it("leaves the ideas to a briefing, which says how many wait itself", () => {
+		expect(memoryText(undefined, false, 1, "Briefing on the project shop")).toBe(
+			"Briefing on the project shop\n\nThis session has no task yet.",
 		);
 	});
 });

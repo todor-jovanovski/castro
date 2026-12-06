@@ -1,6 +1,6 @@
 # Phase 2 plan
 
-Status: every decision below is made; step 1 is built, and step 2 follows once it has been used daily.
+Status: every decision below is made; steps 1 and 2 are built, and step 3 follows once step 2 has been used daily.
 
 Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 Terms are those of [CONTEXT.md](../CONTEXT.md).

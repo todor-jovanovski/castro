@@ -168,6 +168,11 @@ export class BackgroundCommands {
 		return this.list().filter((command) => command.state === "running").length;
 	}
 
+	/** Gives a session's commands, the foreground's too, to the session that carries on from it, whose end they reach. */
+	handOver(from: string, to: string): void {
+		for (const entry of this.#entries.values()) if (entry.info.session === from) entry.info.session = to;
+	}
+
 	/** Calls back whenever a command starts, writes output, moves or ends; returns how to stop. */
 	onChange(listener: () => void): () => void {
 		this.#listeners.add(listener);

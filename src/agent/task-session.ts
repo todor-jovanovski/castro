@@ -9,6 +9,7 @@ import { type FSWatcher, watch } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ensureProjectDir, folderOnly, rememberProject, type Workspace, workspaceOf } from "../editor/workspace.ts";
+import { TASK_ENTRY } from "../history/entries.ts";
 import { log } from "../log.ts";
 import { branchOf, defaultBranch, headFile } from "../tasks/git.ts";
 import {
@@ -53,8 +54,6 @@ import { type BranchSwitch, BranchWatch } from "./branch-watch.ts";
 import { setSessionTask } from "./open-session.ts";
 import { onUserCommand } from "./user-commands.ts";
 
-/** The session entries that record which task the session works on. */
-const TASK_ENTRY = "castro-task";
 /** The messages that bring the session a task's state, or say what changed of it outside the session. */
 export const TASK_MESSAGE = "castro-task";
 /** The messages that tell the agent of a branch switch made elsewhere in its checkout. */
@@ -113,7 +112,8 @@ class TaskSession {
 	#task: { project: string; id: string } | undefined;
 	/** The task state as the agent knows it: as loaded, as it wrote it, and as it was told it changed. */
 	#known: TaskState | undefined;
-	#memory = "";
+	/** What the session's memory holds as it started: its task, as its file had it then, and the open ideas. */
+	#memory: { task?: Task; fresh: boolean; ideas: number } = { fresh: false, ideas: 0 };
 	/** Ideas you took up in this session, which the next task it creates or takes up takes up too. */
 	#pendingIdeas: Idea[] = [];
 	#taskWatcher: { watcher: FSWatcher; name: string } | undefined;
@@ -143,9 +143,10 @@ class TaskSession {
 		return this.#base;
 	}
 
-	/** The section of the system prompt Castro keeps, as the session started. */
-	get memory(): string {
-		return this.#memory;
+	/** The section of the system prompt Castro keeps, as the session started, with its briefing when it has one. */
+	memory(briefing = ""): string {
+		const { task, fresh, ideas } = this.#memory;
+		return memoryText(task, fresh, ideas, briefing);
 	}
 
 	/** The session's task as its file has it now. */
@@ -182,7 +183,8 @@ class TaskSession {
 			said = (error as Error).message;
 			log("tasks", `choosing the session's task failed: ${said}`);
 		}
-		this.#memory = this.#renderMemory(fresh);
+		const project = this.project;
+		this.#memory = { task: this.current(), fresh, ideas: project ? openIdeaCount(project) : 0 };
 		this.#publish();
 		if (said) this.#notify(said);
 	}
@@ -309,11 +311,6 @@ class TaskSession {
 		this.#taskWatcher = undefined;
 		this.#pi?.appendEntry<TaskEntry>(TASK_ENTRY, { id: null });
 		this.#publish();
-	}
-
-	#renderMemory(fresh: boolean): string {
-		const project = this.project;
-		return memoryText(this.current(), fresh, project ? openIdeaCount(project) : 0);
 	}
 
 	/** Has the footer, herdr and the orchestrator show the session's task. */
@@ -578,11 +575,11 @@ class TaskSession {
 }
 
 /**
- * The section of the system prompt Castro keeps for a session, as it starts: its task's state, or that it has none
- * yet, and how many open ideas its project has.
+ * The section of the system prompt Castro keeps for a session, as it starts: a new session's briefing, its task's
+ * state, or that it has none yet, and how many open ideas its project has, which a briefing says itself.
  */
-export function memoryText(task: Task | undefined, fresh: boolean, ideas: number): string {
-	const lines: string[] = [];
+export function memoryText(task: Task | undefined, fresh: boolean, ideas: number, briefing = ""): string {
+	const lines: string[] = briefing ? [briefing] : [];
 	if (task) {
 		lines.push(`This session's task is ${taskSummary(task)}. Its task state, as this session started:`);
 		lines.push(renderStateForAgent(task.state) || "(empty: give it a goal and a plan with the task tool)");
@@ -591,7 +588,7 @@ export function memoryText(task: Task | undefined, fresh: boolean, ideas: number
 				"This checkout is a worktree just made for the task, so install what the project needs before building or testing.",
 			);
 	} else lines.push("This session has no task yet.");
-	if (ideas > 0)
+	if (ideas > 0 && !briefing)
 		lines.push(`The project has ${ideas} open ${ideas === 1 ? "idea" : "ideas"}; the idea tool lists them.`);
 	return lines.join("\n\n");
 }

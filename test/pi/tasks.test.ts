@@ -1,41 +1,15 @@
 // Tasks and ideas with the built castro (the spec's "Tasks and sessions" and "Ideas"): castro --task, the agent's task
 // tool keeping the task state, a new session on the task's branch taking it with its state in the system prompt, the
 // task in the footer and in the open session's record, and ideas from castro idea and /idea.
-import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { withoutRepositoryVariables, workspaceOf } from "../../src/editor/workspace.ts";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
 import { generalIdeasDir, ideasDir, listIdeas } from "../../src/tasks/ideas.ts";
 import { readTask } from "../../src/tasks/tasks.ts";
-import type { CastroSandbox } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
-import { scriptedModel } from "./scripted-model.ts";
-
-function git(sandbox: CastroSandbox, ...args: string[]): void {
-	execFileSync("git", ["-C", sandbox.cwd, ...args], {
-		env: { ...withoutRepositoryVariables(process.env), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-		stdio: "ignore",
-	});
-}
-
-/** Makes the sandbox's working folder a repository on a branch of its own. */
-function repository(sandbox: CastroSandbox, branch: string): string {
-	git(sandbox, "init", "-q", "-b", "main");
-	writeFileSync(join(sandbox.cwd, "README.md"), "x\n");
-	git(sandbox, "add", ".");
-	git(sandbox, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "x");
-	git(sandbox, "switch", "-q", "-c", branch);
-	return workspaceOf(sandbox.cwd, sandbox.home).projectDir;
-}
-
-function systemPrompts(results: string): string[] {
-	return readFileSync(results, "utf8")
-		.split("\n")
-		.filter(Boolean)
-		.map((line) => (JSON.parse(line) as { systemPrompt: string }).systemPrompt);
-}
+import { git, repository } from "./repository.ts";
+import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
 describe("tasks", () => {
 	test("are created and kept by the agent, and a new session on the task's branch takes it", {

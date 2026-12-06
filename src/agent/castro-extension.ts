@@ -9,7 +9,9 @@ import { backgroundInterface } from "./background.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
+import { handoffs } from "./handoff.ts";
 import { castroLook } from "./look.ts";
+import { sessionMemory } from "./memory.ts";
 import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
 import { restartCommands } from "./restart.ts";
@@ -22,8 +24,10 @@ import { trackUsage } from "./usage-tracking.ts";
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
 export function castroExtension(pi: ExtensionAPI): void {
 	herdrReporting(pi);
-	// Before the open session, which publishes the session's task as it starts.
+	// Before the open session, which publishes the session's task as it starts, and the memory, whose briefing names the
+	// task's branch first.
 	tasksInterface(pi);
+	sessionMemory(pi);
 	openSession(pi);
 	secondWriter(pi);
 	trackUsage(pi);
@@ -33,6 +37,9 @@ export function castroExtension(pi: ExtensionAPI): void {
 	restartCommands(pi);
 	backgroundInterface(pi);
 	agentAndEditor(pi);
+	// After the other handlers of a run's end, as the finishing dialog's, which asks you something first, and of your
+	// messages, as the location line's, which a message held for the continued session keeps.
+	handoffs(pi);
 	checkOnce(pi);
 	releaseNotice(pi);
 	packageNotices(pi);
