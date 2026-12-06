@@ -1,5 +1,13 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { HerdrChannel, herdrArgs, isAcceptedResumeArgv, type Report, resumableSession } from "./agent-reporting.ts";
+import {
+	HerdrChannel,
+	herdrArgs,
+	isAcceptedResumeArgv,
+	onTerminalLost,
+	type Report,
+	resumableSession,
+} from "./agent-reporting.ts";
 
 const pane = { bin: "/bin/herdr", paneId: "w1:p1" };
 const state = (state: "idle" | "working"): Report => ({ kind: "state", state, message: undefined, session: undefined });
@@ -139,5 +147,30 @@ describe("resumableSession", () => {
 		expect(isAcceptedResumeArgv(["castro", "x".repeat(9000)])).toBe(false);
 		expect(isAcceptedResumeArgv(Array.from({ length: 65 }, () => "a"))).toBe(false);
 		expect(isAcceptedResumeArgv(["castro", "--session", "/ok path/ünïcode.jsonl"])).toBe(true);
+	});
+});
+
+describe("onTerminalLost", () => {
+	function failure(code: string): NodeJS.ErrnoException {
+		return Object.assign(new Error(code), { code });
+	}
+
+	it("tells when a stream fails as one whose terminal went away does", () => {
+		const stream = new EventEmitter();
+		let lost = 0;
+		onTerminalLost([stream], () => lost++);
+		stream.emit("error", failure("EIO"));
+		stream.emit("error", failure("ENOTTY"));
+		expect(lost).toBe(2);
+	});
+
+	it("throws on any other error, as Node would, unless another listener takes it", () => {
+		const stream = new EventEmitter();
+		let lost = 0;
+		onTerminalLost([stream], () => lost++);
+		expect(() => stream.emit("error", failure("EACCES"))).toThrow("EACCES");
+		stream.on("error", () => {});
+		expect(() => stream.emit("error", failure("EACCES"))).not.toThrow();
+		expect(lost).toBe(0);
 	});
 });

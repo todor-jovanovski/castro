@@ -1,6 +1,7 @@
 // Castro reports its own state and resume command to herdr, rather than relying on herdr recognising pi (ADR-0004).
 // How, and why, is in the spec's findings for experiment 4.
 import { execFile } from "node:child_process";
+import type { EventEmitter } from "node:events";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isOwnOverlay } from "../agent/own-overlays.ts";
@@ -149,8 +150,12 @@ export function resumableSession(id: string, path: string | undefined): SessionR
 }
 
 let stoppedBySignal = false;
+let terminalLost = false;
 let watchingSignals = false;
 let restarting = false;
+
+/** The errors of a standard stream whose terminal went away, as pi's interactive mode counts them. */
+const DEAD_TERMINAL_ERRORS = new Set(["EIO", "EPIPE", "ENOTCONN", "ENOTTY"]);
 
 /**
  * Keeps the pane's agent and resume command as the agent quits to start again in the same process, which reports its
@@ -161,19 +166,34 @@ export function keepPaneForRestart(): void {
 }
 
 /**
- * Whether the agent quits for good: not to start again in its place, and not stopped by a signal, as herdr's restart
- * stops it before it resumes the session. Asked as the session shuts down, after a macrotask, since pi's own signal
- * handler may get there before the listener that tells.
+ * Whether the agent quits for good: not to start again in its place, and not stopped by a signal or the loss of its
+ * terminal, as herdr's restart stops it before it resumes the session. Asked as the session shuts down, after a
+ * macrotask, since pi's own handlers may get there before the listeners that tell.
  */
 export function quitsForGood(): boolean {
-	return !stoppedBySignal && !restarting;
+	return !stoppedBySignal && !terminalLost && !restarting;
 }
 
 /**
- * pi ends the session with reason "quit" both when you quit and when it gets SIGHUP or SIGTERM, which is what a herdr
- * server restart sends. Only the first may release the pane: releasing on a restart would make herdr forget the resume
- * command. Called only once pi's interactive mode has installed its own handlers, which exit the process; a listener
- * alone would keep Node from exiting on these signals.
+ * Calls back when a standard stream fails as one does whose terminal went away, which pi's interactive mode quits on.
+ * It only listens: an error that is no terminal's going away is thrown on, as Node would, when no other listener takes
+ * it.
+ */
+export function onTerminalLost(streams: readonly EventEmitter[], lost: () => void): void {
+	for (const stream of streams) {
+		stream.on("error", (error: NodeJS.ErrnoException) => {
+			if (error.code && DEAD_TERMINAL_ERRORS.has(error.code)) lost();
+			else if (stream.listenerCount("error") === 1) throw error;
+		});
+	}
+}
+
+/**
+ * pi ends the session with reason "quit" when you quit, when it gets SIGHUP or SIGTERM, and when its terminal goes
+ * away: a herdr server restart closes the pane's terminal and signals the agent, and on a busy Mac the terminal's loss
+ * can reach pi first. Only your quitting may release the pane: releasing on a restart would make herdr forget the
+ * resume command. Called only once pi's interactive mode has installed its own handlers, which exit the process; a
+ * listener alone would keep Node from exiting on these signals.
  */
 function watchStopSignals(): void {
 	if (watchingSignals) return;
@@ -183,6 +203,9 @@ function watchStopSignals(): void {
 			stoppedBySignal = true;
 		});
 	}
+	onTerminalLost([process.stdin, process.stdout, process.stderr], () => {
+		terminalLost = true;
+	});
 }
 
 // At module level, so it outlives the extension runtime that pi rebuilds when it replaces the session.
@@ -241,8 +264,9 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 		if (!active || event.reason !== "quit") return;
 		// pi prepends its signal handler, which may reach this point before the listener above has run.
 		await nextMacrotask();
-		if (stoppedBySignal) {
-			log("herdr", "stopped by a signal, as when herdr restarts, so the pane keeps its resume command");
+		if (stoppedBySignal || terminalLost) {
+			const why = stoppedBySignal ? "stopped by a signal" : "its terminal went away";
+			log("herdr", `${why}, as when herdr restarts, so the pane keeps its resume command`);
 			return;
 		}
 		if (restarting) {
