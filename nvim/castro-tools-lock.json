@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-05-this-hunt",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-05-this-hunt/registry.json.zip",
-		"sha256": "f5146b6380187fca8b16915a59b1d14687d31ec1c8d5d8183bd3750a1bc3c156"
+		"tag": "2026-12-06-green-kendo",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-06-green-kendo/registry.json.zip",
+		"sha256": "9039c8bf150ac015f648d9935fded50796158ccd620662e64fd831fea3c8a09e"
 	},
 	"tools": {
 		"roslyn-language-server": {
