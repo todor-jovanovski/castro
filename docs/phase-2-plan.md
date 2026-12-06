@@ -97,3 +97,6 @@ Tasks come first, since handoffs and compaction are written from the task state,
 
 - The settings these steps add, the handoff threshold, whether handoffs are automatic, the idle handoff's size, the history index's months and how long session files are kept, live in `~/.castro/config.toml`, Castro's first settings file, holding only what you change from the defaults, as the spec's "Storage" section describes.
   Settings per project wait until there is a need for them.
+- Step 2's are `automatic`, `threshold` and `idle-threshold` in a `[handoff]` table, in kebab-case like the keymap file's `over-vim`, and step 4's go in a `[history]` table beside it.
+  Castro writes the file with only comments, naming each setting and its default, when it is missing, as `castro keys` writes the keymap file, and each session reads it as it starts.
+  A key it does not know, or a value of the wrong kind, shows a warning naming it and keeps that setting's default, so a mistake never stops an agent.
