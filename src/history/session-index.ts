@@ -3,7 +3,7 @@
 // node:sqlite, in WAL mode so a briefing reads while a scan writes, and it holds no text but each session's line and
 // its capped facts. Everything in it is read again from the session files, so a version of Castro that changes its
 // shape starts it afresh.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -13,6 +13,9 @@ import type { SessionDigest } from "./session-facts.ts";
 const SCHEMA = "1";
 /** How long a write waits for another process's to end, as two agents' scans may meet. */
 const BUSY_TIMEOUT_MS = 30_000;
+/** SQLite's codes for a file that is damaged, or no database at all. */
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
 
 export function sessionIndexFile(home: string = homedir()): string {
 	return join(home, ".castro", "session-index.db");
@@ -47,6 +50,8 @@ export class SessionIndex {
 	readonly #size: StatementSync;
 	readonly #save: StatementSync;
 	readonly #recent: StatementSync;
+	readonly #files: StatementSync;
+	readonly #forget: StatementSync;
 
 	private constructor(db: DatabaseSync) {
 		this.#db = db;
@@ -58,6 +63,8 @@ export class SessionIndex {
 			 ON CONFLICT (file) DO UPDATE SET id = :id, project = :project, active = :active, something = :something,
 			 size = :size, mtime = :mtime, digest = :digest`,
 		);
+		this.#files = db.prepare("SELECT file FROM sessions");
+		this.#forget = db.prepare("DELETE FROM sessions WHERE file = ?");
 		this.#recent = db.prepare(
 			`SELECT file, id, project, active, digest FROM sessions
 			 WHERE project = ? AND something = 1 AND id IS NOT NULL AND id != ?
@@ -65,9 +72,21 @@ export class SessionIndex {
 		);
 	}
 
+	/** Opens the index, starting it afresh when its file is damaged, as everything in it is read again from the files. */
 	static open(home: string = homedir()): SessionIndex {
 		const file = sessionIndexFile(home);
 		mkdirSync(dirname(file), { recursive: true });
+		try {
+			return SessionIndex.#open(file);
+		} catch (error) {
+			const code = (error as { errcode?: number }).errcode;
+			if (code !== SQLITE_CORRUPT && code !== SQLITE_NOTADB) throw error;
+			for (const suffix of ["", "-wal", "-shm"]) rmSync(`${file}${suffix}`, { force: true });
+			return SessionIndex.#open(file);
+		}
+	}
+
+	static #open(file: string): SessionIndex {
 		const db = new DatabaseSync(file);
 		try {
 			db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
@@ -126,6 +145,12 @@ export class SessionIndex {
 			if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
 			throw error;
 		}
+	}
+
+	/** Forgets the sessions whose files are gone, as when you delete them. */
+	forgetAllBut(files: ReadonlySet<string>): void {
+		const gone = (this.#files.all() as { file: string }[]).filter((row) => !files.has(row.file));
+		for (const { file } of gone) this.#forget.run(file);
 	}
 
 	/** The project's sessions that did something, the latest active first, but the one named. */

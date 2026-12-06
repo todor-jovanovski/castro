@@ -1,9 +1,9 @@
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scanSessions } from "./scan.ts";
-import { SessionIndex } from "./session-index.ts";
+import { SessionIndex, sessionIndexFile } from "./session-index.ts";
 
 const line = (entry: object) => `${JSON.stringify(entry)}\n`;
 const header = (id: string, cwd: string, minute: number) =>
@@ -107,6 +107,25 @@ describe("the scan of pi's session files", () => {
 		);
 		await scanSessions({ home, sessionsDir, projectOf });
 		expect(recent(home, "/projects/shop")[0]?.digest.facts.commits).toEqual(["1234567 x"]);
+	});
+
+	it("forgets the sessions whose files are gone", async () => {
+		const { home, sessionsDir, dir, projectOf } = setup();
+		writeFileSync(join(dir, "a.jsonl"), header("a", "/w/shop", 0) + edit("e1", "/w/shop/a.ts", 1));
+		writeFileSync(join(dir, "b.jsonl"), header("b", "/w/shop", 10) + edit("e2", "/w/shop/b.ts", 11));
+		await scanSessions({ home, sessionsDir, projectOf });
+		rmSync(join(dir, "a.jsonl"));
+		await scanSessions({ home, sessionsDir, projectOf });
+		expect(recent(home, "/projects/shop").map((session) => session.id)).toEqual(["b"]);
+	});
+
+	it("starts the index afresh when its file is damaged", async () => {
+		const { home, sessionsDir, dir, projectOf } = setup();
+		writeFileSync(join(dir, "a.jsonl"), header("a", "/w/shop", 0) + edit("e1", "/w/shop/a.ts", 1));
+		mkdirSync(dirname(sessionIndexFile(home)), { recursive: true });
+		writeFileSync(sessionIndexFile(home), "not a database ".repeat(100));
+		await scanSessions({ home, sessionsDir, projectOf });
+		expect(recent(home, "/projects/shop").map((session) => session.id)).toEqual(["a"]);
 	});
 
 	it("leaves a file it cannot read for the next scan, and goes on", async () => {

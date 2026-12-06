@@ -3,7 +3,8 @@
 // the facts it collected, and a continued session starts in the same pane and process, from the task state, the
 // handoff and your last exchange. pi lets only a command start a session, so an automatic handoff sends /handoff as a
 // message, which pi runs. Esc during the handoff's turn cancels it, and a message you send meanwhile goes to the
-// continued session. Compaction stays as the safety net for a run that overflows, its summary built from the task state.
+// continued session, or back into the message editor if there is none. A background command's end waits for it too.
+// Compaction stays as the safety net for a run that overflows, its summary built from the task state.
 // What must outlive the runtime pi rebuilds as it replaces the session lives at module level.
 import { type AssistantMessage, getPromptCacheTtlMs, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
 import type {
@@ -301,8 +302,8 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 			{ triggerTurn: true },
 		);
 		await ctx.waitForIdle();
-		ctx.ui.setWorkingMessage();
 		if (shared.quitting || shared.pi !== pi) return;
+		ctx.ui.setWorkingMessage();
 
 		const branch = ctx.sessionManager.getBranch();
 		const at = branch.findLastIndex((entry) => entry.type === "custom_message" && entry.customType === HANDOFF_REQUEST);
@@ -384,12 +385,13 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 			},
 			withSession: async (next) => {
 				switched = true;
-				ended();
+				// The model and thinking level carry on before anything starts a run in the continued session.
 				const nextPi = shared.pi;
 				if (nextPi && (next.model?.provider !== model.provider || next.model?.id !== model.id)) {
 					await nextPi.setModel(model).catch(() => false);
 				}
 				if (nextPi && nextPi.getThinkingLevel() !== thinking) nextPi.setThinkingLevel(thinking);
+				ended();
 				const held = shared.held.splice(0);
 				if (held.length > 0) {
 					void next.sendUserMessage(mergedHeld(held), { deliverAs: "followUp" }).catch((error: Error) => {
@@ -450,6 +452,7 @@ export function handoffs(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		shared.pi = pi;
 		shared.ctx = ctx;
+		shared.next = undefined;
 		shared.quitting = false;
 		shared.dialogs = 0;
 		disarmIdle();

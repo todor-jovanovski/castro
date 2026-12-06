@@ -155,7 +155,9 @@ export async function scanSessions({
 	const projects = new Map<string, string>();
 	const index = SessionIndex.open(home);
 	try {
-		for (const file of sessionFiles(sessionsDir)) {
+		const files = sessionFiles(sessionsDir);
+		index.forgetAllBut(new Set(files));
+		for (const file of files) {
 			result.files++;
 			try {
 				const { size, mtimeMs } = statSync(file);
