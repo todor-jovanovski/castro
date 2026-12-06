@@ -236,7 +236,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - When the context grows past the handoff threshold, Castro hands off as the run ends, never during it, and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
 - The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered for a model whose window cannot hold it with room to spare; automatic handoffs can be switched off.
   The footer's context meter measures against it, so you see a handoff coming.
-- Handing off is one turn you see as "Handing off…", in which the agent updates the task state and writes the handoff through a tool: what it was doing, where things stand, what comes next and what to watch out for.
+- Handing off is one turn you see as "Handing off…", in which the agent updates the task state and answers with the handoff: what it was doing, where things stand, what comes next and what to watch out for.
+  An answer rather than a tool, since a tool's definition would sit in every session's cached system prompt for a call made once a session, and could not be there for that turn alone without breaking the prompt cache; a turn that ends without an answer, or fails, hands off nothing, and the session goes on.
   That turn reads the context from the prompt cache, so it costs little, and Castro adds what it collected without a model: files changed, commands run and test results.
   The handoff is kept as Markdown in the project's folder.
 - The continued session starts in the same process, as a pi session linked to the one it carries on from, so the pane, herdr's resume command, background commands and the editor connection carry on.
