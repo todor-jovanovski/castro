@@ -64,6 +64,12 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
 - The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
 - The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
+- It is built from pi's session files, scanning what they gained since the last scan as a new session starts, so past sessions are in the first briefings too, and step 4's search adds the words to the same scan.
+  A session's facts are read from its entries by one parser, which a handoff's facts use too, so nothing lives only in a process that may crash; the agent's line goes into the index as it keeps it.
+  Indexing only the sessions that run from now on was the alternative, but briefings would start empty, facts gathered in memory die with a crash, and step 4 would need the scan anyway.
+- Neither the context nor memory may bloat, at your request.
+  The briefing stays under about 600 tokens, with each session's line cut to one short line; the handoff the agent writes is asked to stay under about 1,500 tokens, Castro's facts are capped to the last and largest few, and each message of your last exchange comes over word for word up to about 3,000 tokens, past which its middle is cut; the prompt budget test covers the tool definitions, the task state and the briefing together.
+  The scan streams each file line by line from where it last stopped, off the agent's main thread so the terminal never stalls, and the index keeps no text but each session's line and its capped facts.
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.

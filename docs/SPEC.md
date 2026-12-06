@@ -171,7 +171,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Task state, handoffs and briefing entries are written automatically.
 - Ideas are written by you, or by the agent when you ask it to; only you mark one done or delete it.
 - The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
-  Castro adds the facts it can collect without a model: files changed, commands run and test results.
+  Castro adds the facts it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended, test runs among them.
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
   A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
 - `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
@@ -205,8 +205,10 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A new session on a finished task's branch says the task is finished and that `/task` reopens it, rather than reopening it, since a follow-up may well be a new task.
 - A briefing marks an open task untouched for two weeks as stale, so forgotten tasks are finished or deleted rather than piling up.
 - Every new session starts with a briefing, about 20 lines at most: the project's open tasks, the one on the current branch first, each with its goal and progress, at most about 8; the last 5 to 8 sessions of all its worktrees that did something, each with when, its task, its line and its id, by which the agent can look into it; and how many open ideas the project has.
+  It stays under about 600 tokens, each session's line cut to one short line.
   It goes into the system prompt as the session starts, and shows folded at the top of the transcript, so you see what the agent was told; a continued session starts from its handoff instead.
 - Each session's line, such as "Fixed the flaky restart test and released it as #30", is the agent's, which keeps it current as it works, through the tool it keeps the task state with, beside its other tool calls, so it is there however the session ends; a session that never wrote one gets a line Castro builds from its title and the facts it collected, such as its commits, pull requests and files changed.
+- The session index behind briefings is built from pi's session files, scanning what they gained since the last scan as a new session starts, off the agent's main thread, so sessions from before Castro had it are briefed too; it keeps each session's project, tasks, line and capped facts, and no other text, and the history index adds the words to the same scan.
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
@@ -242,6 +244,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   The handoff is kept as Markdown in the project's folder.
 - The continued session starts in the same process, as a pi session linked to the one it carries on from, so the pane, herdr's resume command, background commands and the editor connection carry on.
   Its context is the system prompt, with the task state, then the handoff and your last exchange, your last message and the agent's last answer, which the transcript shows at its top, the handoff folded; the earlier transcript stays in the session it carries on from.
+  It stays lean: the handoff about 1,500 tokens at most, Castro's facts capped, and each message of the exchange word for word up to about 3,000 tokens, past which its middle is cut.
 - Esc during the handoff's turn cancels it, and the session goes on until the next run ends past the threshold; a message you queued while the agent worked goes to the continued session.
 - Compaction is only a safety net for a run that overflows before its turn ends: Castro moves pi's trigger close to the end of the model's window, and builds compaction's summary from the task state.
 - `/handoff` hands off on demand, and `/handoff <focus>` tells the continued session what to focus on.
