@@ -18,16 +18,21 @@ import type { ScriptStep } from "./scripted-model.ts";
 export default function castroTestExtension(pi: ExtensionAPI): void {
 	const scriptPath = process.env.CASTRO_TEST_SCRIPT;
 	if (scriptPath) {
-		const steps = JSON.parse(readFileSync(scriptPath, "utf8")) as ScriptStep[];
+		// pi loads its extensions again as it replaces the session, as a handoff does; the script goes on where it was.
+		const global = globalThis as { castroTestScript?: { steps: ScriptStep[]; next: number } };
+		global.castroTestScript ??= { steps: JSON.parse(readFileSync(scriptPath, "utf8")) as ScriptStep[], next: 0 };
+		const script = global.castroTestScript;
 		const faux = fauxProvider({ provider: "castro-test", models: [{ id: "scripted", name: "Castro test script" }] });
 		pi.registerProvider(faux.provider);
 		faux.setResponses(
-			steps.map((step) =>
-				fauxAssistantMessage([
+			script.steps.map(() => () => {
+				const step = script.steps[script.next++];
+				if (!step) throw new Error("No more scripted steps");
+				return fauxAssistantMessage([
 					...(step.text === undefined ? [] : [fauxText(step.text)]),
 					...(step.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.arguments)),
-				]),
-			),
+				]);
+			}),
 		);
 	}
 

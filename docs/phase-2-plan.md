@@ -1,6 +1,6 @@
 # Phase 2 plan
 
-Status: every decision below is made; step 1 is built, and step 2 follows once it has been used daily.
+Status: every decision below is made; steps 1 and 2 are built, and step 3 follows once step 2 has been used daily.
 
 Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -55,6 +55,8 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - A handoff runs as the spec's "Context renewal" section describes: as a run ends past the threshold, the agent writes the handoff in one turn you see, Castro adds the facts it collected, and the continued session starts in the same pane and process, from the task state, the handoff and your last exchange.
   pi lets only a command start a session, so the automatic handoff runs Castro's `/handoff`, which pi runs when an extension sends it as a message.
   Asking before each automatic handoff was the alternative, but a question holds the run while you are in another pane; Esc during the handoff's turn cancels it instead.
+- The agent writes the handoff as its answer in the handoff's turn, under the headings Castro's message for that turn asks for, after updating the task state.
+  A tool of its own was the alternative, which the spec first had, but its definition would sit in every session's cached system prompt for a call made once a session, and adding it for that turn alone would break the prompt cache.
 - The threshold defaults to 300k tokens, at your request, rather than the 100k first planned, since your work is mostly heavy tasks that 100k would hand off every few runs, each costing a turn and the new session's reading in; handoffs come only between runs, so a heavy run is never cut short, and daily use tunes the setting.
 - A handoff should leave the continued session working better, from a lean context, and losing little: the task state carries the plan and the decisions, your last exchange comes over word for word, and Castro adds what it collected without a model.
   What no one wrote down, such as an exact error message or a dead end, is the risk, so the continued session can look into the session it carries on from, which step 4's search settles.
@@ -62,6 +64,12 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A cheap model summarizing each session after it ends was the alternative, but it costs a call per session against your limit windows and knows less than the agent did; Castro's facts alone say little, especially under a title like "Look into session X".
 - The briefing holds the open tasks, at most about 8, the last 5 to 8 sessions that did something, with ids the agent can look into, and the count of open ideas; it sits in the system prompt, and shows folded atop the transcript.
 - The session index is SQLite through Node's built-in `node:sqlite`, so it adds no dependency.
+- It is built from pi's session files, scanning what they gained since the last scan as a new session starts, so past sessions are in the first briefings too, and step 4's search adds the words to the same scan.
+  A session's facts are read from its entries by one parser, which a handoff's facts use too, so nothing lives only in a process that may crash; the agent's line goes into the index as it keeps it.
+  Indexing only the sessions that run from now on was the alternative, but briefings would start empty, facts gathered in memory die with a crash, and step 4 would need the scan anyway.
+- Neither the context nor memory may bloat, at your request.
+  The briefing stays under about 600 tokens, with each session's line cut to one short line; the handoff the agent writes is asked to stay under about 1,500 tokens, Castro's facts are capped to the last and largest few, and each message of your last exchange comes over word for word up to about 3,000 tokens, past which its middle is cut; the prompt budget test covers the tool definitions, the task state and the briefing together.
+  The scan streams each file line by line from where it last stopped, off the agent's main thread so the terminal never stalls, and the index keeps no text but each session's line and its capped facts.
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
@@ -89,3 +97,6 @@ Tasks come first, since handoffs and compaction are written from the task state,
 
 - The settings these steps add, the handoff threshold, whether handoffs are automatic, the idle handoff's size, the history index's months and how long session files are kept, live in `~/.castro/config.toml`, Castro's first settings file, holding only what you change from the defaults, as the spec's "Storage" section describes.
   Settings per project wait until there is a need for them.
+- Step 2's are `automatic`, `threshold` and `idle-threshold` in a `[handoff]` table, in kebab-case like the keymap file's `over-vim`, and step 4's go in a `[history]` table beside it.
+  Castro writes the file with only comments, naming each setting and its default, when it is missing, as `castro keys` writes the keymap file, and each session reads it as it starts.
+  A key it does not know, or a value of the wrong kind, shows a warning naming it and keeps that setting's default, so a mistake never stops an agent.

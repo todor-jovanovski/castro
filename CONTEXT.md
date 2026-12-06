@@ -82,9 +82,13 @@ It keeps that session's task and starts from the handoff instead of a briefing.
 The short context a new session starts with: the project's open tasks and what its last few sessions did, one line each.
 _Avoid_: digest, recap, summary
 
+**Session line**:
+One line on what a session did, which the agent keeps current as it works and later briefings show; Castro builds one from the session's title and what it did when the agent wrote none.
+_Avoid_: summary, session description
+
 **Handoff**:
 The note a session leaves for the continued session that carries on its work.
-Castro writes one automatically when the context grows past the handoff threshold or an account switch happens with a large context, and on request.
+A session hands off on its own when its context grows past the handoff threshold, when its prompt cache is about to expire while you are away, or when an account switch happens with a large context, and on request.
 _Avoid_: compaction, summary, task state (a handoff is written from the task state, not the same thing)
 
 **Frozen session**:

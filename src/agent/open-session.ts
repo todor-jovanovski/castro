@@ -11,6 +11,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { thisBuild } from "../cli/version.ts";
 import { workspaceRoot } from "../editor/workspace.ts";
 import { findHerdrPane, reportTitle } from "../herdr/agent-reporting.ts";
+import { promptTitle } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { type SessionAnswer, type SessionCommand, serveSessionCommands } from "../sessions/commands.ts";
 import {
@@ -24,7 +25,6 @@ import {
 import { ensureSocketDir } from "../socket-paths.ts";
 import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
-import { trailingLocationLine } from "./location-line.ts";
 import { isOwnOverlay } from "./own-overlays.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
@@ -98,13 +98,6 @@ function textOf(content: unknown): string {
 	return content
 		.flatMap((part: { type?: string; text?: string }) => (part.type === "text" && part.text ? [part.text] : []))
 		.join("");
-}
-
-/** A prompt as a title: its first line, without the location line Castro added. */
-function promptTitle(text: string): string | undefined {
-	const location = trailingLocationLine(text);
-	const prompt = location ? text.slice(0, text.lastIndexOf(location)) : text;
-	return oneLine(prompt, MAX_TITLE) || undefined;
 }
 
 /** The session's title: the name you gave it, or else its first prompt. */

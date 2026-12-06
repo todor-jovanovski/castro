@@ -2,11 +2,15 @@
 import { isBuiltin } from "node:module";
 import { join } from "node:path";
 import type { BuildOptions, Plugin } from "esbuild";
+import { SCAN_WORKER_ENTRY } from "../src/history/scan-in-background.ts";
 import { castroSourceDir, isInside, packageName, readPackageVersion, repoDir } from "./paths.ts";
 
 const piInstallDir = requiredEnv("CASTRO_PI_INSTALL_DIR");
 
-/** Castro's entry joins pi's main build, so Castro's code and pi share one module graph. */
+/**
+ * Castro's entry joins pi's main build, so Castro's code and pi share one module graph, with the session index's scan
+ * as an entry of its own, which runs on a worker thread.
+ */
 export function extendMainBuild(options: BuildOptions): BuildOptions {
 	const piVersion = readPackageVersion(join(piInstallDir, "node_modules", "@earendil-works", "pi-coding-agent"));
 	if (Array.isArray(options.entryPoints) || !options.entryPoints) {
@@ -14,7 +18,11 @@ export function extendMainBuild(options: BuildOptions): BuildOptions {
 	}
 	return {
 		...options,
-		entryPoints: { ...options.entryPoints, castro: join(castroSourceDir, "cli", "main.ts") },
+		entryPoints: {
+			...options.entryPoints,
+			castro: join(castroSourceDir, "cli", "main.ts"),
+			[SCAN_WORKER_ENTRY]: join(castroSourceDir, "history", "scan-worker.ts"),
+		},
 		define: {
 			...options.define,
 			PI_VERSION: JSON.stringify(piVersion),

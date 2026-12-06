@@ -33,7 +33,6 @@ import { showOwnOverlay } from "./own-overlays.ts";
 import {
 	BRANCH_MESSAGE,
 	finishTask,
-	MEMORY_SECTION,
 	reopenTask,
 	TASK_MESSAGE,
 	type TaskMessageDetails,
@@ -350,8 +349,8 @@ export function tasksInterface(pi: ExtensionAPI): void {
 		if (quitsForGood()) await removeAfterQuit(afterQuit.main, afterQuit, process.pid, herdrHere());
 	});
 
+	// The memory section, which holds the task state, is set with the briefing (src/agent/memory.ts).
 	pi.on("before_agent_start", (event) => {
-		event.systemPromptOptions.sections[MEMORY_SECTION] = taskSession.memory;
 		if (event.messageType !== "user") return;
 		const note = taskSession.externalChanges();
 		if (!note) return;

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JsonObject } from "@earendil-works/pi-ai";
@@ -23,4 +23,14 @@ export function scriptedModel(
 		args: ["-e", TEST_EXTENSION, "--model", "castro-test/scripted"],
 		env: { CASTRO_TEST_SCRIPT: scriptPath },
 	};
+}
+
+/** The system prompts the system-prompt probe recorded, one for each run, as each run's first turn saw it. */
+export function systemPrompts(results: string): string[] {
+	return readFileSync(results, "utf8")
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => JSON.parse(line) as { probe: string; systemPrompt?: string })
+		.filter((result) => result.probe === "system-prompt")
+		.map((result) => result.systemPrompt ?? "");
 }

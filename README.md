@@ -3,7 +3,7 @@
 An agent-native development environment that lives entirely in the terminal.
 Castro joins herdr, Neovim and the pi agent harness into one environment for coding with agents: navigating code, running and debugging, reviewing changes, and an agent with memory that continues work across sessions.
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is under way: its first step, tasks, is built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is under way: its first two steps, tasks and starting and continuing sessions, are built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; experiment 5 waits until an Android device is at hand.
 Until Castro has a stable version, anything may change between releases.
 
 ## Installing
@@ -22,6 +22,8 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - `castro sessions` shows every open session, those waiting for you first, to go to one, stop it or send it a message, and every open task no session works on, to start an agent on it; in herdr, Ctrl+Option+S opens it in a popup.
 - The agent keeps a task for each piece of work, with its goal, plan and decisions, across sessions: `castro --task <name>` starts on one, `/task` shows the project's tasks, and a session's task shows in place of its title.
 - `castro idea <text>`, or `/idea <text>` in the agent, notes an idea for later, and `/idea` shows them, to take one up.
+- A session hands off to a continued session in the same pane as a run ends past 300k tokens, and before an idle session's prompt cache expires, carrying its task, its handoff and your last exchange over; `/handoff` hands off at once, and `~/.castro/config.toml` changes when.
+- A new session starts with a briefing: the project's open tasks, its latest sessions that did something, and how many ideas wait.
 - In the agent, `/usage` shows the limit windows of every subscription you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
