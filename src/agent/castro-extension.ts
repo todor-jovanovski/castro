@@ -10,6 +10,7 @@ import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffs } from "./handoff.ts";
+import { lessonsInterface } from "./lessons.ts";
 import { castroLook } from "./look.ts";
 import { sessionMemory } from "./memory.ts";
 import { openSession } from "./open-session.ts";
@@ -25,8 +26,9 @@ import { trackUsage } from "./usage-tracking.ts";
 export function castroExtension(pi: ExtensionAPI): void {
 	herdrReporting(pi);
 	// Before the open session, which publishes the session's task as it starts, and the memory, whose briefing names the
-	// task's branch first.
+	// task's branch first; lessons are the project's, which the session's task knows as it starts.
 	tasksInterface(pi);
+	lessonsInterface(pi);
 	sessionMemory(pi);
 	openSession(pi);
 	secondWriter(pi);

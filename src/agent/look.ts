@@ -2,14 +2,13 @@
 // with where you are, the model, and meters for the limit windows and the context that glide as they change, and a
 // working indicator in Castro's colors, all in Rosé Pine, as the editor beside it.
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, relative, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { piVersion } from "../build-info.ts";
 import { thisBuild } from "../cli/version.ts";
 import { PI_ACTIONS } from "../keymap/pi-actions.ts";
 import { keysPaths } from "../keymap/places.ts";
+import { homePath } from "../tui/home-path.ts";
 import { bar, tokens } from "../tui/meters.ts";
 import { Frames, fadeAt, Glide } from "../tui/motion.ts";
 import { Paint, palette } from "../tui/palette.ts";
@@ -20,6 +19,7 @@ import { rememberTui } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { Elsewhere } from "./elsewhere.ts";
 import { handoffLimit } from "./handoff.ts";
+import { lessonQueue } from "./lesson-session.ts";
 import { currentOpenSession, onOpenSessionChange } from "./open-session.ts";
 import { type Model, limitsModel as modelWithLimits, routedModel } from "./routed-model.ts";
 import { onLimitWindowsChange } from "./usage-tracking.ts";
@@ -45,12 +45,6 @@ function piKeys(): (id: string) => string {
 			.map((key) => key.replace("escape", "esc"))
 			.join("/");
 	};
-}
-
-function homePath(path: string, home: string = homedir()): string {
-	const inside = relative(home, path);
-	if (inside === "") return "~";
-	return inside && !inside.startsWith(`..${sep}`) && inside !== ".." && !isAbsolute(inside) ? `~/${inside}` : path;
 }
 
 /**
@@ -233,8 +227,10 @@ class Footer implements Component {
 	readonly #elsewhere: Elsewhere;
 	readonly #stopOwnChanges: () => void;
 	readonly #stopBackground: () => void;
+	readonly #stopLessons: () => void;
 	#waitingShown = { count: 0, at: 0 };
 	#backgroundShown = { count: 0, at: 0 };
+	#lessonsShown = { count: 0, at: 0 };
 	#limits: { provider: string; windows: LimitWindow[] } | undefined;
 
 	constructor(
@@ -257,6 +253,7 @@ class Footer implements Component {
 		this.#elsewhere = new Elsewhere(requestRender);
 		this.#stopOwnChanges = onOpenSessionChange(() => requestRender());
 		this.#stopBackground = backgroundCommands().onChange(() => requestRender());
+		this.#stopLessons = lessonQueue.onChange(() => requestRender());
 	}
 
 	invalidate(): void {
@@ -269,6 +266,7 @@ class Footer implements Component {
 		this.#elsewhere.dispose();
 		this.#stopOwnChanges();
 		this.#stopBackground();
+		this.#stopLessons();
 	}
 
 	#windows(provider: string | undefined): LimitWindow[] {
@@ -284,7 +282,7 @@ class Footer implements Component {
 		if (!ctx) return [];
 		const now = Date.now();
 		const paint = paintFor(this.#ui.theme);
-		const { iris, subtle, muted, text, pine, foam, gold } = paint.colors;
+		const { iris, subtle, muted, text, pine, foam, gold, rose } = paint.colors;
 		const dot = paint.fg(muted, " · ");
 
 		const branch = this.#data.getGitBranch();
@@ -316,10 +314,18 @@ class Footer implements Component {
 			this.#frames.until(now + WAITING_FADE_MS);
 		} else if (background < this.#backgroundShown.count) this.#backgroundShown = { count: background, at: 0 };
 		const backgroundColor = paint.mix(muted, foam, fadeAt(this.#backgroundShown.at, WAITING_FADE_MS, now));
+		// The project's lesson proposals waiting for review, whichever session proposed them; a new one fades in too.
+		const lessons = lessonQueue.waiting;
+		if (lessons > this.#lessonsShown.count) {
+			this.#lessonsShown = { count: lessons, at: now };
+			this.#frames.until(now + WAITING_FADE_MS);
+		} else if (lessons < this.#lessonsShown.count) this.#lessonsShown = { count: lessons, at: 0 };
+		const lessonsColor = paint.mix(muted, rose, fadeAt(this.#lessonsShown.at, WAITING_FADE_MS, now));
 		const modelText = (withProvider: boolean) =>
 			[
 				waiting ? `${paint.fg(waitingColor, `◆ ${waiting} waiting`)}${paint.fg(muted, " /sessions")}${dot}` : "",
 				background ? `${paint.fg(backgroundColor, `▸ ${background} in background`)}${paint.fg(muted, " ↓")}${dot}` : "",
+				lessons ? `${paint.fg(lessonsColor, `✎ ${lessons} to review`)}${paint.fg(muted, " /lessons")}${dot}` : "",
 				model && withProvider ? paint.fg(muted, `${model.provider} `) : "",
 				model ? paint.fg(foam, model.id) : paint.fg(muted, "no model"),
 				routed ? paint.fg(subtle, ` → ${routed.id}`) : "",

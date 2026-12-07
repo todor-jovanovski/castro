@@ -1,7 +1,6 @@
 // Tasks and ideas in the agent (the spec's "Tasks and sessions" and "Ideas"): castro --task, the session's task in the
 // system prompt, the agent's task and idea tools, /task and /idea, the finishing dialog, and the messages that bring
 // the agent a task's state, what changed of it elsewhere, or a branch switch made elsewhere in its checkout.
-import { existsSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -25,11 +24,12 @@ import {
 	listIdeas,
 	splitIdea,
 } from "../tasks/ideas.ts";
+import { acceptLesson, type Lesson, lessonsDir, listLessons, rejectLesson } from "../tasks/lessons.ts";
 import { type ActionDone, TaskView } from "../tasks/task-view.ts";
 import { listTasks, type Task, taskFile, tasksDir } from "../tasks/tasks.ts";
-import { Paint, palette } from "../tui/palette.ts";
+import { lessonQueue } from "./lesson-session.ts";
 import { openInWorkspaceEditor } from "./open-in-editor.ts";
-import { showOwnOverlay } from "./own-overlays.ts";
+import { OVERLAY, overlayHeight, paintOf, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import {
 	BRANCH_MESSAGE,
 	finishTask,
@@ -41,18 +41,6 @@ import {
 } from "./task-session.ts";
 import { registerTaskTools } from "./task-tools.ts";
 
-const HEIGHT_SHARE = 0.8;
-const OVERLAY = {
-	overlay: true,
-	overlayOptions: { width: "90%" as const, maxHeight: "80%" as const, anchor: "center" as const },
-};
-/** How often an overlay reads its list again, for changes its folder's events miss. */
-const REREAD_MS = 2000;
-
-function paintOf(ctx: ExtensionContext): Paint {
-	return new Paint(palette(ctx.ui.theme.appearance), ctx.ui.theme.getColorMode());
-}
-
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
@@ -61,21 +49,11 @@ function textOf(content: unknown): string {
 		.join("");
 }
 
-/** Calls back when a folder's files may have changed, by its events where it exists and now and then; returns how to stop. */
-function watchFolder(dir: string, changed: () => void): () => void {
-	let watcher: ReturnType<typeof watch> | undefined;
-	if (existsSync(dir)) {
-		try {
-			watcher = watch(dir, { persistent: false, recursive: true }, changed);
-			watcher.on("error", () => watcher?.close());
-		} catch {}
-	}
-	const timer = setInterval(changed, REREAD_MS);
-	timer.unref();
-	return () => {
-		watcher?.close();
-		clearInterval(timer);
-	};
+/** The lesson proposals of a task still waiting for review, which finishing it offers. */
+function waitingProposals(task: Task): Lesson[] {
+	return listLessons(lessonsDir(task.project)).filter(
+		(lesson) => lesson.status === "proposed" && lesson.task === task.id,
+	);
 }
 
 /** The main checkout of a task's project, from which git is asked when it finishes. */
@@ -92,11 +70,13 @@ function herdrHere(): { api: HerdrApi; bin: string } | undefined {
 }
 
 /**
- * Finishes a task with its dialog: its outcome when you finish it yourself, its ideas' fates, and what to delete. A
- * task the agent finished is finished already, so Esc skips the rest; one you finish stays open on Esc.
+ * Finishes a task with its dialog: its outcome when you finish it yourself, its ideas' fates, its lesson proposals'
+ * review, and what to delete. A task the agent finished is finished already, so Esc skips the rest; one you finish
+ * stays open on Esc.
  */
 async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: { byAgent: boolean }): Promise<void> {
 	const ideas = takenIdeas(task);
+	const lessons = waitingProposals(task);
 	const main = mainCheckoutOf(task);
 	const workspace = taskSession.workspace;
 	const plan: Promise<FinishingPlan> = main
@@ -110,11 +90,12 @@ async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: 
 					askOutcome: !byAgent,
 					finished: byAgent,
 					ideas,
+					lessons,
 					plan,
 					paint: () => paintOf(ctx),
 					requestRender: () => tui.requestRender(),
 					done,
-					height: () => Math.max(12, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
+					height: () => overlayHeight(tui.terminal.rows, 12),
 				}),
 			OVERLAY,
 		);
@@ -140,6 +121,20 @@ async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: 
 				: `the idea "${idea.title}" is ${fate === "open" ? "open again" : "done"}`,
 		);
 	}
+	for (const lesson of lessons) {
+		const fate = choices.lessonFates.get(lesson.id) ?? "later";
+		if (fate === "later") continue;
+		try {
+			if (fate === "accept") said.push(await acceptLesson(lesson));
+			else {
+				await rejectLesson(lesson);
+				said.push(`Rejected "${lesson.title}"`);
+			}
+		} catch (error) {
+			said.push(`Could not review "${lesson.title}": ${(error as Error).message}`);
+		}
+	}
+	if (lessons.length > 0) lessonQueue.refresh();
 	if (main && choices.ticked.length > 0) {
 		const herdr = herdrHere();
 		const finishing = await plan;
@@ -214,7 +209,7 @@ async function showTasks(ctx: ExtensionCommandContext): Promise<void> {
 					paint: () => paintOf(ctx),
 					requestRender: () => tui.requestRender(),
 					close: () => done(),
-					height: () => Math.max(10, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
+					height: () => overlayHeight(tui.terminal.rows, 10),
 				}),
 			OVERLAY,
 		),
@@ -302,7 +297,7 @@ async function showIdeas(ctx: ExtensionCommandContext): Promise<void> {
 					paint: () => paintOf(ctx),
 					requestRender: () => tui.requestRender(),
 					close: () => done(),
-					height: () => Math.max(10, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
+					height: () => overlayHeight(tui.terminal.rows, 10),
 				}),
 			OVERLAY,
 		),
@@ -371,8 +366,8 @@ export function tasksInterface(pi: ExtensionAPI): void {
 		if (!finished || ctx.mode !== "tui") return;
 		const ideas = takenIdeas(finished);
 		const main = mainCheckoutOf(finished);
-		// Nothing to ask of a task with no ideas and nothing of its own in git.
-		if (ideas.length === 0 && !main) return;
+		// Nothing to ask of a task with no ideas, no lesson proposals waiting and nothing of its own in git.
+		if (ideas.length === 0 && waitingProposals(finished).length === 0 && !main) return;
 		await finishWithDialog(ctx, finished, { byAgent: true }).catch((error: Error) =>
 			ctx.ui.notify(error.message, "error"),
 		);

@@ -106,6 +106,7 @@ export function handoffPrompt(ask: HandoffAsk): string {
 		ask.hasTask
 			? "First bring the task state up to date with the task tool: tick the finished steps, and add the decisions with why and the open questions it does not hold yet. Give this session's line with it."
 			: "First give this session's line with the task tool.",
+		"If this session learned something the hard way that no lesson or document holds yet, propose it with the lesson tool too; propose nothing otherwise.",
 		`Then answer with the handoff alone, in Markdown under these four headings, in at most about ${HANDOFF_WORDS.toLocaleString("en-US")} words:`,
 		HANDOFF_HEADINGS.map((heading) => `## ${heading}`).join("\n"),
 		"Write what the task state does not hold and the continued session could not find again: exact error messages, dead ends and why they failed, commands that matter, edits left half done. Castro adds the files changed, the commits and the commands run itself.",

@@ -143,10 +143,12 @@ class TaskSession {
 		return this.#base;
 	}
 
-	/** The section of the system prompt Castro keeps, as the session started, with its briefing when it has one. */
-	memory(briefing = ""): string {
-		const { task, fresh, ideas } = this.#memory;
-		return memoryText(task, fresh, ideas, briefing);
+	/**
+	 * The section of the system prompt Castro keeps, as the session started, with its briefing when it has one, and the
+	 * index of the project's lessons.
+	 */
+	memory(briefing = "", lessons = ""): string {
+		return memoryText({ ...this.#memory, briefing, lessons });
 	}
 
 	/** The session's task as its file has it now. */
@@ -574,12 +576,23 @@ class TaskSession {
 	}
 }
 
+export interface MemoryParts {
+	task?: Task;
+	/** Whether the checkout is a worktree just made for the task. */
+	fresh: boolean;
+	ideas: number;
+	briefing?: string;
+	/** The index of the project's accepted lessons. */
+	lessons?: string;
+}
+
 /**
- * The section of the system prompt Castro keeps for a session, as it starts: a new session's briefing, its task's
- * state, or that it has none yet, and how many open ideas its project has, which a briefing says itself.
+ * The section of the system prompt Castro keeps for a session, as it starts: a new session's briefing, the index of
+ * the project's lessons, its task's state, or that it has none yet, and how many open ideas its project has, which a
+ * briefing says itself.
  */
-export function memoryText(task: Task | undefined, fresh: boolean, ideas: number, briefing = ""): string {
-	const lines: string[] = briefing ? [briefing] : [];
+export function memoryText({ task, fresh, ideas, briefing = "", lessons = "" }: MemoryParts): string {
+	const lines: string[] = [briefing, lessons].filter(Boolean);
 	if (task) {
 		lines.push(`This session's task is ${taskSummary(task)}. Its task state, as this session started:`);
 		lines.push(renderStateForAgent(task.state) || "(empty: give it a goal and a plan with the task tool)");

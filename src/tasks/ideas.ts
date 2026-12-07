@@ -2,12 +2,13 @@
 // Markdown file each in the project's folder, ideas/<id>.md, or for a general idea, which belongs to no project, in
 // ~/.castro/ideas. Each has its title and text under a header Castro keeps: whether it is open, taken up or done, when
 // it was added and from which session, and the tasks that took it up. Only you mark one done or delete it.
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { headerList, headerText, parseFrontMatter, writeFrontMatter } from "./front-matter.ts";
 import { withLock } from "./lock.ts";
+import { freeName as freeFileName, titleAndRest } from "./memory-files.ts";
 
 export type IdeaStatus = "open" | "taken" | "done";
 
@@ -59,16 +60,6 @@ export function splitIdea(typed: string): { title: string; text: string } {
 	return { title: `${cut}…`, text: trimmed };
 }
 
-function slugOf(title: string): string {
-	const slug = title
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 40)
-		.replace(/-+$/, "");
-	return slug || "idea";
-}
-
 function render(idea: Idea): string {
 	const header = {
 		status: idea.status,
@@ -88,9 +79,7 @@ function parse(dir: string, file: string, general: boolean): Idea | undefined {
 		return undefined;
 	}
 	const { header, body } = parseFrontMatter(text);
-	const lines = body.trim().split("\n");
-	const heading = /^#(?:\s+(.*))?$/.exec(lines[0] ?? "");
-	const title = (heading ? (heading[1] ?? "") : (lines[0] ?? "")).trim();
+	const { title, rest } = titleAndRest(body);
 	const status = headerText(header, "status");
 	const added = Date.parse(headerText(header, "added") ?? "");
 	return {
@@ -98,7 +87,7 @@ function parse(dir: string, file: string, general: boolean): Idea | undefined {
 		dir,
 		general,
 		title,
-		text: lines.slice(1).join("\n").trim(),
+		text: rest.join("\n").trim(),
 		status: status === "taken" || status === "done" ? status : "open",
 		added: Number.isNaN(added) ? 0 : added,
 		session: headerText(header, "session"),
@@ -158,11 +147,7 @@ export function findIdea(project: string | undefined, id: string, home: string =
 
 /** A file name for a new idea in a folder, from its title, that no idea there has. */
 function freeName(dir: string, title: string): string {
-	const slug = slugOf(title);
-	for (let n = 1; ; n++) {
-		const name = n === 1 ? slug : `${slug}-${n}`;
-		if (!existsSync(join(dir, `${name}.md`))) return name;
-	}
+	return freeFileName(dir, title, "idea");
 }
 
 export interface NewIdea {
