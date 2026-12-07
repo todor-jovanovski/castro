@@ -90,6 +90,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A separate folder for proposals was the alternative, and keeping rejected ones as a record another, but a record helps only if every session loads it.
 - Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
 - What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+  The diff is an exact edit, as the `edit` tool makes one: the file, text that occurs in it once, or none to append at its end, and what replaces it, with a one-line title and why.
+  The file is one the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, or else the global one, created as the first is accepted; a file inside the repository is project knowledge, which the agent edits itself.
+  Review shows the change as a diff with some lines around it, e edits the new text, and accepting reads the file again and writes the change at once, or, when the old text no longer occurs once, writes nothing and says the file changed, leaving the proposal for e or r.
+  Appending only was the alternative, but it can neither reword a rule nor place one beside those it belongs with, and a stored diff breaks on any change to the file.
 - Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.
   Your own rules have agents fix stale documentation as they find it, and the review queue is for what lives outside the repository, where no pull request reviews it.
 

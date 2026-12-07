@@ -179,6 +179,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
   Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+  The diff is an exact edit of a file the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, and accepting it writes nothing when the file has changed so that its old text no longer occurs once.
 - Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
 - The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes.
   It proposes lessons and preferences through its `lesson` tool, which also reads a lesson's full text and lists the proposals waiting, so two sessions do not propose the same; at most 20 wait in a project.
