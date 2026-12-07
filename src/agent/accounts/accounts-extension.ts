@@ -9,6 +9,7 @@ import { type Editor, matchesKey } from "@earendil-works/pi-tui";
 import { log } from "../../log.ts";
 import { settingsFile } from "../../settings.ts";
 import { editorHasFocus } from "../agent-tui.ts";
+import { startedWithModel } from "../restart.ts";
 import { isVirtualModel, type Model } from "../routed-model.ts";
 import { accountCommand, loginCommand, logoutCommand } from "./account-commands.ts";
 import { type AccountEntry, AccountsState } from "./accounts-state.ts";
@@ -27,6 +28,8 @@ export interface AccountsRuntime {
 /** The commands Castro takes from pi's message editor, answered by the session that runs. */
 const taken: { submit?: (ctx: ExtensionContext, command: string, args: string) => void; ctx?: ExtensionContext } = {};
 const wrapped = new WeakMap<Editor, (text: string) => void>();
+/** The keys this agent said no list names, which it says once. */
+const told = new Set<string>();
 
 /** The command a message takes from pi, with what follows it. */
 function takenCommand(text: string): { command: string; args: string } | undefined {
@@ -77,7 +80,6 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 	await state.findKeys();
 	state.register(pi);
 	setKnownAccounts(state.entries());
-	const told = new Set<string>();
 
 	const listLabel = () => {
 		const folder = state.inEffect().folder;
@@ -106,8 +108,9 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 		if (model && isVirtualModel(model)) return;
 		const usable = state.usableIds();
 		// pi restores a session on another model when the one it records was not there yet, as when its account's
-		// provider came only with the session's start; as the session starts, the one it records is the one it wants.
-		const recorded = starting ? lastModelChange(ctx) : undefined;
+		// provider came only with the session's start; as the session starts, the one it records is the one it wants,
+		// unless castro was started with --model, which pi gives the session instead.
+		const recorded = starting && !startedWithModel() ? lastModelChange(ctx) : undefined;
 		const wanted = recorded ?? (model ? { provider: model.provider, modelId: model.id } : undefined);
 		const found = wanted && usable.has(wanted.provider) && ctx.modelRegistry.find(wanted.provider, wanted.modelId);
 		if (found) {

@@ -54,15 +54,20 @@ export function keyId(provider: string): string {
 	return `${provider}-env`;
 }
 
+/** The key a provider finds without a stored login, if any; a provider that takes too long to tell finds none. */
 async function findKey(provider: Provider): Promise<AuthCheck | undefined> {
 	const apiKey = provider.auth.apiKey;
 	if (!apiKey) return undefined;
 	const signal = AbortSignal.timeout(KEY_CHECK_MS);
 	const input = { ctx: defaultProviderAuthContext(), credential: undefined, signal };
-	try {
-		if (apiKey.check) return await apiKey.check(input);
+	const check = async (): Promise<AuthCheck | undefined> => {
+		if (apiKey.check) return apiKey.check(input);
 		const resolved = await apiKey.resolve(input);
 		return resolved ? { type: "api_key", source: resolved.source } : undefined;
+	};
+	const timedOut = new Promise<undefined>((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
+	try {
+		return await Promise.race([check(), timedOut]);
 	} catch {
 		return undefined;
 	}
