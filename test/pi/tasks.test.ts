@@ -12,9 +12,7 @@ import { git, repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
 describe("tasks", () => {
-	test("are created and kept by the agent, and a new session on the task's branch takes it", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("are created and kept by the agent, and a new session on the task's branch takes it", async ({ sandbox }) => {
 		const project = repository(sandbox, "fix/restart");
 		const results = join(sandbox.root, "results.jsonl");
 		const first = scriptedModel(sandbox, [
@@ -62,9 +60,9 @@ describe("tasks", () => {
 		expect(readTask(project, "restart-command")?.sessions).toHaveLength(2);
 	});
 
-	test("castro --task creates the task it names, and the agent shows it in place of the session's title", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("castro --task creates the task it names, and the agent shows it in place of the session's title", async ({
+		sandbox,
+	}) => {
 		const project = repository(sandbox, "feat/login");
 		const model = scriptedModel(sandbox, [
 			{ toolCalls: [{ name: "task", arguments: { action: "update", plan: "- [x] One\n- [ ] Two\n- [ ] Three" } }] },

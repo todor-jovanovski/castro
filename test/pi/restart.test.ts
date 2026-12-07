@@ -43,9 +43,9 @@ async function openSession(
 }
 
 describe("restarting the agent", () => {
-	test("/restart continues the session in the same process, and /restart-and-clear starts a new one", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("/restart continues the session in the same process, and /restart-and-clear starts a new one", async ({
+		sandbox,
+	}) => {
 		const pidFile = join(sandbox.root, "pid");
 		const model = scriptedModel(sandbox, [
 			{ text: "Before the restart." },

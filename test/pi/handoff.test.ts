@@ -73,9 +73,9 @@ function settings(sandbox: CastroSandbox, toml: string): void {
 }
 
 describe("handoffs", () => {
-	test("/handoff carries the work on in a continued session, from the task state, the handoff and the last exchange", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("/handoff carries the work on in a continued session, from the task state, the handoff and the last exchange", async ({
+		sandbox,
+	}) => {
 		const project = repository(sandbox, "feat/login");
 		const results = join(sandbox.root, "results.jsonl");
 		const model = scriptedModel(sandbox, [
@@ -159,9 +159,9 @@ describe("handoffs", () => {
 		}
 	});
 
-	test("hand off on their own as a run ends past the threshold, cutting a long last message in the middle", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("hand off on their own as a run ends past the threshold, cutting a long last message in the middle", async ({
+		sandbox,
+	}) => {
 		settings(sandbox, "[handoff]\nthreshold = 40_000\n");
 		const model = scriptedModel(sandbox, [{ text: "Read it all." }, { text: HANDOFF }, { text: "Done." }]);
 		const log = Array.from({ length: 4000 }, (_, i) => `Line ${i} of the build log, which goes on and on`).join("\n");
@@ -194,9 +194,9 @@ describe("handoffs", () => {
 		}
 	});
 
-	test("cancel with Esc during the handoff's turn, and a message sent meanwhile goes to the session that goes on", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("cancel with Esc during the handoff's turn, and a message sent meanwhile goes to the session that goes on", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [
 			{ text: "Hi." },
 			// The handoff's turn, which Esc stops.
@@ -249,9 +249,9 @@ describe("handoffs", () => {
 });
 
 describe("a handoff's background commands", () => {
-	test("carry on into the continued session, which hears of their end, even one that ends during the handoff's turn", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("carry on into the continued session, which hears of their end, even one that ends during the handoff's turn", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [
 			{ toolCalls: [{ name: "bash", arguments: { command: "sleep 1 && echo built", run_in_background: true } }] },
 			{ text: "Started the build." },
@@ -281,9 +281,9 @@ describe("a handoff's background commands", () => {
 });
 
 describe("briefings", () => {
-	test("tell a new session of the open tasks, the sessions that did something and the open ideas", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("tell a new session of the open tasks, the sessions that did something and the open ideas", async ({
+		sandbox,
+	}) => {
 		const project = repository(sandbox, "docs/notes");
 		const results = join(sandbox.root, "results.jsonl");
 		const first = scriptedModel(sandbox, [
@@ -329,9 +329,7 @@ describe("briefings", () => {
 });
 
 describe("compaction", () => {
-	test("keeps the task state rather than a summary of its own, as the safety net", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("keeps the task state rather than a summary of its own, as the safety net", async ({ sandbox }) => {
 		repository(sandbox, "feat/compact");
 		settings(sandbox, "[handoff]\nautomatic = false\n");
 		// A window this small for pi's compaction makes every run overflow it.
