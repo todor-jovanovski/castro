@@ -147,7 +147,10 @@ export class CastroSandbox {
 		return { responses, stderr };
 	}
 
-	/** Starts castro in a terminal, as you would. */
+	/**
+	 * Starts castro in a terminal, as you would. A test types once Castro's footer shows "ctx": pi's own footer and the
+	 * loaded resources show while startup goes on, when pi puts a message sent back into the editor.
+	 */
 	startTerminal(args: string[], { env }: Pick<RunOptions, "env"> = {}): TerminalSession {
 		return TerminalSession.start(process.execPath, [this.#launcher, ...args], {
 			cwd: this.cwd,

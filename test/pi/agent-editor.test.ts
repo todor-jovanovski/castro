@@ -174,7 +174,7 @@ describe("the agent and the editor", () => {
 			env: { ...model.env, TERM_PROGRAM: "herdr" },
 		});
 		try {
-			await agent.waitForScreen("test-extension.ts", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("Look\r");
 			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
 			const links = agent

@@ -104,7 +104,7 @@ describe("accounts", () => {
 		const model = scriptedModel(sandbox, [{ text: "From the work key." }, { text: "Still the work key." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("scripted", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("/login castro-test\r");
 			await agent.waitForScreen("You have an account at Castro test");
 			agent.write("\x1b[B\r");
@@ -151,7 +151,7 @@ describe("accounts", () => {
 
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("scripted", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("/account\r");
 			await agent.waitForScreen("castro-test-2: Castro test, API key, in default");
 			agent.write("\x1b[B\r");
