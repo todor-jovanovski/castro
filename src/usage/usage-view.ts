@@ -13,8 +13,10 @@ import type { ProviderLimits } from "./limit-windows.ts";
 /** One subscription you are logged in to, with what is known of its limit windows. */
 export interface UsageEntry {
 	provider: string;
-	/** The provider's name as pi shows it. */
+	/** The account's name, or the provider's, as pi shows it, for a login that is no account. */
 	name: string;
+	/** The provider's name as pi shows it, beside an account's name. */
+	service?: string;
 	limits?: ProviderLimits;
 	/** Whether its usage endpoint is being asked. */
 	refreshing: boolean;
@@ -54,9 +56,9 @@ export function usageLines(entries: readonly UsageEntry[], now: number): string[
 			(window) =>
 				`${window.label} ${Math.round(window.used)}%${window.resetsAt === undefined ? "" : ` (resets ${resetText(window.resetsAt, now)})`}`,
 		);
-		const plan = entry.limits?.plan ? ` (${entry.limits.plan})` : "";
+		const about = [entry.service, entry.limits?.plan].filter(Boolean).join(", ");
 		const what = windows.length > 0 ? windows.join(", ") : (entry.note?.text ?? "no numbers yet");
-		return `${entry.name}${plan}: ${what}`;
+		return `${entry.name}${about ? ` (${about})` : ""}: ${what}`;
 	});
 }
 
@@ -175,6 +177,7 @@ export class UsageView implements Component {
 		for (const entry of this.#entries) {
 			lines.push("");
 			const name = paint.style(entry.name, { fg: text, bold: true });
+			const service = entry.service ? paint.fg(subtle, ` · ${entry.service}`) : "";
 			const plan = entry.limits?.plan ? paint.fg(subtle, ` · ${entry.limits.plan}`) : "";
 			const limited = entry.limits?.limited ? paint.fg(love, " · limit reached") : "";
 			const status = entry.refreshing
@@ -183,7 +186,7 @@ export class UsageView implements Component {
 					? paint.fg(muted, `${ago(entry.limits.updated, now)} ago`)
 					: "";
 			const here = entry.current ? `${paint.fg(gold, "this session")}${status ? paint.fg(muted, " · ") : ""}` : "";
-			const left = ` ${name}${plan}${limited}`;
+			const left = ` ${name}${service}${plan}${limited}`;
 			const right = `${here}${status}`;
 			lines.push(`${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`);
 			const windows = entry.limits?.windows ?? [];

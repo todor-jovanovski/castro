@@ -4,6 +4,8 @@
 // handoff and your last exchange. pi lets only a command start a session, so an automatic handoff sends /handoff as a
 // message, which pi runs. Esc during the handoff's turn cancels it, and a message you send meanwhile goes to the
 // continued session, or back into the message editor if there is none. A background command's end waits for it too.
+// Moving a session with a large context to another account hands off too, and the continued session goes on with the
+// account; a switch whose handoff does not happen moves this session itself.
 // Compaction stays as the safety net for a run that overflows, its summary built from the task state.
 // What must outlive the runtime pi rebuilds as it replaces the session lives at module level.
 import { type AssistantMessage, getPromptCacheTtlMs, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
@@ -30,6 +32,7 @@ import {
 	idleHandoffTimes,
 	renderHandoffFile,
 	tokensText,
+	worthRenewing,
 } from "../handoffs/handoff.ts";
 import { handoffFile } from "../handoffs/handoff-file.ts";
 import { shortSessionId } from "../history/briefing.ts";
@@ -38,7 +41,7 @@ import { digestOf, factsText, textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, settingsFile } from "../settings.ts";
 import { backgroundCommands } from "./background-tools.ts";
-import { limitsModel } from "./routed-model.ts";
+import { limitsModel, type Model } from "./routed-model.ts";
 import { taskSession } from "./task-session.ts";
 
 type Phase = "idle" | "queued" | "turn" | "switching";
@@ -51,6 +54,7 @@ interface HeldMessage {
 interface RequestDetails {
 	reason: HandoffReason;
 	tokens?: number;
+	account?: string;
 }
 
 export interface HandoffMessageDetails {
@@ -58,6 +62,14 @@ export interface HandoffMessageDetails {
 	reason: HandoffReason;
 	tokens?: number;
 	file?: string;
+	account?: string;
+}
+
+/** What a handoff Castro starts itself is for: why, and for a switch, the model and account the continued session takes. */
+interface HandoffRequest {
+	reason: HandoffReason;
+	awayMinutes?: number;
+	switchTo?: { model: Model; account: string };
 }
 
 const shared: {
@@ -68,7 +80,7 @@ const shared: {
 	warned: string;
 	phase: Phase;
 	/** What the next /handoff is for, when Castro sends it; you typing it asks for one. */
-	next?: { reason: HandoffReason; awayMinutes?: number };
+	next?: HandoffRequest;
 	/** Messages you sent during the handoff's turn, for the continued session. */
 	held: HeldMessage[];
 	/** Whether the handoff's turn was stopped, as with Esc. */
@@ -145,17 +157,44 @@ function lastAssistant(branch: readonly SessionEntry[], from: number): Assistant
 	return undefined;
 }
 
-/** Sends /handoff for a handoff Castro starts itself, when the session is idle and nothing waits on you. */
-function dispatch(reason: HandoffReason, awayMinutes?: number): void {
+/**
+ * Sends /handoff for a handoff Castro starts itself, when the session is idle, nothing waits on you and no other is on
+ * its way; says whether it did.
+ */
+function dispatch(request: HandoffRequest): boolean {
 	const { pi, ctx } = shared;
-	if (!pi || !ctx || shared.phase !== "idle" || ctx.mode !== "tui") return;
-	if (!ctx.isIdle() || ctx.hasPendingMessages() || shared.dialogs > 0) return;
-	shared.next = { reason, awayMinutes };
-	log(
-		"handoff",
-		`handing off on its own, ${reason === "idle" ? "before an idle session's cache expires" : "past the threshold"}`,
-	);
+	if (!pi || !ctx || shared.phase !== "idle" || shared.next || ctx.mode !== "tui") return false;
+	if (!ctx.isIdle() || ctx.hasPendingMessages() || shared.dialogs > 0) return false;
+	shared.next = request;
+	const why =
+		request.reason === "idle"
+			? "before an idle session's cache expires"
+			: request.reason === "switch"
+				? `to move to ${request.switchTo?.account}`
+				: "past the threshold";
+	log("handoff", `handing off on its own, ${why}`);
 	pi.sendUserMessage("/handoff", { expandPromptTemplates: true });
+	return true;
+}
+
+/**
+ * Whether moving the session to another account hands off: while handoffs are automatic, when its context is worth
+ * renewing before the prompt cache a switch loses, as before an idle session's cache expires.
+ */
+export function switchHandsOff(ctx: ExtensionContext): boolean {
+	const { automatic, threshold, idleThreshold } = shared.settings.handoff;
+	const usage = ctx.getContextUsage();
+	if (!automatic || ctx.mode !== "tui" || !usage || usage.tokens === null) return false;
+	return worthRenewing({
+		tokens: usage.tokens,
+		idleThreshold,
+		threshold: effectiveThreshold(threshold, usage.contextWindow),
+	});
+}
+
+/** Hands off to a continued session on another account's model; says whether the handoff could start now. */
+export function handOffToAccount(model: Model, account: string): boolean {
+	return dispatch({ reason: "switch", switchTo: { model, account } });
 }
 
 function disarmIdle(): void {
@@ -196,7 +235,7 @@ function idleExpiring(): void {
 		threshold: effectiveThreshold(threshold, usage.contextWindow),
 		typing: ctx.ui.getEditorText().trim() !== "",
 	});
-	if (due) dispatch("idle", Math.round((now - settledAt) / 60_000));
+	if (due) dispatch({ reason: "idle", awayMinutes: Math.round((now - settledAt) / 60_000) });
 }
 
 /** Your last message and the agent's last answer before the handoff's turn, if there were any. */
@@ -259,6 +298,15 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 		ctx.ui.notify("No model is chosen to write the handoff.", "warning");
 		return;
 	}
+	const switchTo = asked?.switchTo;
+	// The continued session goes on with the model it had, or the one of the account it moves to.
+	const nextModel = switchTo?.model ?? model;
+	/** Moves this session to the account a switch was for, when its handoff does not happen; says how it goes on. */
+	const goesOn = async (): Promise<string> => {
+		if (!switchTo || shared.pi !== pi) return "this session goes on";
+		const moved = await pi.setModel(switchTo.model).catch(() => false);
+		return moved ? `this session goes on with ${switchTo.account}` : "this session goes on";
+	};
 	shared.phase = "queued";
 	let switched = false;
 	try {
@@ -280,6 +328,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 			tokens,
 			task: task?.name,
 			focus,
+			account: switchTo?.account,
 		};
 		shared.phase = "turn";
 		shared.turnAborted = false;
@@ -293,11 +342,12 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					tokens,
 					threshold: handoffLimit(usage?.contextWindow) ?? shared.settings.handoff.threshold,
 					awayMinutes: asked?.awayMinutes,
+					account: switchTo?.account,
 					focus,
 					hasTask: !!task,
 				}),
 				display: true,
-				details: { reason, tokens },
+				details: { reason, tokens, account: switchTo?.account },
 			},
 			{ triggerTurn: true },
 		);
@@ -316,7 +366,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					? "The handoff was cancelled"
 					: `The handoff failed: ${answer?.errorMessage ?? "the agent wrote no handoff"}`;
 			log("handoff", why);
-			ctx.ui.notify(`${why}; this session goes on.`, shared.turnAborted ? "info" : "warning");
+			ctx.ui.notify(`${why}; ${await goesOn()}.`, shared.turnAborted ? "info" : "warning");
 			ended();
 			shared.idle.settledAt = Date.now();
 			armIdle(ctx);
@@ -362,7 +412,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					HANDOFF_MESSAGE,
 					continuedMessage(source, handoff, facts, exchange),
 					true,
-					{ from: source.id, reason, tokens, file },
+					{ from: source.id, reason, tokens, file, account: switchTo?.account },
 				);
 				if (user) {
 					const note = images ? "\n\n[An image was attached, which the session carried on from keeps.]" : "";
@@ -387,8 +437,12 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 				switched = true;
 				// The model and thinking level carry on before anything starts a run in the continued session.
 				const nextPi = shared.pi;
-				if (nextPi && (next.model?.provider !== model.provider || next.model?.id !== model.id)) {
-					await nextPi.setModel(model).catch(() => false);
+				if (nextPi && (next.model?.provider !== nextModel.provider || next.model?.id !== nextModel.id)) {
+					const moved = await nextPi.setModel(nextModel).catch(() => false);
+					if (!moved && switchTo) {
+						log("handoff", `the continued session could not move to ${switchTo.account}`);
+						shared.ctx?.ui.notify(`The continued session could not move to ${switchTo.account}.`, "warning");
+					}
 				}
 				if (nextPi && nextPi.getThinkingLevel() !== thinking) nextPi.setThinkingLevel(thinking);
 				ended();
@@ -402,13 +456,16 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 		});
 		if (result.cancelled) {
 			log("handoff", "another extension kept the session, so it did not hand off");
-			ctx.ui.notify("Another extension kept this session, so it goes on.", "warning");
+			ctx.ui.notify(`Another extension kept this session, so ${await goesOn()}.`, "warning");
 			ended();
 			restoreHeld(ctx);
 		}
 	} catch (error) {
 		log("handoff", `handing off failed: ${(error as Error).message}`);
-		if (!switched && shared.pi === pi) ctx.ui.notify(`Handing off failed: ${(error as Error).message}`, "error");
+		if (!switched && shared.pi === pi) {
+			const how = switchTo ? `; ${await goesOn()}` : "";
+			ctx.ui.notify(`Handing off failed: ${(error as Error).message}${how}`, "error");
+		}
 	} finally {
 		// The paths above that end the handoff themselves leave it idle; any other, as an error, ends it here.
 		if (!switched && (shared.phase as Phase) !== "idle") {
@@ -419,7 +476,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 }
 
 /** Why a session hands off, as its handoff's turn and the continued session show it. */
-function whyText(reason: HandoffReason, tokens: number | undefined): string {
+function whyText(reason: HandoffReason, tokens: number | undefined, account?: string): string {
 	switch (reason) {
 		case "threshold":
 			return `${tokens === undefined ? "" : `at ${tokensText(tokens)} tokens, `}past the threshold`;
@@ -427,19 +484,23 @@ function whyText(reason: HandoffReason, tokens: number | undefined): string {
 			return "as you asked";
 		case "idle":
 			return "while you were away, before the prompt cache expired";
+		case "switch":
+			return `to move to ${account ?? "another account"}`;
 	}
 }
 
 export function handoffs(pi: ExtensionAPI): void {
 	pi.registerMessageRenderer<RequestDetails>(HANDOFF_REQUEST, (message, options, theme) => {
 		const details = message.details;
-		const head = `${theme.fg("accent", "◆")} ${theme.fg("text", "Handing off…")}${details ? ` ${theme.fg("dim", whyText(details.reason, details.tokens))}` : ""}`;
+		const head = `${theme.fg("accent", "◆")} ${theme.fg("text", "Handing off…")}${details ? ` ${theme.fg("dim", whyText(details.reason, details.tokens, details.account))}` : ""}`;
 		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
 	});
 	pi.registerMessageRenderer<HandoffMessageDetails>(HANDOFF_MESSAGE, (message, options, theme) => {
 		const details = message.details;
 		const from = details ? ` from ${shortSessionId(details.from)}` : "";
-		const why = details ? ` ${theme.fg("dim", `· handed off ${whyText(details.reason, details.tokens)}`)}` : "";
+		const why = details
+			? ` ${theme.fg("dim", `· handed off ${whyText(details.reason, details.tokens, details.account)}`)}`
+			: "";
 		const head = `${theme.fg("accent", "◆")} ${theme.fg("muted", `handoff${from}`)}${why}`;
 		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
 	});
@@ -506,7 +567,7 @@ export function handoffs(pi: ExtensionAPI): void {
 		armIdle(ctx);
 		if (event.aborted || ctx.mode !== "tui" || !pastThreshold(ctx)) return;
 		// Once pi has settled, on a clean stack, as /handoff replaces the session.
-		setImmediate(() => dispatch("threshold"));
+		setImmediate(() => dispatch({ reason: "threshold" }));
 	});
 
 	// Compaction, the safety net for a run that overflows, keeps the task state rather than a summary of its own.

@@ -9,6 +9,7 @@ import { currentSection, herdrConfigPath, herdrSection, herdrTakenKeys, withSect
 import { parseKeymapFile } from "./keymap-file.ts";
 import { keyId } from "./keys.ts";
 import { NO_LAYERS, resolveKeymap } from "./resolve.ts";
+import { STARTER_KEYMAP } from "./starter.ts";
 
 const section = (file = "") => {
 	const written = herdrSection(resolveKeymap(parseKeymapFile(file, "keymap.toml"), NO_LAYERS));
@@ -33,6 +34,7 @@ describe("herdrSection", () => {
 			expect.objectContaining({ key: ["ctrl+alt+n", "ctrl+alt+shift+o"], command: "castro.go-to-file" }),
 			expect.objectContaining({ key: ["ctrl+alt+t"], command: "castro.search-everywhere" }),
 			expect.objectContaining({ key: ["ctrl+alt+s"], command: "castro.sessions" }),
+			expect.objectContaining({ key: ["ctrl+alt+shift+m"], command: "castro.switch-account" }),
 		]);
 		const lines = text.split("\n");
 		expect(lines[0]).toBe("[[keys.command]]");
@@ -40,10 +42,26 @@ describe("herdrSection", () => {
 		expect(lines.at(-1)).toBe("# Castro's global shortcuts: end.");
 	});
 
+	it("calls only actions the herdr plugin has, one for each global action", () => {
+		const manifest = parse(readFileSync(join(import.meta.dirname, "../../herdr-plugin/herdr-plugin.toml"), "utf8")) as {
+			actions: { id: string }[];
+		};
+		const actions = manifest.actions.map((action) => action.id);
+		for (const { name } of STARTER_KEYMAP.global) expect(actions, name).toContain(name);
+	});
+
 	it("is none when no global action has keys", () => {
 		const none =
 			"[global]\n" +
-			["switch-editor-agent", "open-editor-beside", "go-to-file", "search-everywhere", "find-in-files", "sessions"]
+			[
+				"switch-editor-agent",
+				"open-editor-beside",
+				"go-to-file",
+				"search-everywhere",
+				"find-in-files",
+				"sessions",
+				"switch-account",
+			]
 				.map((name) => `${name} = []`)
 				.join("\n");
 		expect(herdrSection(resolveKeymap(parseKeymapFile(none, "keymap.toml"), NO_LAYERS))).toBeUndefined();

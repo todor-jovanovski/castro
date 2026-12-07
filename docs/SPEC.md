@@ -263,6 +263,7 @@ Memory loads once at session start and does not change mid-session, so the provi
   When it stops and the context is past a size worth renewing, 100k tokens by default, a setting, Castro hands off just before the cache expires, about 30 to 35 minutes after the last run, so writing the handoff reads the cache cheaply and your next message starts small.
   Below that size the saving is small and the whole context worth more, so the session stays as it is; nor does a frozen session hand off, nor one whose question waits on you, nor one you have typed a message into without sending it, nor one whose cache pi does not keep warm, since it then expires 5 minutes after the last run, too soon to take you for away: Castro takes you for away when the cache expires at least 20 minutes after the last run, as an hour-long cache, which pi does not warm while idle, does too.
   The continued session says on top that it was handed off while you were away, before the prompt cache expired.
+- Moving a session to another account loses its prompt cache as its expiry does, so past the same size Castro hands off instead, writing the handoff on the account whose cache holds the context, and the continued session goes on with the new account.
 
 ### Frozen sessions
 
@@ -413,7 +414,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 - Castro's own parts of the terminal UI draw in Rosé Pine, the editor's colorscheme, in its main variant on a dark terminal and its dawn variant on a light one; pi's transcript keeps pi's theme, which by default takes the terminal's own colors.
 - The agent has Castro's header, unless pi's `quietStartup` is on: Castro's wordmark, with its version, pi's, and pi's keys for the commonest actions, and the rest on pi's expand key.
-- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, how many of its commands run in the background, and its model and thinking level, with its provider where several have models, the model a virtual model routed the last request to, and pi's xp flag when its experimental features are on; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
+- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, how many of its commands run in the background, and its model and thinking level, with its account, or else its provider where several have models, the model a virtual model routed the last request to, and pi's xp flag when its experimental features are on; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
   It drops parts as the terminal narrows, the spend first, then the reset times and the bars, and the working indicator is a spinner in Castro's colors.
 - Changes move rather than jump: the meters glide to each new number and fill from empty as they first appear, the wordmark is crossed by a band of light once at startup, another session that starts waiting, or another command in the background, fades into the footer, and in the orchestrator a session's state flashes as it changes, a new session fades in, the selection brightens as it moves, a working session's spinner turns and a waiting session's mark breathes.
   Frames run only while something moves, at about 30 a second, or 12 for a spinner, and stop once it settles, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
@@ -428,10 +429,13 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   A provider's first login keeps pi's id of the provider, such as `anthropic`, and the others are numbered, such as `anthropic-2`, never reusing an id an account had.
   A login Castro did not make, as one `castro import` brings, joins the default list as you had it before lists existed.
 - A key from an environment variable or `models.json` is an account too, named after where it comes from, such as `ANTHROPIC_API_KEY` or `models.json: openrouter`, usable only where a list names it and never through pi's own provider for the service; a key no list names is told once as an agent starts.
-- A new session takes the first account in its list at its model's provider, and keeps its account until you choose another.
+- A new session takes the first account in its list at its model's provider, the default model's unless castro was started with `--model`, and keeps its account until you choose another.
   A resumed session keeps its account if the list still names it, and otherwise takes the first listed account at its provider, or asks when there is none.
-- `/model`, its key and a global shortcut list the models under each listed account, and picking one under another account moves the session to that account.
-  The switch takes effect at once while the agent is idle and at the end of the turn while it runs, and past the handoff threshold Castro hands off to a continued session on the new account instead.
+- `/model`, pi's model key, Ctrl+L, and the global shortcut to switch account open Castro's picker in place of pi's: a row for each model under each listed account, with the account's provider and kind, a subscription or an API key, and a subscription's limit window closest to running out.
+  The session's model comes first, on its account and then on the others, so the same model on another account is one key down, then the default model, then the rest by provider; it searches by model, provider and account, Tab shows the session's scoped models, and pi's save key, Ctrl+S, makes the model the default for new sessions, by its provider rather than its account.
+  `/model` followed by a model's id, or its id after its account's name or its provider's id, takes it without the picker.
+- Picking a model under the session's own account changes only the model; one under another account moves the session to that account.
+  The switch takes effect at once while the agent is idle and at the end of the turn while it runs, and when the context is past the size worth renewing that an idle session hands off at, Castro hands off to a continued session on the new account instead; a switch whose handoff does not happen, as when Esc cancels it, moves the session itself.
 - When the current account hits a limit, Castro asks which listed account to continue on, at the same provider or another, through the same picker, or whether to wait for the reset and resume then.
   It never switches on its own.
 - Castro supports the logins pi supports, API keys and subscription logins, but does not ship anything that disguises requests as another product's.
@@ -451,7 +455,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   - Kimi Coding's, `GET https://api.kimi.com/coding/v1/usages`, with its API key, sent only when its models are served from Kimi's own service, with the weekly quota and the 5-hour one.
   One agent asks a provider at a time, by recording that it asked, an answer refused leaves the endpoint alone for 30 minutes and a failure for 10, redirects are refused, and an offline agent never asks.
   A window whose reset has passed shows empty until the provider says otherwise.
-- `/usage` shows the limit windows of every subscription you are logged in to, whatever the provider, over the agent's transcript: each with its plan where the provider tells it, a meter per window, the time already gone in it behind the bar and when it resets, how old the numbers are, and why a subscription has none, as for a provider without a usage endpoint.
+- `/usage` shows the limit windows of every subscription account you are logged in to, whatever the provider, by the account's name beside its provider, over the agent's transcript: each with its plan where the provider tells it, a meter per window, the time already gone in it behind the bar and when it resets, how old the numbers are, and why a subscription has none, as for a provider without a usage endpoint.
   It asks each provider whose numbers are more than a minute old as it opens, r asks all of them again, and outside the interactive mode it prints them as text.
 - The `/model` picker shows every listed account with what is left and when it resets.
 - herdr's sidebar shows each agent's account and usage on its row.

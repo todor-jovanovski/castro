@@ -80,6 +80,9 @@ function sameOrigin(url: string | undefined, expected: string): boolean {
 	}
 }
 
+/** The providers whose subscription comes with an API key rather than a login, as pi's footer counts Kimi Coding's. */
+export const SUBSCRIPTION_KEY_SERVICES: ReadonlySet<string> = new Set(["kimi-coding"]);
+
 /** The usage endpoint of each provider whose subscription logins have one, by pi's id of the provider. */
 export const USAGE_ENDPOINTS: Readonly<Record<string, UsageEndpoint>> = {
 	anthropic: {
