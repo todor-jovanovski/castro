@@ -1,8 +1,10 @@
-import { constants, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { constants, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import type { EditorConnection } from "../../src/editor/rpc.ts";
+import { logFile } from "../../src/log.ts";
 import { TestEditorServer } from "../support/editor-server.ts";
 import { castroNeovim, test } from "./fixtures.ts";
 import { open, waitFor, waitForAttached } from "./language-servers.ts";
@@ -99,7 +101,65 @@ describe("languages", () => {
 			).toBe(false);
 		},
 	);
+
+	test(
+		"A language server that quits unexpectedly starts again in its files, three times in three minutes, but one stopped on purpose stays stopped",
+		INSTALL,
+		async ({ editorServer, editor }) => {
+			const project = join(editorServer.home, "project");
+			mkdirSync(project);
+			writeFileSync(join(project, "pyproject.toml"), '[project]\nname = "sample"\nversion = "0.1.0"\n');
+			writeFileSync(join(project, "main.py"), "print('hi')\n");
+			const buffer = await open(editor, join(project, "main.py"));
+			await waitForAttached(editorServer, editor, buffer, "basedpyright");
+			await waitForAttached(editorServer, editor, buffer, "ruff");
+			await editor.request("nvim_exec_lua", [
+				"_G.said = {} vim.notify = function(message) table.insert(_G.said, message) end",
+				[],
+			]);
+			const said = () => editor.request<string[]>("nvim_exec_lua", ["return _G.said", []]);
+			const clientOf = (name: string) =>
+				editor.request<number | null>("nvim_exec_lua", [
+					`local client = vim.lsp.get_clients({ bufnr = ..., name = '${name}' })[1] return client and client.id`,
+					[buffer],
+				]);
+
+			await editor.request("nvim_exec_lua", ["vim.lsp.get_clients({ name = 'basedpyright' })[1]:stop()", []]);
+			const neovim = await editor.request<number>("nvim_call_function", ["getpid", []]);
+			for (let crash = 1; crash <= 3; crash++) {
+				const before = await clientOf("ruff");
+				process.kill(childNamed(neovim, "ruff"), "SIGKILL");
+				const again = `local client = vim.lsp.get_clients({ bufnr = args[1], name = 'ruff' })[1] return client ~= nil and client.id ~= ${before}`;
+				expect(await waitFor(editor, again, [buffer], 30_000)).toBe(true);
+			}
+			expect(await said()).toContain("ruff quit unexpectedly, so Castro started it again");
+
+			process.kill(childNamed(neovim, "ruff"), "SIGKILL");
+			const leftStopped =
+				"ruff quit unexpectedly again, after starting again 3 times in 3 minutes, so Castro leaves it stopped; :edit starts it in a file";
+			expect(await waitFor(editor, "return vim.list_contains(_G.said, args[1])", [leftStopped], 30_000)).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			expect(await clientOf("ruff")).toBeNull();
+			expect(await clientOf("basedpyright")).toBeNull();
+			const log = readFileSync(logFile(editorServer.home), "utf8");
+			expect(log).toMatch(/editor: ruff quit unexpectedly \(exit code 0, signal 9\)/);
+			expect(log).toMatch(/editor: started ruff again/);
+			expect(log).not.toMatch(/basedpyright quit unexpectedly/);
+
+			// It starts again in a file, as it says.
+			await editor.request("nvim_command", ["edit"]);
+			await waitForAttached(editorServer, editor, buffer, "ruff");
+		},
+	);
 });
+
+/** The process a program started that runs a program of a name. */
+function childNamed(parent: number, name: string): number {
+	const found = spawnSync("/usr/bin/pgrep", ["-P", String(parent), "-x", name], { encoding: "utf8" }).stdout.trim();
+	const pid = Number(found.split("\n")[0]);
+	if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(`No ${name} runs under ${parent}`);
+	return pid;
+}
 
 describe("Tree-sitter parsers beyond the configured languages", () => {
 	test("are compiled the first time a file of their type opens, then highlight it", INSTALL, async () => {

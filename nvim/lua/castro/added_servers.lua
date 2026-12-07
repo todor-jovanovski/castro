@@ -127,6 +127,7 @@ function M.start(name)
         or nil
       local cmd = in_root(vim.lsp.config[lspconfig].cmd, vim.fs.joinpath(result[name], "bin"), env)
       vim.lsp.config(lspconfig, { cmd = cmd, cmd_env = env })
+      require("castro.restarts").watch(lspconfig)
       state[name] = "started"
       vim.lsp.enable(lspconfig)
     end)
