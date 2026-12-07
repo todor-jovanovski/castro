@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-06-green-kendo",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-06-green-kendo/registry.json.zip",
-		"sha256": "9039c8bf150ac015f648d9935fded50796158ccd620662e64fd831fea3c8a09e"
+		"tag": "2026-12-07-real-elbow",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
+		"sha256": "a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132"
 	},
 	"tools": {
 		"roslyn-language-server": {
