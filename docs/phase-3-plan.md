@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: the decisions for steps 1 to 3, per-project accounts, are made; steps 4 to 6, edits and review, are planned in a grilling session of their own once step 3 is built.
+Status: step 1, accounts and account lists, is built; the decisions for steps 2 and 3 are made; steps 4 to 6, edits and review, are planned in a grilling session of their own once step 3 is built.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -44,6 +44,25 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 - A key from an environment variable, such as `ANTHROPIC_API_KEY`, or from `models.json`, is an account of its own, named after where it comes from, such as `ANTHROPIC_API_KEY` or `models.json: openrouter`, usable only where a list names it, and in the default list if you had it before lists existed.
   `/account` shows it, but you cannot rename it or log it out, since Castro does not own it.
   Ignoring such keys once any list exists was the alternative, but a key set on purpose, as by a work repository's `.envrc`, would stop working without a word; using them everywhere, as pi does, breaks ADR-0009's promise for the keys people set by hand.
+
+### How step 1 is built
+
+- Castro keeps the accounts it manages in `~/.castro/accounts.json`: each login's id, the provider it is at and its name, and the ids of accounts you logged out of, which are never given again.
+  A login's credential stays in pi's `auth.json` under its id, which Castro's `/login` writes and its log out removes under the lock pi takes for the file.
+- A provider's first login keeps pi's id of the provider, so the Anthropic login you had stays `anthropic`; the next ones are `anthropic-2` and so on.
+- A key pi finds without a stored login, from an environment variable or `models.json`, gets an id of its own for pi's built-in providers, such as `anthropic-env`, so pi's own `anthropic` never falls back to it.
+  Its account is named after where it comes from, so one key two providers read, such as `OPENCODE_API_KEY`, is one account in the lists.
+- An account's provider wraps pi's provider for the service: it hands the service its requests with the service's own id, since pi-ai treats some providers by their id, as GitHub Copilot's headers, and labels the answers with the account's id, so the session records which account answered.
+  In the transcript it sends, the account's own answers are the service's, and those of pi's own account there are another's, so thinking and its signatures never cross accounts.
+- As pi loads Castro, the accounts' providers stand on pi's providers as pi-ai builds them, so a session recorded on one is restored; as the session starts, Castro takes pi's providers as the runtime composed them, with `models.json` and the catalog pi fetches, builds the accounts' providers on those, and replaces pi's own provider for a service with one that offers no models and resolves nothing where its login is not listed, or where it would fall back to a key.
+  It gives pi's provider back as pi reloads its extensions, so the next load finds it as pi made it.
+- The first time Castro runs with accounts, every login and key you had becomes an account in the default list, which it writes into `config.toml`.
+  A login it did not make, as one `castro import` brings, joins the default list too, as you had it before lists existed; a key that appears later does not, and an agent says once that no list names it.
+- Castro takes `/login` and `/logout` over in the message editor's submit, which also takes them as autocomplete completes them, and on Enter while the session still starts; `/logout` logs out one of your logins, as `/account` does.
+- `/login` uses pi's own login dialog, so a subscription login opens the browser and a key is entered as in pi.
+  It suggests a new login's name from what the provider says of it: the email's domain, or `personal` for a mail provider's, and the plan, as `company-max`, from Anthropic's profile endpoint, which Claude Code reads, or a Codex login's token; otherwise the provider's id.
+- Locking an account needs the session to move off it, so the session's account rules of step 2 come with step 1: a new session moves to the listed account at its model's provider without a word, a resumed one is told, and asked when its provider has no listed account.
+- While `config.toml` cannot be read, no account is usable, since which are listed is unknown.
 
 ## 2. Switching
 

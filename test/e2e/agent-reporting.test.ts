@@ -40,6 +40,8 @@ async function installCastroWithScriptedModel(herdr: TestHerdr): Promise<void> {
 	const agentDir = join(herdr.home, ".castro", "agent");
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	copyFileSync(TEST_EXTENSION, join(agentDir, "extensions", "castro-test.ts"));
+	// The scripted provider's key, as a login stores it, as scriptedModel stores it for the pi tests.
+	writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ "castro-test": { type: "api_key", key: "scripted" } }));
 }
 
 async function newPane(herdr: TestHerdr): Promise<string> {

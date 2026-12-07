@@ -23,7 +23,22 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 		global.castroTestScript ??= { steps: JSON.parse(readFileSync(scriptPath, "utf8")) as ScriptStep[], next: 0 };
 		const script = global.castroTestScript;
 		const faux = fauxProvider({ provider: "castro-test", models: [{ id: "scripted", name: "Castro test script" }] });
-		pi.registerProvider(faux.provider);
+		// A key you log in with, as a provider's API key: stored, the way scriptedModel stores one, or entered at /login.
+		pi.registerProvider({
+			...faux.provider,
+			name: "Castro test",
+			auth: {
+				apiKey: {
+					name: "Castro test key",
+					login: async (interaction) => ({
+						type: "api_key",
+						key: await interaction.prompt({ type: "secret", message: "Enter the Castro test key" }),
+					}),
+					resolve: async ({ credential }) =>
+						credential?.key ? { auth: { apiKey: credential.key }, source: "stored credential" } : undefined,
+				},
+			},
+		});
 		faux.setResponses(
 			script.steps.map(() => () => {
 				const step = script.steps[script.next++];

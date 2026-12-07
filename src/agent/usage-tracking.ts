@@ -26,6 +26,7 @@ import {
 	USAGE_ENDPOINTS,
 	type UsageLogin,
 } from "../usage/usage-endpoints.ts";
+import { serviceOf } from "./accounts/known-accounts.ts";
 import { isVirtualModel, limitsModel, type Model } from "./routed-model.ts";
 
 const home = homedir();
@@ -79,7 +80,7 @@ const SUBSCRIPTION_API_KEYS = new Set(["kimi-coding"]);
 /** Whether you are logged in to a provider with a subscription, whose limit windows Castro shows. */
 export function hasSubscription(ctx: ExtensionContext, provider: string): boolean {
 	const registry = ctx.modelRegistry;
-	if (SUBSCRIPTION_API_KEYS.has(provider)) return registry.getProviderAuthStatus(provider).configured;
+	if (SUBSCRIPTION_API_KEYS.has(serviceOf(provider))) return registry.getProviderAuthStatus(provider).configured;
 	return (
 		registry.isUsingOAuth({ provider } as Model) && registry.getProvider(provider)?.auth.oauth?.isSubscription === true
 	);
@@ -120,13 +121,15 @@ const asking = new Map<string, Promise<AskOutcome>>();
  * one request at a time in this agent; offline, it asks nothing.
  */
 export function refreshUsage(ctx: ExtensionContext, provider: string, staleMs = STALE_MS): Promise<AskOutcome> {
-	if (!USAGE_ENDPOINTS[provider]) return Promise.resolve({ learned: false, why: "no endpoint" });
+	const service = serviceOf(provider);
+	if (!USAGE_ENDPOINTS[service]) return Promise.resolve({ learned: false, why: "no endpoint" });
 	if (piRunsOffline() || !hasSubscription(ctx, provider)) return Promise.resolve({ learned: false, why: "no login" });
 	const running = asking.get(provider);
 	if (running) return running;
 	const ask = askUsageEndpoint({
 		home,
 		provider,
+		service,
 		login: loginOf(ctx, provider),
 		userAgent: `castro/${thisBuild()}`,
 		staleMs,

@@ -1,5 +1,6 @@
 import { main } from "@earendil-works/pi-coding-agent";
 import { rewritePiHelp } from "../cli/help.ts";
+import { accountsExtension } from "./accounts/accounts-extension.ts";
 import { castroExtension } from "./castro-extension.ts";
 import { useCastrosNpm } from "./castro-npm.ts";
 import { useCastrosPackageFolders } from "./castro-package-folders.ts";
@@ -15,9 +16,11 @@ export async function runPi(args: string[]): Promise<void> {
 	watchPackageInstalls();
 	pointPackagesAtCastro();
 	if (args.includes("--help") || args.includes("-h")) rewritePiHelp();
-	// Built in, so left out of pi's list of loaded extensions.
+	// Built in, so left out of pi's list of loaded extensions. The accounts come first, so the session is on an account
+	// its folder lists before the rest of Castro reads its model.
 	await main(args, {
 		extensionFactories: [
+			{ name: "castro-accounts", factory: accountsExtension, hidden: true },
 			{ name: "castro", factory: castroExtension, hidden: true },
 			{ name: "castro-commands", factory: commandsInCallersEnvironment, hidden: true, replaceable: true },
 		],

@@ -16,6 +16,9 @@ A process makes only the accounts its folder's list names usable: every other ac
 
 - Account ids are never reused, since old sessions name them.
 - pi treats a switch between two accounts as one between providers, and drops what only the previous one can take, such as signed thinking blocks.
-- An extension cannot replace pi's built-in `/model` and `/login`, so Castro takes them over, with the model key, through raw terminal input, as it does for Down in an empty message editor.
+- An extension cannot replace pi's built-in `/model` and `/login`, so Castro takes them over in the message editor's submit, which it reaches through raw terminal input, as it does for Down in an empty message editor, and the model key through raw terminal input.
+- pi-ai treats some providers by their id, as GitHub Copilot's headers, so an account's provider hands the service its requests under the service's own id and labels the answers with the account's; in the transcript it sends, the account's own answers are the service's, and those of pi's own account there are another's.
+- pi's own provider for a service is locked as the session starts, not as pi loads Castro: replacing it at load would hide the provider as the runtime composed it, with `models.json` and the catalog pi fetches, which the accounts' providers stand on.
+  Castro gives it back as pi reloads its extensions into the same runtime.
 - Wrapping relies on pi-ai's provider interface, which the gate on pi upgrades tests (ADR-0004).
 - A key from the environment or `models.json` is an account of its own too, resolved only by its own provider, so the provider it would otherwise fall back to never reaches it.

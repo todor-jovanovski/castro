@@ -24,15 +24,41 @@ export interface HistorySettings {
 	deleteSessionsAfterMonths?: number;
 }
 
+/** One folder's account list, by the folder as the file writes it, such as "~/projects/work". */
+export interface FolderAccountList {
+	folder: string;
+	accounts: string[];
+}
+
+export interface AccountListSettings {
+	/** The default account list, by account name; unset until Castro first writes it. */
+	default?: string[];
+	/** The lists of folders, in the file's order. */
+	folders: FolderAccountList[];
+}
+
 export interface Settings {
 	handoff: HandoffSettings;
 	history: HistorySettings;
+	accounts: AccountListSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
 	handoff: { automatic: true, threshold: 300_000, idleThreshold: 100_000 },
 	history: { indexMonths: 12 },
+	accounts: { folders: [] },
 };
+
+/** The table of config.toml that holds the account lists. */
+export const ACCOUNTS_TABLE = "accounts";
+
+/** The comments under the account lists' table header, which Castro writes with the table. */
+export const ACCOUNTS_COMMENTS = [
+	"# The accounts each folder may use, by name, in order of preference. The nearest folder with a list wins, matching a",
+	"# project's main checkout, and a folder without one uses the default list. /login and /account write these lists.",
+	'# default = ["anthropic"]',
+	'# "~/projects/work" = ["work-claude"]',
+];
 
 /** The least a threshold may be, which catches one written in thousands, as 300 for 300k, that would hand off every run. */
 export const LEAST_THRESHOLD = 10_000;
@@ -66,6 +92,9 @@ export function settingsTemplate(): string {
 		"# deletes older ones with their handoffs, but never an open session's.",
 		"# delete-sessions-after-months = 24",
 		"",
+		`[${ACCOUNTS_TABLE}]`,
+		...ACCOUNTS_COMMENTS,
+		"",
 	].join("\n");
 }
 
@@ -81,6 +110,8 @@ export interface ReadSettings {
 	settings: Settings;
 	/** What is wrong in the file, each naming where, for a warning. */
 	problems: string[];
+	/** Set when the file is there but cannot be read as TOML, so what it says, such as its account lists, is unknown. */
+	unreadable?: true;
 }
 
 /** Your settings over Castro's defaults; a file that is missing holds no changes. */
@@ -90,7 +121,7 @@ export function readSettings(home: string = homedir()): ReadSettings {
 		text = readFileSync(settingsFile(home), "utf8");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { settings: DEFAULT_SETTINGS, problems: [] };
-		return { settings: DEFAULT_SETTINGS, problems: [`cannot be read: ${(error as Error).message}`] };
+		return { settings: DEFAULT_SETTINGS, problems: [`cannot be read: ${(error as Error).message}`], unreadable: true };
 	}
 	return parseSettings(text);
 }
@@ -106,28 +137,39 @@ export function parseSettings(text: string): ReadSettings {
 	} catch (error) {
 		if (error instanceof TomlError) {
 			const problem = `line ${error.line}, column ${error.column}: ${error.message.split("\n")[0]}`;
-			return { settings: DEFAULT_SETTINGS, problems: [`${problem}; Castro uses its defaults`] };
+			return { settings: DEFAULT_SETTINGS, problems: [`${problem}; Castro uses its defaults`], unreadable: true };
 		}
 		throw error;
 	}
 	const problems: string[] = [];
 	const handoff = { ...DEFAULT_SETTINGS.handoff };
 	const history: HistorySettings = { ...DEFAULT_SETTINGS.history };
+	const accounts: AccountListSettings = { folders: [] };
 	for (const [name, value] of Object.entries(document)) {
-		if (name !== "handoff" && name !== "history") {
-			problems.push(`${name} is not a setting Castro knows`);
+		if (name !== "handoff" && name !== "history" && name !== ACCOUNTS_TABLE) {
+			problems.push(`${name} is not a setting Castro knows; it keeps its default`);
 			continue;
 		}
 		if (!isTable(value)) {
-			problems.push(`${name} should be a table, [${name}]`);
+			problems.push(`${name} should be a table, [${name}]; it keeps its default`);
 			continue;
 		}
 		for (const [key, setting] of Object.entries(value)) {
+			if (name === ACCOUNTS_TABLE) {
+				const problem = readAccountList(accounts, key, setting);
+				if (problem) problems.push(`${name}.${tomlKey(key)} ${problem}; it is left out`);
+				continue;
+			}
 			const problem = name === "handoff" ? readHandoff(handoff, key, setting) : readHistory(history, key, setting);
-			if (problem) problems.push(`${name}.${key} ${problem}`);
+			if (problem) problems.push(`${name}.${key} ${problem}; it keeps its default`);
 		}
 	}
-	return { settings: { handoff, history }, problems: problems.map((problem) => `${problem}; it keeps its default`) };
+	return { settings: { handoff, history, accounts }, problems };
+}
+
+/** A key as TOML writes it: bare when it can be, quoted otherwise. */
+export function tomlKey(key: string): string {
+	return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
 }
 
 function wholeNumber(setting: unknown): number | undefined {
@@ -154,6 +196,21 @@ function readHandoff(handoff: HandoffSettings, key: string, setting: unknown): s
 		default:
 			return "is not a setting Castro knows";
 	}
+}
+
+/**
+ * Reads one account list: the default list, or a folder's, keyed by the folder from your home folder (~/) or from the
+ * root (/). Says what is wrong with it, if anything.
+ */
+function readAccountList(accounts: AccountListSettings, key: string, setting: unknown): string | undefined {
+	if (key !== "default" && !key.startsWith("/") && key !== "~" && !key.startsWith("~/"))
+		return 'is not a folder: a list is the default one or a folder\'s, as "~/projects/work"';
+	if (!Array.isArray(setting) || setting.some((name) => typeof name !== "string" || !name.trim()))
+		return 'should be a list of account names, as ["anthropic"]';
+	const names = [...new Set((setting as string[]).map((name) => name.trim()))];
+	if (key === "default") accounts.default = names;
+	else accounts.folders.push({ folder: key, accounts: names });
+	return undefined;
 }
 
 /** Reads one of the history's settings; says what is wrong with it, if anything. */

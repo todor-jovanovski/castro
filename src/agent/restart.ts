@@ -53,6 +53,11 @@ export function rememberPiArgs(args: readonly string[]): void {
 	piArgs = startedWith(args, process.env);
 }
 
+/** Whether castro was started with --model, which pi gives every session it starts, a resumed one's too. */
+export function startedWithModel(): boolean {
+	return parseArgs(takeAgentDir(piArgs).rest).model !== undefined;
+}
+
 /** pi's --agent-dir, with its value as typed, which pi takes out of its command line before it parses the rest. */
 function takeAgentDir(args: readonly string[]): { agentDir: string[]; rest: string[] } {
 	const rest: string[] = [];
