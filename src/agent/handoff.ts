@@ -24,7 +24,6 @@ import {
 	effectiveThreshold,
 	type HandoffReason,
 	type HandoffSource,
-	handoffFile,
 	handoffFromAnswer,
 	handoffPrompt,
 	idleHandoffDue,
@@ -32,6 +31,7 @@ import {
 	renderHandoffFile,
 	tokensText,
 } from "../handoffs/handoff.ts";
+import { handoffFile } from "../handoffs/handoff-file.ts";
 import { shortSessionId } from "../history/briefing.ts";
 import { HANDOFF_ENTRY, HANDOFF_MESSAGE, HANDOFF_REQUEST, TASK_ENTRY } from "../history/entries.ts";
 import { digestOf, factsText, textOf } from "../history/session-facts.ts";

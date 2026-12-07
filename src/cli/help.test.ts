@@ -21,13 +21,14 @@ describe("castroHelp", () => {
 				"  castro import [--list|--yes]     Bring over what you choose from your pi and Claude Code setups\n" +
 				"  castro editor [<file>[:line]]    Open the editor on this workspace's editor server, starting it if needed, with a file open at its line\n" +
 				"  castro sessions [--list]         Every open session, those waiting for you first, and every open task: go to a session, stop or message it, or start an agent on a task\n" +
+				"  castro history [--all] <words>   Search what this project's sessions said and ran, or with --all every project's, and how to resume each\n" +
 				"  castro idea [--general] [<text>] Note an idea for this project, or for none; without text, write it in the editor\n" +
 				"  castro keys [--list|--remove]    Write Castro's keymap, with your changes in ~/.castro/keymap.toml, into every tool\n" +
 				"  castro doctor                    Check where Castro reaches into other tools, such as its herdr plugin, and fix what drifted",
 		);
 		expect(help).not.toContain("Update pi,");
 		expect(help).toContain(
-			"Show help for install/remove/uninstall/update/rollback/import/editor/sessions/idea/keys/doctor/list/config/auth/mcp",
+			"Show help for install/remove/uninstall/update/rollback/import/editor/sessions/history/idea/keys/doctor/list/config/auth/mcp",
 		);
 		expect(help).toContain("  castro list                      List installed extensions");
 	});

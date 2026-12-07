@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { log } from "../log.ts";
+import { readSettings } from "../settings.ts";
 import { thisPackageDir } from "../setup/castro-package.ts";
 import { type ScanResult, scanSessions } from "./scan.ts";
 
@@ -35,8 +36,10 @@ export function scanInBackground(home: string, sessionsDir: string): Promise<Sca
 
 function scan(home: string, sessionsDir: string): Promise<ScanResult | undefined> {
 	const file = workerFile();
+	// Read as each scan starts, so a change to how long sessions are kept holds from the next search on.
+	const { history } = readSettings(home).settings;
 	if (!file) {
-		return scanSessions({ home, sessionsDir }).catch((error: Error) => {
+		return scanSessions({ home, sessionsDir, history }).catch((error: Error) => {
 			log("history", `the scan of the session files failed: ${error.message}`, home);
 			return undefined;
 		});
@@ -44,7 +47,7 @@ function scan(home: string, sessionsDir: string): Promise<ScanResult | undefined
 	return new Promise((resolve) => {
 		let result: ScanResult | undefined;
 		const worker = new Worker(file, {
-			workerData: { home, sessionsDir },
+			workerData: { home, sessionsDir, history },
 			stdout: true,
 			stderr: true,
 			resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },

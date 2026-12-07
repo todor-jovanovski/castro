@@ -75,9 +75,9 @@ export function emptyDigest(): SessionDigest {
 	return { tasks: [], facts: emptyFacts(), pending: {} };
 }
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
-function isObject(value: unknown): value is Json {
+export function isObject(value: unknown): value is Json {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -85,7 +85,7 @@ function stringOf(value: unknown): string | undefined {
 	return typeof value === "string" && value ? value : undefined;
 }
 
-function timeOf(value: unknown): number | undefined {
+export function timeOf(value: unknown): number | undefined {
 	if (typeof value === "number") return value;
 	if (typeof value !== "string") return undefined;
 	const parsed = Date.parse(value);
@@ -108,7 +108,8 @@ export function promptTitle(text: string): string | undefined {
 	return oneLine(prompt, MAX_TITLE) || undefined;
 }
 
-function argumentsOf(call: Json): Json {
+/** A tool call's arguments, which some providers keep as a JSON string. */
+export function argumentsOf(call: Json): Json {
 	const args = call.arguments;
 	if (isObject(args)) return args;
 	if (typeof args !== "string") return {};

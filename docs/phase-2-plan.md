@@ -1,6 +1,7 @@
 # Phase 2 plan
 
-Status: every decision below is made; steps 1, 2 and 3 are built, and step 4 follows once step 3 has been used daily.
+Status: every decision below is made, and all four steps are built; step 4 came right after step 3, at your request, rather than after a stretch of daily use.
+Phase 2 is done once a full day of work runs through automatic handoffs without pointing an agent at anything.
 
 Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -116,11 +117,25 @@ Tasks come first, since handoffs and compaction are written from the task state,
   `grep` over the session files was the alternative, but it is slow across months of sessions, has no ranking or snippets, and cannot tell your messages from tool output.
 - It must not grow without bound: the index stores only words, skips `read`'s output and thinking, trims other output to its start and end, and keeps 12 months, about 50 to 60 MB a year at your pace, and the agent's context sees at most about 1,500 tokens a search.
   pi's session files are what grows most, 291 MB in two months, about 1.7 GB a year, so `castro doctor` reports their size, and a retention setting, off by default, deletes older ones, since deleting your history is your call.
+- The words are indexed by the scan that already builds the session index, in one pass: each line read adds to its session's digest and, for a session active in the index's months, its words.
+  Your 363 MB of sessions, as step 4 began, parse and index in about 1.5 seconds into a 10 MB index, so the first scan after an update still fits within the briefing's wait, and a later one reads only what the files gained.
+  A second pass for the words was the alternative, to keep the first briefing quick, but measured it would save a second once.
+- The index is SQLite's FTS5 in the session index's file: a contentless table, so it keeps only the words, with Porter stemming, so restart finds restarted, and a table of where each entry is in its file, from which a match's snippet is read.
+  Each session file records whether its words are indexed; one whose last activity leaves the months has its words dropped, and one that comes back into them, as when you raise the setting or resume it, is read again from its start.
+- What is searched, by one reader that also gives the snippets and the turns read back: your messages, without the location line; the agent's text but not its thinking; each tool call's name and short string arguments, which are its commands, paths and queries but not a file's content; the first and last 1,000 characters of each tool's output, but none of `read`'s or `history`'s own; your shell commands; and the handoff a session starts from and the end of each command in the background.
+- Each word you type is quoted, so punctuation is never read as the index's syntax, a "quoted phrase" matches its words in a row, and every word must match; `/history` also matches the start of the last word as you type it.
+- `history search` gives at most 10 matches, at most 3 of a session, the sessions by their latest match, with the session carried on from first and this session left out, as its own turns are in its context; each match names its entry, its kind and a snippet around the longest word searched for.
+  `history read` gives a session's line, facts and handoff, or its last exchange when it did not hand off, or, with an entry, the turns around it, a third before and the rest after, naming the entries before and after from which to read on; each answer stays under about 1,500 tokens.
+  The briefing's sessions and a continued session's message name the tool, so the agent knows where to look.
+- `/history` searches as you type, lists the matches the latest first under their session's when, task and line, at most 5 of a session and 50 sessions, and shows the turns around the selected match in a pane below; tab switches between this project and every project, Enter resumes the session as `/resume` does, or goes to its pane when another agent has it open, rather than opening it twice, and Esc closes it.
+  A list of sessions alone was the alternative, but a session is found by what was said in it, which the snippet and the pane show before you resume it.
+- `castro history <words>` prints the same, at most 20 sessions and 3 matches of each, with the command that resumes each session, and says it is indexing when the first search takes a moment.
 
 ## Settings
 
 - The settings these steps add, the handoff threshold, whether handoffs are automatic, the idle handoff's size, the history index's months and how long session files are kept, live in `~/.castro/config.toml`, Castro's first settings file, holding only what you change from the defaults, as the spec's "Storage" section describes.
   Settings per project wait until there is a need for them.
-- Step 2's are `automatic`, `threshold` and `idle-threshold` in a `[handoff]` table, in kebab-case like the keymap file's `over-vim`, and step 4's go in a `[history]` table beside it.
+- Step 2's are `automatic`, `threshold` and `idle-threshold` in a `[handoff]` table, in kebab-case like the keymap file's `over-vim`, and step 4's are `index-months`, 12 by default, and `delete-sessions-after-months`, unset by default, in a `[history]` table beside it.
+  A session file is deleted by the scan once it has been inactive for that long, with its handoff and its index rows, but never while an agent has it open; `castro doctor` says how much space the session files and the index take, and whether older files are deleted.
   Castro writes the file with only comments, naming each setting and its default, when it is missing, as `castro keys` writes the keymap file, and each session reads it as it starts.
   A key it does not know, or a value of the wrong kind, shows a warning naming it and keeps that setting's default, so a mistake never stops an agent.

@@ -48,7 +48,7 @@ describe("a briefing", () => {
 				"Open tasks, this branch's first, then by when they were last worked on:",
 				"- login 1/2 (branch fix/login, stale, 4w ago): The goal of login",
 				"- checkout (2h ago): The goal of checkout",
-				"Its latest sessions that did something, by id:",
+				"Its latest sessions that did something, by id, which the history tool reads:",
 				"- 1h ago, login: Fixed the login form (01a1639c-ebb9)",
 				"- yesterday: Looked into the cart (01a15f00-aaaa)",
 				"The project has 2 open ideas; the idea tool lists them.",

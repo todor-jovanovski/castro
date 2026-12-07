@@ -17,12 +17,21 @@ export interface HandoffSettings {
 	idleThreshold: number;
 }
 
+export interface HistorySettings {
+	/** How many months of sessions the history index keeps, by when each was last active. */
+	indexMonths: number;
+	/** How many months session files are kept, by when each was last active; older ones are deleted. Never, when unset. */
+	deleteSessionsAfterMonths?: number;
+}
+
 export interface Settings {
 	handoff: HandoffSettings;
+	history: HistorySettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
 	handoff: { automatic: true, threshold: 300_000, idleThreshold: 100_000 },
+	history: { indexMonths: 12 },
 };
 
 /** The least a threshold may be, which catches one written in thousands, as 300 for 300k, that would hand off every run. */
@@ -48,6 +57,14 @@ export function settingsTemplate(): string {
 		`# threshold = ${number(threshold)}`,
 		"# Tokens past which an idle session hands off before its prompt cache expires.",
 		`# idle-threshold = ${number(idleThreshold)}`,
+		"",
+		"[history]",
+		"# How many months of sessions the history index keeps, by when each was last active; older ones are dropped from",
+		"# it, and indexed again from their files if you raise this.",
+		`# index-months = ${DEFAULT_SETTINGS.history.indexMonths}`,
+		"# How many months session files are kept, by when each was last active. Unset, Castro never deletes them; set, it",
+		"# deletes older ones with their handoffs, but never an open session's.",
+		"# delete-sessions-after-months = 24",
 		"",
 	].join("\n");
 }
@@ -95,41 +112,62 @@ export function parseSettings(text: string): ReadSettings {
 	}
 	const problems: string[] = [];
 	const handoff = { ...DEFAULT_SETTINGS.handoff };
+	const history: HistorySettings = { ...DEFAULT_SETTINGS.history };
 	for (const [name, value] of Object.entries(document)) {
-		if (name !== "handoff") {
+		if (name !== "handoff" && name !== "history") {
 			problems.push(`${name} is not a setting Castro knows`);
 			continue;
 		}
 		if (!isTable(value)) {
-			problems.push("handoff should be a table, [handoff]");
+			problems.push(`${name} should be a table, [${name}]`);
 			continue;
 		}
 		for (const [key, setting] of Object.entries(value)) {
-			const where = `handoff.${key}`;
-			switch (key) {
-				case "automatic":
-					if (typeof setting === "boolean") handoff.automatic = setting;
-					else problems.push(`${where} should be true or false`);
-					break;
-				case "threshold":
-				case "idle-threshold": {
-					const tokens = typeof setting === "bigint" ? Number(setting) : setting;
-					if (typeof tokens !== "number" || !Number.isInteger(tokens)) {
-						problems.push(`${where} should be a whole number of tokens, as 300_000`);
-						break;
-					}
-					if (tokens < LEAST_THRESHOLD) {
-						problems.push(`${where} = ${tokens} is below the least, ${LEAST_THRESHOLD} tokens`);
-						break;
-					}
-					if (key === "threshold") handoff.threshold = tokens;
-					else handoff.idleThreshold = tokens;
-					break;
-				}
-				default:
-					problems.push(`${where} is not a setting Castro knows`);
-			}
+			const problem = name === "handoff" ? readHandoff(handoff, key, setting) : readHistory(history, key, setting);
+			if (problem) problems.push(`${name}.${key} ${problem}`);
 		}
 	}
-	return { settings: { handoff }, problems: problems.map((problem) => `${problem}; it keeps its default`) };
+	return { settings: { handoff, history }, problems: problems.map((problem) => `${problem}; it keeps its default`) };
+}
+
+function wholeNumber(setting: unknown): number | undefined {
+	const value = typeof setting === "bigint" ? Number(setting) : setting;
+	return typeof value === "number" && Number.isInteger(value) ? value : undefined;
+}
+
+/** Reads one of the handoff's settings; says what is wrong with it, if anything. */
+function readHandoff(handoff: HandoffSettings, key: string, setting: unknown): string | undefined {
+	switch (key) {
+		case "automatic":
+			if (typeof setting !== "boolean") return "should be true or false";
+			handoff.automatic = setting;
+			return undefined;
+		case "threshold":
+		case "idle-threshold": {
+			const tokens = wholeNumber(setting);
+			if (tokens === undefined) return "should be a whole number of tokens, as 300_000";
+			if (tokens < LEAST_THRESHOLD) return `= ${tokens} is below the least, ${LEAST_THRESHOLD} tokens`;
+			if (key === "threshold") handoff.threshold = tokens;
+			else handoff.idleThreshold = tokens;
+			return undefined;
+		}
+		default:
+			return "is not a setting Castro knows";
+	}
+}
+
+/** Reads one of the history's settings; says what is wrong with it, if anything. */
+function readHistory(history: HistorySettings, key: string, setting: unknown): string | undefined {
+	switch (key) {
+		case "index-months":
+		case "delete-sessions-after-months": {
+			const months = wholeNumber(setting);
+			if (months === undefined || months < 1) return "should be a whole number of months, 1 or more";
+			if (key === "index-months") history.indexMonths = months;
+			else history.deleteSessionsAfterMonths = months;
+			return undefined;
+		}
+		default:
+			return "is not a setting Castro knows";
+	}
 }

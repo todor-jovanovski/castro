@@ -3,7 +3,6 @@
 // session starts with, and compaction's summary built from the task state. All of it stays lean: the agent is asked
 // for at most about 1,500 tokens, an answer past twice that is cut in the middle, and so is each message of your last
 // exchange past about 3,000 tokens, the whole of which stays in the session carried on from.
-import { join } from "node:path";
 import { getCacheWarmingDelayMs } from "@earendil-works/pi-ai";
 import { shortSessionId } from "../history/briefing.ts";
 import { writeFrontMatter } from "../tasks/front-matter.ts";
@@ -178,14 +177,10 @@ export function continuedMessage(
 		`This session carries on from ${from(source)}. Its handoff:`,
 		handoff,
 		...factsSection(facts),
+		`The history tool reads session ${shortSessionId(source.id)} for what this leaves out.`,
 		...(source.focus ? [`The user asked this session to focus on: ${source.focus}`] : []),
 		...(follows ? [follows] : []),
 	].join("\n\n");
-}
-
-/** Where a session's handoff is kept: in the project's folder, by the id of the session that wrote it. */
-export function handoffFile(project: string, sessionId: string): string {
-	return join(project, "handoffs", `${sessionId}.md`);
 }
 
 /** The handoff's file: who wrote it and why, then the handoff and the facts. */

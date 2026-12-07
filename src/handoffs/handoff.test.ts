@@ -55,6 +55,7 @@ describe("a handoff", () => {
 				"## What I was doing\nX",
 				"## What Castro collected",
 				"- Commits: 3f9a1c2 Fix login",
+				"The history tool reads session 01a1639c-ebb9 for what this leaves out.",
 				"The user asked this session to focus on: the release",
 				"The user's last message and your last answer follow, as they were.",
 			].join("\n\n"),
