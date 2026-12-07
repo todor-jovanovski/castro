@@ -15,6 +15,7 @@ import { Paint, palette } from "../tui/palette.ts";
 import { LimitMeters } from "../tui/usage-meters.ts";
 import { SHIMMER_MS, WORDMARK_WIDTH, wordmark } from "../tui/wordmark.ts";
 import { type LimitWindow, mainWindows, readProviderLimits } from "../usage/limit-windows.ts";
+import { serviceOf } from "./accounts/known-accounts.ts";
 import { rememberTui } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { Elsewhere } from "./elsewhere.ts";
@@ -52,7 +53,7 @@ function piKeys(): (id: string) => string {
  * a subscription login, or Kimi Coding's, which is a subscription behind an API key.
  */
 function onSubscription(ctx: ExtensionContext, model: Model): boolean {
-	if (model.provider === "kimi-coding") return true;
+	if (serviceOf(model.provider) === "kimi-coding") return true;
 	return (
 		ctx.modelRegistry.isUsingOAuth(model) &&
 		ctx.modelRegistry.getProvider(model.provider)?.auth.oauth?.isSubscription === true

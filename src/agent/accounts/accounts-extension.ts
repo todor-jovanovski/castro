@@ -1,0 +1,263 @@
+// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md step 1): the accounts' providers, which
+// make pi offer only the accounts the project's list names, the session's account kept to that list, and Castro's
+// /login, /logout and /account. pi skips extension commands named like its own, and matches /login and /logout as the
+// message editor submits them, so Castro takes those over in the editor's submit itself.
+import { homedir } from "node:os";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type Editor, matchesKey } from "@earendil-works/pi-tui";
+import { log } from "../../log.ts";
+import { settingsFile } from "../../settings.ts";
+import { editorHasFocus } from "../agent-tui.ts";
+import { isVirtualModel, type Model } from "../routed-model.ts";
+import { accountCommand, loginCommand, logoutCommand } from "./account-commands.ts";
+import { type AccountEntry, AccountsState } from "./accounts-state.ts";
+import { setKnownAccounts } from "./known-accounts.ts";
+
+/** What the commands need of the agent's accounts. */
+export interface AccountsRuntime {
+	pi: ExtensionAPI;
+	state: AccountsState;
+	/** Reads the accounts again after a change, registers what changed, and keeps the session to its list. */
+	sync(ctx: ExtensionContext): Promise<void>;
+	/** How the list the project uses is called, as "~/projects/work's list" or "the default list". */
+	listLabel(): string;
+}
+
+/** The commands Castro takes from pi's message editor, answered by the session that runs. */
+const taken: { submit?: (ctx: ExtensionContext, command: string, args: string) => void; ctx?: ExtensionContext } = {};
+const wrapped = new WeakMap<Editor, (text: string) => void>();
+
+/** The command a message takes from pi, with what follows it. */
+function takenCommand(text: string): { command: string; args: string } | undefined {
+	const command = /^\/(login|logout)(?:\s+(.*))?$/s.exec(text.trim());
+	return command?.[1] ? { command: command[1], args: command[2]?.trim() ?? "" } : undefined;
+}
+
+/**
+ * Makes the editor's submit hand /login and /logout to Castro, and everything else to pi as before, which also takes
+ * them as autocomplete completes them; says whether your keys go to such an editor.
+ */
+function takeOverSubmit(editor: Editor | undefined): boolean {
+	if (!editor) return false;
+	if (wrapped.get(editor) === editor.onSubmit) return true;
+	const original = editor.onSubmit;
+	const submit = (text: string) => {
+		const taking = takenCommand(text);
+		if (taking && taken.submit && taken.ctx) {
+			taken.submit(taken.ctx, taking.command, taking.args);
+			return;
+		}
+		original?.(text);
+	};
+	editor.onSubmit = submit;
+	wrapped.set(editor, submit);
+	return true;
+}
+
+function lastModelChange(ctx: ExtensionContext): { provider: string; modelId: string } | undefined {
+	const branch = ctx.sessionManager.getBranch();
+	for (let index = branch.length - 1; index >= 0; index--) {
+		const entry = branch[index];
+		if (entry?.type === "model_change") return { provider: entry.provider, modelId: entry.modelId };
+	}
+	return undefined;
+}
+
+function hasMessages(ctx: ExtensionContext): boolean {
+	return ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
+}
+
+export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
+	const state = new AccountsState(homedir(), getAgentDir());
+	// pi loads extensions before it says which folder the session is in; the agent's own folder until it does. Logins
+	// are adopted only as the session starts, when every provider, and so every login's, is known.
+	state.setFolder(process.cwd());
+	state.reread();
+	await state.findKeys();
+	state.register(pi);
+	setKnownAccounts(state.entries());
+	const told = new Set<string>();
+
+	const listLabel = () => {
+		const folder = state.inEffect().folder;
+		return folder ? `${folder}'s list` : "the default list";
+	};
+
+	/** The model a session takes on an account: the one it had, else your default model, else the account's first. */
+	const modelOn = (ctx: ExtensionContext, entry: AccountEntry, modelId: string | undefined): Model | undefined => {
+		const available = ctx.modelRegistry.getAvailable().filter((model) => model.provider === entry.id);
+		const preferred = [modelId, pi.getSettings().defaultModel];
+		for (const id of preferred) {
+			const model = id === undefined ? undefined : available.find((candidate) => candidate.id === id);
+			if (model) return model;
+		}
+		return available[0];
+	};
+
+	const accountName = (id: string) => state.entry(id)?.name ?? id;
+
+	/**
+	 * Keeps the session on an account the project's list names (the plan's step 2 rules, which locking needs now). A
+	 * question it asks is not waited on as the session starts, which would hold up pi's start until you answer.
+	 */
+	const settle = async (ctx: ExtensionContext, starting: boolean): Promise<void> => {
+		const model = ctx.model;
+		if (model && isVirtualModel(model)) return;
+		const usable = state.usableIds();
+		// pi restores a session on another model when the one it records was not there yet, as when its account's
+		// provider came only with the session's start; as the session starts, the one it records is the one it wants.
+		const recorded = starting ? lastModelChange(ctx) : undefined;
+		const wanted = recorded ?? (model ? { provider: model.provider, modelId: model.id } : undefined);
+		const found = wanted && usable.has(wanted.provider) && ctx.modelRegistry.find(wanted.provider, wanted.modelId);
+		if (found) {
+			if (found.provider !== model?.provider || found.id !== model?.id) await pi.setModel(found);
+			return;
+		}
+		const fromProvider = wanted?.provider;
+		const modelId = wanted?.modelId;
+		const listed = state.inEffect().accounts;
+		const candidates = listed.flatMap((name) =>
+			state.entries().filter((entry) => entry.name === name && usable.has(entry.id)),
+		);
+		const say = (message: string, level: "info" | "warning" = "info") => {
+			log("accounts", message);
+			if (ctx.hasUI) ctx.ui.notify(message, level);
+		};
+		if (candidates.length === 0) {
+			if (!fromProvider) return;
+			say(
+				state.listsReadable
+					? `No account ${listLabel()} names is logged in, so this session has no model: /login adds one, /account lists one`
+					: `${settingsFile()} cannot be read, so Castro uses no account until it is fixed`,
+				"warning",
+			);
+			return;
+		}
+		const service = fromProvider ? state.serviceOf(fromProvider) : undefined;
+		const atService = candidates.find((entry) => entry.provider === service);
+		const moveTo = async (entry: AccountEntry, why: string | undefined) => {
+			const next = modelOn(ctx, entry, modelId);
+			if (!next) return;
+			if (await pi.setModel(next)) {
+				if (why) say(why);
+			}
+		};
+		// A new session's model is pi's default, which you did not choose, so it moves without a word.
+		const from = fromProvider && hasMessages(ctx) ? accountName(fromProvider) : undefined;
+		if (atService) {
+			await moveTo(
+				atService,
+				from ? `${listLabel()} does not name ${from}, so this session uses ${atService.name}` : undefined,
+			);
+			return;
+		}
+		const first = candidates[0];
+		if (!first) return;
+		if (!hasMessages(ctx) || !ctx.hasUI) {
+			await moveTo(
+				first,
+				from ? `${listLabel()} does not name ${from}, so this session uses ${first.name}` : undefined,
+			);
+			return;
+		}
+		const labels = candidates.map(
+			(entry) => `${entry.name} (${state.bases.get(entry.provider)?.name ?? entry.provider})`,
+		);
+		const ask = async () => {
+			const chosen = await ctx.ui.select(
+				`${listLabel()} does not name ${from ?? "this session's account"}. Which account does this session go on with?`,
+				labels,
+			);
+			const entry = chosen === undefined ? undefined : candidates[labels.indexOf(chosen)];
+			if (entry) await moveTo(entry, undefined);
+		};
+		if (!starting) return ask();
+		void ask().catch((error: Error) => log("accounts", `asking for the session's account failed: ${error.message}`));
+	};
+
+	/** Says once which keys the environment holds that no list names, so a key set on purpose does not go unnoticed. */
+	const tellUnlistedKeys = (ctx: ExtensionContext) => {
+		if (!ctx.hasUI || !state.listsReadable) return;
+		const all = [...state.lists.default, ...state.lists.folders.flatMap((list) => list.accounts)];
+		for (const key of state.keys) {
+			if (all.includes(key.name) || told.has(key.name)) continue;
+			told.add(key.name);
+			ctx.ui.notify(
+				`${key.name}, a key Castro found, is in no account list, so no agent uses it: /account lists it`,
+				"info",
+			);
+		}
+	};
+
+	const runtime: AccountsRuntime = {
+		pi,
+		state,
+		listLabel,
+		sync: async (ctx) => {
+			state.reread();
+			await state.adoptLogins();
+			if (state.register(pi)) await ctx.modelRegistry.refresh({ allowNetwork: false });
+			setKnownAccounts(state.entries());
+			await settle(ctx, false);
+		},
+	};
+
+	pi.on("session_start", async (_event, ctx) => {
+		// Taken over first, so a /login you send while the session still starts is Castro's, which waits for it.
+		let markReady = () => {};
+		const ready = new Promise<void>((resolve) => {
+			markReady = resolve;
+		});
+		taken.ctx = ctx;
+		taken.submit = (commandCtx, command, args) => {
+			const run = ready.then(() =>
+				command === "login" ? loginCommand(runtime, commandCtx, args) : logoutCommand(runtime, commandCtx),
+			);
+			run.catch((error: Error) => {
+				log("accounts", `/${command} failed: ${error.message}`);
+				commandCtx.ui.notify(`/${command} failed: ${error.message}`, "error");
+			});
+		};
+		if (ctx.mode === "tui") {
+			takeOverSubmit(editorHasFocus());
+			ctx.ui.onTerminalInput((data) => {
+				if (takeOverSubmit(editorHasFocus()) || !matchesKey(data, "enter")) return undefined;
+				// Before the agent's interface tells which component has your keys, as the session still starts: Enter on
+				// a message that is one of the commands.
+				const taking = takenCommand(ctx.ui.getEditorText());
+				if (!taking || !taken.submit) return undefined;
+				ctx.ui.setEditorText("");
+				taken.submit(ctx, taking.command, taking.args);
+				return { consume: true };
+			});
+		}
+		state.setFolder(ctx.cwd);
+		state.capture(ctx);
+		state.reread();
+		await state.findKeys();
+		await state.adoptLogins();
+		state.register(pi);
+		await ctx.modelRegistry.refresh({ allowNetwork: false });
+		setKnownAccounts(state.entries());
+		markReady();
+		await settle(ctx, true).catch((error: Error) =>
+			log("accounts", `settling the session's account failed: ${error.message}`),
+		);
+		tellUnlistedKeys(ctx);
+	});
+
+	pi.on("session_shutdown", (event) => {
+		if (taken.ctx && taken.submit) {
+			taken.ctx = undefined;
+			taken.submit = undefined;
+		}
+		// The next load captures pi's providers again, which must be pi's own then.
+		if (event.reason === "reload") state.unregisterAll(pi);
+	});
+
+	pi.registerCommand("account", {
+		description: "Your accounts: rename them, log out, and edit the list of accounts this folder uses",
+		handler: async (_args, ctx) => accountCommand(runtime, ctx),
+	});
+}

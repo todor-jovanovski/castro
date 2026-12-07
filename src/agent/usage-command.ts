@@ -5,6 +5,7 @@ import { Paint, palette } from "../tui/palette.ts";
 import { readProviderLimits } from "../usage/limit-windows.ts";
 import { type AskOutcome, USAGE_ENDPOINTS } from "../usage/usage-endpoints.ts";
 import { type UsageEntry, type UsageSource, UsageView, usageLines } from "../usage/usage-view.ts";
+import { serviceOf } from "./accounts/known-accounts.ts";
 import { showOwnOverlay } from "./own-overlays.ts";
 import { limitsModel } from "./routed-model.ts";
 import { isRefreshing, onLimitWindowsChange, refreshUsage, subscriptionProviders } from "./usage-tracking.ts";
@@ -22,7 +23,7 @@ function time(at: number): string {
 /** Why a subscription's numbers are missing or old, from what asking its provider came to. */
 function noteOf(name: string, provider: string, outcome: AskOutcome | undefined): UsageEntry["note"] {
 	const known = readProviderLimits(provider);
-	if (!USAGE_ENDPOINTS[provider]) {
+	if (!USAGE_ENDPOINTS[serviceOf(provider)]) {
 		return known?.windows.length
 			? { text: `From ${name}'s responses; Castro cannot ask ${name} for them.`, error: false }
 			: { text: `Castro cannot ask ${name} for its usage; its responses tell none yet.`, error: false };

@@ -23,6 +23,7 @@ describe("Castro's settings", () => {
 			settings: {
 				handoff: { automatic: false, threshold: 200_000, idleThreshold: 80_000 },
 				history: DEFAULT_SETTINGS.history,
+				accounts: DEFAULT_SETTINGS.accounts,
 			},
 			problems: [],
 		});
@@ -31,7 +32,10 @@ describe("Castro's settings", () => {
 	it("take how long the history keeps sessions, under [history]", () => {
 		const read = parseSettings("[history]\nindex-months = 6\ndelete-sessions-after-months = 24\n");
 		expect(read).toEqual({
-			settings: { handoff: DEFAULT_SETTINGS.handoff, history: { indexMonths: 6, deleteSessionsAfterMonths: 24 } },
+			settings: {
+				...DEFAULT_SETTINGS,
+				history: { indexMonths: 6, deleteSessionsAfterMonths: 24 },
+			},
 			problems: [],
 		});
 	});
@@ -51,9 +55,39 @@ describe("Castro's settings", () => {
 		]);
 	});
 
+	it("take the account lists, the default one and each folder's, under [accounts]", () => {
+		const read = parseSettings(
+			'[accounts]\ndefault = ["anthropic", "ANTHROPIC_API_KEY"]\n"~/projects/work" = ["work-claude"]\n"/opt/code" = []\n',
+		);
+		expect(read).toEqual({
+			settings: {
+				...DEFAULT_SETTINGS,
+				accounts: {
+					default: ["anthropic", "ANTHROPIC_API_KEY"],
+					folders: [
+						{ folder: "~/projects/work", accounts: ["work-claude"] },
+						{ folder: "/opt/code", accounts: [] },
+					],
+				},
+			},
+			problems: [],
+		});
+	});
+
+	it("leave out an account list that is not one, naming it", () => {
+		const read = parseSettings('[accounts]\nwork = ["work-claude"]\n"~/x" = "anthropic"\ndefault = [1]\n');
+		expect(read.settings.accounts).toEqual({ folders: [] });
+		expect(read.problems).toEqual([
+			'accounts.work is not a folder: a list is the default one or a folder\'s, as "~/projects/work"; it is left out',
+			'accounts."~/x" should be a list of account names, as ["anthropic"]; it is left out',
+			'accounts.default should be a list of account names, as ["anthropic"]; it is left out',
+		]);
+	});
+
 	it("keep every default when the file is not TOML", () => {
 		const read = parseSettings("[handoff\nthreshold = 1");
 		expect(read.settings).toEqual(DEFAULT_SETTINGS);
+		expect(read.unreadable).toBe(true);
 		expect(read.problems).toHaveLength(1);
 		expect(read.problems[0]).toMatch(/^line 1, column \d+: .*; Castro uses its defaults$/);
 	});

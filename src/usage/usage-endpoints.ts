@@ -133,7 +133,10 @@ export const USAGE_ENDPOINTS: Readonly<Record<string, UsageEndpoint>> = {
 
 export interface AskOptions {
 	home: string;
+	/** pi's id of the account's provider, under which what it answers is kept, as anthropic-2. */
 	provider: string;
+	/** The service whose endpoint is asked, as anthropic; the provider itself when unset. */
+	service?: string;
 	login: UsageLogin;
 	userAgent: string;
 	/** How old the shared numbers may be before it asks; STALE_MS by default. */
@@ -158,7 +161,7 @@ export function isDue(known: ProviderLimits | undefined, now: number, staleMs = 
 /** Asks a provider's usage endpoint if it is due, and shares what it answers. */
 export async function askUsageEndpoint(options: AskOptions): Promise<AskOutcome> {
 	const { home, provider, login, userAgent } = options;
-	const endpoint = USAGE_ENDPOINTS[provider];
+	const endpoint = USAGE_ENDPOINTS[options.service ?? provider];
 	if (!endpoint) return { learned: false, why: "no endpoint" };
 	const now = options.now ?? Date.now;
 	const known = readProviderLimits(provider, home);
