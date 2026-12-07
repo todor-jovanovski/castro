@@ -89,6 +89,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
   Preference proposals wait in the same queue, and leave it once applied to their file or rejected.
   A separate folder for proposals was the alternative, and keeping rejected ones as a record another, but a record helps only if every session loads it.
 - Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
+  The index sits in the memory section, after the briefing and before the task, fixed as each session starts, continued ones too, each line its id and title, cut at about 160 characters.
+  Past the cap the newest that fit load, with a line saying how many older ones do not and that the tool lists them, so the budget holds whatever you accept, nothing is lost unseen, and the agent can propose merges.
+  The index grows only as you accept in `/lessons`, so it asks there, in its header, with no notice elsewhere: x retires a lesson, and space marks some that m merges into one new lesson, their texts joined and opened in the editor, retiring them.
+  Refusing to accept past the cap was the alternative, but it would hold a good lesson back until you tidied up; loading those read most recently was another, but it needs tracking every read for little gain.
 - What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
   The diff is an exact edit, as the `edit` tool makes one: the file, text that occurs in it once, or none to append at its end, and what replaces it, with a one-line title and why.
   The file is one the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, or else the global one, created as the first is accepted; a file inside the repository is project knowledge, which the agent edits itself.
