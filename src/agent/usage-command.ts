@@ -1,11 +1,12 @@
-// /usage in the agent: the limit windows of every subscription you are logged in to, whatever the provider, over the
-// agent's transcript, asked afresh from each provider's usage endpoint as it opens.
+// /usage in the agent: the limit windows of every subscription account you are logged in to, whatever the provider, by
+// the account's name, over the agent's transcript, asked afresh from each provider's usage endpoint as it opens. An
+// account the folder's list does not name shows what other agents learned, since no agent here uses its login.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Paint, palette } from "../tui/palette.ts";
 import { readProviderLimits } from "../usage/limit-windows.ts";
 import { type AskOutcome, USAGE_ENDPOINTS } from "../usage/usage-endpoints.ts";
 import { type UsageEntry, type UsageSource, UsageView, usageLines } from "../usage/usage-view.ts";
-import { serviceOf } from "./accounts/known-accounts.ts";
+import { accountNameOf, knownAccounts, serviceOf } from "./accounts/known-accounts.ts";
 import { showOwnOverlay } from "./own-overlays.ts";
 import { limitsModel } from "./routed-model.ts";
 import { isRefreshing, onLimitWindowsChange, refreshUsage, subscriptionProviders } from "./usage-tracking.ts";
@@ -20,7 +21,7 @@ function time(at: number): string {
 	return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-/** Why a subscription's numbers are missing or old, from what asking its provider came to. */
+/** Why a subscription's numbers are missing or old, from what asking its provider, by its name, came to. */
 function noteOf(name: string, provider: string, outcome: AskOutcome | undefined): UsageEntry["note"] {
 	const known = readProviderLimits(provider);
 	if (!USAGE_ENDPOINTS[serviceOf(provider)]) {
@@ -46,8 +47,12 @@ function noteOf(name: string, provider: string, outcome: AskOutcome | undefined)
 	}
 }
 
-function nameOf(ctx: ExtensionContext, provider: string): string {
-	return ctx.modelRegistry.getProviderDisplayName(provider);
+/** The subscription accounts the folder's list does not name, whose logins no agent here uses. */
+function unlistedSubscriptions(): { provider: string; name: string; service: string }[] {
+	return knownAccounts()
+		.filter((account) => !account.usable && account.kind === "subscription")
+		.filter((account) => account.source === "key" || account.credential !== undefined)
+		.map((account) => ({ provider: account.id, name: account.name, service: account.serviceName }));
 }
 
 /** The subscriptions you are logged in to, as the view shows them, asking their providers when told to. */
@@ -60,17 +65,34 @@ function agentUsageSource(ctx: ExtensionContext): UsageSource {
 	return {
 		entries: () => {
 			const current = limitsModel(ctx)?.provider;
-			return subscriptionProviders(ctx).map((provider) => {
-				const name = nameOf(ctx, provider);
+			const usable = subscriptionProviders(ctx).map((provider): UsageEntry => {
+				const service = ctx.modelRegistry.getProviderDisplayName(serviceOf(provider));
+				const account = accountNameOf(provider);
 				return {
 					provider,
-					name,
+					name: account ?? service,
+					service: account ? service : undefined,
 					limits: readProviderLimits(provider),
 					refreshing: isRefreshing(provider),
-					note: noteOf(name, provider, outcomes.get(provider)),
+					note: noteOf(service, provider, outcomes.get(provider)),
 					current: provider === current,
 				};
 			});
+			const unlisted = unlistedSubscriptions().map(
+				({ provider, name, service }): UsageEntry => ({
+					provider,
+					name,
+					service,
+					limits: readProviderLimits(provider),
+					refreshing: false,
+					note: {
+						text: `This folder's list does not name ${name}, so no agent here asks ${service}; these are what other agents learned.`,
+						error: false,
+					},
+					current: false,
+				}),
+			);
+			return [...usable, ...unlisted];
 		},
 		refresh: (force) => {
 			for (const provider of subscriptionProviders(ctx)) {

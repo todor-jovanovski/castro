@@ -15,6 +15,7 @@ import {
 	idleHandoffDue,
 	idleHandoffTimes,
 	renderHandoffFile,
+	worthRenewing,
 } from "./handoff.ts";
 
 const ID = "01a1639c-ebb9-765d-80eb-8add417b1888";
@@ -31,6 +32,20 @@ describe("a handoff", () => {
 		expect(handoffPrompt({ reason: "idle", awayMinutes: 32, hasTask: false })).toContain(
 			"The user has been away for 32 minutes and this session's prompt cache is about to expire",
 		);
+		expect(handoffPrompt({ reason: "switch", tokens: 142_000, account: "work-claude", hasTask: false })).toContain(
+			"The user moves this session to the account work-claude, which would read this whole context of 142k tokens again without its prompt cache",
+		);
+	});
+
+	it("for a switch, says which account the continued session goes on with", () => {
+		const source = { id: ID, reason: "switch" as const, tokens: 142_000, account: "work-claude" };
+		expect(continuedMessage(source, "## What I was doing\nX", "", { user: false, answer: false })).toMatch(
+			/^This session carries on from session 01a1639c-ebb9, which handed off as the user moved it to the account work-claude\. Its handoff:/,
+		);
+		expect(parseFrontMatter(renderHandoffFile(source, "## X", "", 0)).header).toMatchObject({
+			reason: "switch",
+			account: "work-claude",
+		});
 	});
 
 	it("is the answer from its first heading on, cut in the middle past its cap", () => {
@@ -94,6 +109,14 @@ describe("the threshold", () => {
 		expect(effectiveThreshold(300_000, 1_000_000)).toBe(300_000);
 		expect(effectiveThreshold(300_000, 200_000)).toBe(150_000);
 		expect(effectiveThreshold(300_000, undefined)).toBe(300_000);
+	});
+});
+
+describe("a context worth renewing", () => {
+	it("is past the idle handoff's size, which the threshold caps", () => {
+		expect(worthRenewing({ tokens: 100_000, idleThreshold: 100_000, threshold: 300_000 })).toBe(true);
+		expect(worthRenewing({ tokens: 99_000, idleThreshold: 100_000, threshold: 300_000 })).toBe(false);
+		expect(worthRenewing({ tokens: 90_000, idleThreshold: 100_000, threshold: 80_000 })).toBe(true);
 	});
 });
 

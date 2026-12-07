@@ -1,19 +1,29 @@
-// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md step 1): the accounts' providers, which
-// make pi offer only the accounts the project's list names, the session's account kept to that list, and Castro's
-// /login, /logout and /account. pi skips extension commands named like its own, and matches /login and /logout as the
-// message editor submits them, so Castro takes those over in the editor's submit itself.
+// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 and 2): the accounts' providers,
+// which make pi offer only the accounts the project's list names, the session's account kept to that list, and Castro's
+// /login, /logout, /account and /model. pi skips extension commands named like its own, and matches /login, /logout and
+// /model as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model
+// key in the terminal's input, before the editor sees it.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { type Editor, matchesKey } from "@earendil-works/pi-tui";
+import { type Editor, getKeybindings, matchesKey } from "@earendil-works/pi-tui";
 import { log } from "../../log.ts";
 import { settingsFile } from "../../settings.ts";
-import { editorHasFocus } from "../agent-tui.ts";
+import { agentTui, editorHasFocus } from "../agent-tui.ts";
 import { startedWithModel } from "../restart.ts";
 import { isVirtualModel, type Model } from "../routed-model.ts";
 import { accountCommand, loginCommand, logoutCommand } from "./account-commands.ts";
 import { type AccountEntry, AccountsState } from "./accounts-state.ts";
 import { setKnownAccounts } from "./known-accounts.ts";
+import {
+	defaultModel,
+	forgetMadeDefault,
+	modelCommand,
+	pickModel,
+	pickModelFromShortcut,
+	startingAccount,
+} from "./model-command.ts";
+import { switchAtTurnEnd } from "./switching.ts";
 
 /** What the commands need of the agent's accounts. */
 export interface AccountsRuntime {
@@ -25,21 +35,31 @@ export interface AccountsRuntime {
 	listLabel(): string;
 }
 
-/** The commands Castro takes from pi's message editor, answered by the session that runs. */
-const taken: { submit?: (ctx: ExtensionContext, command: string, args: string) => void; ctx?: ExtensionContext } = {};
+/** The commands Castro takes from pi's message editor and keys, answered by the session that runs. */
+const taken: {
+	submit?: (ctx: ExtensionContext, command: string, args: string) => void;
+	ctx?: ExtensionContext;
+	/** Opens the model picker for a global shortcut; says why it could not. */
+	pick?: () => string | undefined;
+} = {};
 const wrapped = new WeakMap<Editor, (text: string) => void>();
 /** The keys this agent said no list names, which it says once. */
 const told = new Set<string>();
 
 /** The command a message takes from pi, with what follows it. */
 function takenCommand(text: string): { command: string; args: string } | undefined {
-	const command = /^\/(login|logout)(?:\s+(.*))?$/s.exec(text.trim());
+	const command = /^\/(login|logout|model)(?:\s+(.*))?$/s.exec(text.trim());
 	return command?.[1] ? { command: command[1], args: command[2]?.trim() ?? "" } : undefined;
 }
 
+/** Opens the running session's model picker, as the global shortcut to switch account asks; says why it could not. */
+export function pickModelInThisAgent(): string | undefined {
+	return taken.pick ? taken.pick() : "It is between sessions; try again";
+}
+
 /**
- * Makes the editor's submit hand /login and /logout to Castro, and everything else to pi as before, which also takes
- * them as autocomplete completes them; says whether your keys go to such an editor.
+ * Makes the editor's submit hand /login, /logout and /model to Castro, and everything else to pi as before, which also
+ * takes them as autocomplete completes them; says whether your keys go to such an editor.
  */
 function takeOverSubmit(editor: Editor | undefined): boolean {
 	if (!editor) return false;
@@ -79,7 +99,7 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 	state.reread();
 	await state.findKeys();
 	state.register(pi);
-	setKnownAccounts(state.entries());
+	setKnownAccounts(state.known());
 
 	const listLabel = () => {
 		const folder = state.inEffect().folder;
@@ -100,12 +120,24 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 	const accountName = (id: string) => state.entry(id)?.name ?? id;
 
 	/**
-	 * Keeps the session on an account the project's list names (the plan's step 2 rules, which locking needs now). A
-	 * question it asks is not waited on as the session starts, which would hold up pi's start until you answer.
+	 * Keeps the session on an account the project's list names (the plan's step 2 rules). A new session starts on the
+	 * first account the list names at its model's service, unless castro was started with --model, whose account it
+	 * keeps where it can; any other keeps its account while the list names it. A question it asks is not waited on as
+	 * the session starts, which would hold up pi's start until you answer.
 	 */
-	const settle = async (ctx: ExtensionContext, starting: boolean): Promise<void> => {
+	const settle = async (ctx: ExtensionContext, starting: boolean, isNew = false): Promise<void> => {
 		const model = ctx.model;
 		if (model && isVirtualModel(model)) return;
+		if (isNew && !hasMessages(ctx) && !startedWithModel()) {
+			// The default model, which pi gives a new session where its provider was there as pi started it.
+			const wanted = defaultModel(runtime) ?? (model && { provider: model.provider, id: model.id });
+			const account = wanted && startingAccount(runtime, ctx, wanted);
+			const next = account && wanted && ctx.modelRegistry.find(account, wanted.id);
+			if (next) {
+				if (next.provider !== model?.provider || next.id !== model?.id) await pi.setModel(next);
+				return;
+			}
+		}
 		const usable = state.usableIds();
 		// pi restores a session on another model when the one it records was not there yet, as when its account's
 		// provider came only with the session's start; as the session starts, the one it records is the one it wants,
@@ -201,33 +233,48 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 			state.reread();
 			await state.adoptLogins();
 			if (state.register(pi)) await ctx.modelRegistry.refresh({ allowNetwork: false });
-			setKnownAccounts(state.entries());
+			setKnownAccounts(state.known());
 			await settle(ctx, false);
 		},
 	};
 
-	pi.on("session_start", async (_event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		// Taken over first, so a /login you send while the session still starts is Castro's, which waits for it.
 		let markReady = () => {};
 		const ready = new Promise<void>((resolve) => {
 			markReady = resolve;
 		});
-		taken.ctx = ctx;
-		taken.submit = (commandCtx, command, args) => {
-			const run = ready.then(() =>
-				command === "login" ? loginCommand(runtime, commandCtx, args) : logoutCommand(runtime, commandCtx),
-			);
-			run.catch((error: Error) => {
-				log("accounts", `/${command} failed: ${error.message}`);
-				commandCtx.ui.notify(`/${command} failed: ${error.message}`, "error");
+		forgetMadeDefault();
+		const commands: Record<string, (commandCtx: ExtensionContext, args: string) => Promise<void>> = {
+			login: (commandCtx, args) => loginCommand(runtime, commandCtx, args),
+			logout: (commandCtx) => logoutCommand(runtime, commandCtx),
+			model: (commandCtx, args) => modelCommand(runtime, commandCtx, args),
+		};
+		const run = (name: string, work: () => Promise<void>) => {
+			ready.then(work).catch((error: Error) => {
+				log("accounts", `/${name} failed: ${error.message}`);
+				ctx.ui.notify(`/${name} failed: ${error.message}`, "error");
 			});
 		};
+		taken.ctx = ctx;
+		taken.submit = (commandCtx, command, args) => {
+			const handler = commands[command];
+			if (handler) run(command, () => handler(commandCtx, args));
+		};
+		taken.pick = () => pickModelFromShortcut(runtime, ctx);
 		if (ctx.mode === "tui") {
 			takeOverSubmit(editorHasFocus());
 			ctx.ui.onTerminalInput((data) => {
-				if (takeOverSubmit(editorHasFocus()) || !matchesKey(data, "enter")) return undefined;
-				// Before the agent's interface tells which component has your keys, as the session still starts: Enter on
-				// a message that is one of the commands.
+				const editor = editorHasFocus();
+				takeOverSubmit(editor);
+				// Before the agent's interface tells which component has your keys, as the session still starts, the keys
+				// are taken as the message editor's.
+				const atEditor = editor !== undefined || agentTui() === undefined;
+				if (atEditor && getKeybindings().matches(data, "app.model.select")) {
+					run("model", () => pickModel(runtime, ctx));
+					return { consume: true };
+				}
+				if (editor || !atEditor || !matchesKey(data, "enter")) return undefined;
 				const taking = takenCommand(ctx.ui.getEditorText());
 				if (!taking || !taken.submit) return undefined;
 				ctx.ui.setEditorText("");
@@ -243,20 +290,25 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 			await state.adoptLogins();
 			state.register(pi);
 			await ctx.modelRegistry.refresh({ allowNetwork: false });
-			setKnownAccounts(state.entries());
+			setKnownAccounts(state.known());
 		} finally {
 			markReady();
 		}
-		await settle(ctx, true).catch((error: Error) =>
+		// A session reloaded, resumed or forked keeps the model it has, which you may have chosen.
+		const isNew = event.reason === "startup" || event.reason === "new";
+		await settle(ctx, true, isNew).catch((error: Error) =>
 			log("accounts", `settling the session's account failed: ${error.message}`),
 		);
 		tellUnlistedKeys(ctx);
 	});
 
+	switchAtTurnEnd(pi);
+
 	pi.on("session_shutdown", (event) => {
 		if (taken.ctx && taken.submit) {
 			taken.ctx = undefined;
 			taken.submit = undefined;
+			taken.pick = undefined;
 		}
 		// The next load captures pi's providers again, which must be pi's own then.
 		if (event.reason === "reload") state.unregisterAll(pi);

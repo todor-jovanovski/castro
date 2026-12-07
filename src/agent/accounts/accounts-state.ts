@@ -19,7 +19,10 @@ import { writeFileAtomically } from "../../atomic-write.ts";
 import { folderOnly, workspaceOf } from "../../editor/workspace.ts";
 import { log } from "../../log.ts";
 import { ensureSettingsFile, readSettings, settingsFile } from "../../settings.ts";
+import { SUBSCRIPTION_KEY_SERVICES } from "../../usage/usage-endpoints.ts";
 import { accountProvider, lockedProvider } from "./account-providers.ts";
+import type { KnownAccount } from "./known-accounts.ts";
+import type { AccountKind } from "./model-rows.ts";
 import { keyAccountName } from "./names.ts";
 
 /** One provider id an account is: a login's only one, or one of those a key is read by. */
@@ -133,6 +136,30 @@ export class AccountsState {
 	isUsable(entry: AccountEntry): boolean {
 		if (!this.listsReadable || !this.inEffect().accounts.includes(entry.name)) return false;
 		return entry.source === "key" || entry.credential !== undefined;
+	}
+
+	/** The usable accounts at a service, in the order the folder's list names them. */
+	listedAt(service: string): AccountEntry[] {
+		const usable = this.entries().filter((entry) => entry.provider === service && this.isUsable(entry));
+		return this.inEffect().accounts.flatMap((name) => usable.filter((entry) => entry.name === name));
+	}
+
+	/** What kind of account it is: a subscription, a login of another kind, or an API key. */
+	kindOf(entry: AccountEntry): AccountKind {
+		if (entry.credential === "oauth") {
+			return this.bases.get(entry.provider)?.auth.oauth?.isSubscription ? "subscription" : "login";
+		}
+		return SUBSCRIPTION_KEY_SERVICES.has(entry.provider) ? "subscription" : "API key";
+	}
+
+	/** Every account with what the agent's other parts show of it. */
+	known(): KnownAccount[] {
+		return this.entries().map((entry) => ({
+			...entry,
+			kind: this.kindOf(entry),
+			usable: this.isUsable(entry),
+			serviceName: this.bases.get(entry.provider)?.name ?? entry.provider,
+		}));
 	}
 
 	usableIds(): Set<string> {

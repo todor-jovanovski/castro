@@ -23,6 +23,7 @@ import {
 	writeOpenSession,
 } from "../sessions/open-sessions.ts";
 import { ensureSocketDir } from "../socket-paths.ts";
+import { pickModelInThisAgent } from "./accounts/accounts-extension.ts";
 import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { isOwnOverlay } from "./own-overlays.ts";
@@ -198,6 +199,10 @@ async function answerCommand(command: SessionCommand): Promise<SessionAnswer> {
 	switch (command.command) {
 		case "record":
 			return { ok: true, said: "", record };
+		case "pick-model": {
+			const why = pickModelInThisAgent();
+			return why ? { ok: false, error: why } : { ok: true, said: "Opened its model picker" };
+		}
 		case "stop":
 			return await stopRun(ctx, record);
 		case "message": {

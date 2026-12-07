@@ -15,7 +15,8 @@ import { Paint, palette } from "../tui/palette.ts";
 import { LimitMeters } from "../tui/usage-meters.ts";
 import { SHIMMER_MS, WORDMARK_WIDTH, wordmark } from "../tui/wordmark.ts";
 import { type LimitWindow, mainWindows, readProviderLimits } from "../usage/limit-windows.ts";
-import { serviceOf } from "./accounts/known-accounts.ts";
+import { SUBSCRIPTION_KEY_SERVICES } from "../usage/usage-endpoints.ts";
+import { accountNameOf, serviceOf } from "./accounts/known-accounts.ts";
 import { rememberTui } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { Elsewhere } from "./elsewhere.ts";
@@ -53,7 +54,7 @@ function piKeys(): (id: string) => string {
  * a subscription login, or Kimi Coding's, which is a subscription behind an API key.
  */
 function onSubscription(ctx: ExtensionContext, model: Model): boolean {
-	if (serviceOf(model.provider) === "kimi-coding") return true;
+	if (SUBSCRIPTION_KEY_SERVICES.has(serviceOf(model.provider))) return true;
 	return (
 		ctx.modelRegistry.isUsingOAuth(model) &&
 		ctx.modelRegistry.getProvider(model.provider)?.auth.oauth?.isSubscription === true
@@ -322,19 +323,23 @@ class Footer implements Component {
 			this.#frames.until(now + WAITING_FADE_MS);
 		} else if (lessons < this.#lessonsShown.count) this.#lessonsShown = { count: lessons, at: 0 };
 		const lessonsColor = paint.mix(muted, rose, fadeAt(this.#lessonsShown.at, WAITING_FADE_MS, now));
+		// The session's account, by its name, or where the model's provider is no account, the provider.
+		const account = model ? accountNameOf(model.provider) : undefined;
 		const modelText = (withProvider: boolean) =>
 			[
 				waiting ? `${paint.fg(waitingColor, `◆ ${waiting} waiting`)}${paint.fg(muted, " /sessions")}${dot}` : "",
 				background ? `${paint.fg(backgroundColor, `▸ ${background} in background`)}${paint.fg(muted, " ↓")}${dot}` : "",
 				lessons ? `${paint.fg(lessonsColor, `✎ ${lessons} to review`)}${paint.fg(muted, " /lessons")}${dot}` : "",
-				model && withProvider ? paint.fg(muted, `${model.provider} `) : "",
+				model && withProvider ? paint.fg(muted, `${account ?? model.provider} `) : "",
 				model ? paint.fg(foam, model.id) : paint.fg(muted, "no model"),
 				routed ? paint.fg(subtle, ` → ${routed.id}`) : "",
 				thinking ? `${dot}${paint.fg(subtle, thinking === "off" ? "thinking off" : thinking)}` : "",
 				experimental() ? `${dot}${paint.style("xp", { fg: gold, bold: true })}` : "",
 			].join("");
-		// The model's provider, where several have models, as pi's footer shows it, unless it would crowd out the rest.
-		const withProvider = this.#data.getAvailableProviderCount() > 1 ? modelText(true) : undefined;
+		// The session's account, or the model's provider where several have models, as pi's footer shows it, unless it
+		// would crowd out the rest.
+		const withProvider =
+			account !== undefined || this.#data.getAvailableProviderCount() > 1 ? modelText(true) : undefined;
 		const right =
 			withProvider && visibleWidth(where) + 2 + visibleWidth(withProvider) <= width ? withProvider : modelText(false);
 		const lines = [spread(where, right, width)];

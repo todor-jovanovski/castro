@@ -4,7 +4,7 @@ An agent-native development environment that lives entirely in the terminal.
 Castro joins herdr, Neovim and the pi agent harness into one environment for coding with agents: navigating code, running and debugging, reviewing changes, and an agent with memory that continues work across sessions.
 
 Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2's four steps, tasks, starting and continuing sessions, lessons and searching session history, are built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; it is done once a full day of work runs through automatic handoffs.
-Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its first step, accounts and account lists, is built.
+Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its first two steps, accounts and account lists, and switching, are built.
 Experiment 5 waits until an Android device is at hand.
 Until Castro has a stable version, anything may change between releases.
 
@@ -28,7 +28,8 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - A new session starts with a briefing: the project's open tasks, its latest sessions that did something, and how many ideas wait.
 - The agent proposes lessons, what it learned the hard way in a project, and preferences, changes to the `CLAUDE.md` or `AGENTS.md` above the repository, without stopping its work; the footer counts them, `/lessons` accepts, edits or rejects each, and every session loads the accepted lessons one line each.
 - The agent searches what earlier sessions said and ran when something seems known but is not in its context; `/history` searches the project's sessions as you type and resumes one, and `castro history <words>` prints the matches in any shell, with `--all` for every project's.
-- In the agent, `/usage` shows the limit windows of every subscription you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
+- Each folder of projects, such as `~/projects/work`, has a list of the accounts it may use in `~/.castro/config.toml`, and the agent offers no other: `/login` names an account and chooses its list, `/account` renames accounts, logs them out and edits the list, and `/model`, Ctrl+L, or Ctrl+Option+Shift+M in herdr, lists the models under each listed account and moves the session to another, handing off when its context is large.
+- In the agent, `/usage` shows the limit windows of every subscription account you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
   An agent already open says when another version becomes current; `/restart` starts it again on that version, continuing its session, and `/restart-and-clear` in a new session.

@@ -10,12 +10,13 @@ const NOW = 100 * HOUR;
 
 const entries: UsageEntry[] = [
 	{
-		provider: "anthropic",
-		name: "Anthropic",
+		provider: "anthropic-2",
+		name: "work-claude",
+		service: "Anthropic",
 		current: true,
 		refreshing: false,
 		limits: {
-			provider: "anthropic",
+			provider: "anthropic-2",
 			updated: NOW - 2 * 60_000,
 			source: "usage endpoint",
 			windows: [
@@ -73,12 +74,12 @@ function view(shown: UsageEntry[] = entries) {
 }
 
 describe("UsageView", () => {
-	it("shows every subscription's windows with their plan, how old they are and why some have none", () => {
+	it("shows every subscription's windows by its account, with its plan, how old they are and why some have none", () => {
 		const { screen, usage } = view();
 		const lines = screen();
 		usage.dispose();
 		expect(lines[0]).toMatch(/◆ castro usage +3 subscriptions/);
-		expect(lines).toContainEqual(expect.stringMatching(/^ Anthropic +this session · 2m ago$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^ work-claude · Anthropic +this session · 2m ago$/));
 		expect(lines).toContainEqual(expect.stringMatching(/^ {3}5h {6}━+ +0% 1h 59m$/));
 		expect(lines).toContainEqual(expect.stringMatching(/^ {3}Fable {3}━/));
 		expect(lines).toContainEqual(expect.stringMatching(/^ GitHub Copilot · individual +. asking$/));
@@ -104,7 +105,7 @@ describe("UsageView", () => {
 		expect(usageLines([], NOW)).toEqual(["You are logged in to no subscription; /login adds one."]);
 		const week = resetText(NOW + 30 * HOUR, NOW);
 		expect(usageLines(entries, NOW)).toEqual([
-			`Anthropic: 5h 64% (resets 2h), week 57% (resets ${week}), Fable 11% (resets ${week})`,
+			`work-claude (Anthropic): 5h 64% (resets 2h), week 57% (resets ${week}), Fable 11% (resets ${week})`,
 			`GitHub Copilot (individual): premium 92% (resets ${resetText(NOW + 48 * HOUR, NOW)})`,
 			"xAI: Castro cannot ask xAI for its usage; its responses tell none yet.",
 		]);
