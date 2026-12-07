@@ -10,6 +10,8 @@ export type SessionCommand =
 	| { command: "message"; text: string }
 	/** Answers its record as it is now. */
 	| { command: "record" }
+	/** Opens its model picker, as the global shortcut to switch account does, once its pane has your keys. */
+	| { command: "pick-model" }
 	/**
 	 * Tells it something another agent noticed, as that a second agent started changing files in its checkout: shown
 	 * to you in its pane, and given to its agent with its next turn, or steering the run it works on.
@@ -113,7 +115,7 @@ function parseCommand(line: string): SessionCommand | string {
 		string,
 		unknown
 	>;
-	if (command === "stop" || command === "record") return { command };
+	if (command === "stop" || command === "record" || command === "pick-model") return { command };
 	if (command !== "message" && command !== "notice") return `There is no command ${String(command)}`;
 	if (typeof text !== "string" || !text.trim()) return `A ${command} needs some text`;
 	if (command === "notice") return { command, text, ...(typeof from === "string" ? { from } : {}) };

@@ -32,7 +32,12 @@ describe("session commands", () => {
 			ok: true,
 			said: "Sent",
 		});
-		expect(received).toEqual([{ command: "stop" }, { command: "message", text: "Run the tests" }]);
+		expect(await sendSessionCommand(socket, { command: "pick-model" })).toEqual({ ok: true, said: "Sent" });
+		expect(received).toEqual([
+			{ command: "stop" },
+			{ command: "message", text: "Run the tests" },
+			{ command: "pick-model" },
+		]);
 	});
 
 	it("refuses an empty message and an unknown command without asking the agent", async () => {

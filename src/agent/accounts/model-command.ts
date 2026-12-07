@@ -1,0 +1,172 @@
+// /model, pi's model key and the global shortcut to switch account (docs/phase-3-plan.md step 2): Castro's picker in place
+// of pi's model selector, listing the models under each account the folder's list names. /model followed by a model's
+// name chooses it without the picker when it names one exactly. Making a model the default records its service, as
+// anthropic, rather than its account, since a new session takes the first account its folder's list names there.
+import { type ExtensionContext, getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { log } from "../../log.ts";
+import { readProviderLimits } from "../../usage/limit-windows.ts";
+import { editorHasFocus } from "../agent-tui.ts";
+import type { Model } from "../routed-model.ts";
+import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
+import type { AccountsRuntime } from "./accounts-extension.ts";
+import { ModelPicker, type PickedModel } from "./model-picker.ts";
+import { exactRow, type ModelRow, modelRows, type RowAccount } from "./model-rows.ts";
+import { chooseModel } from "./switching.ts";
+
+/** How old the limit windows of a listed subscription may be before the picker asks its provider again. */
+const PICKER_STALE_MS = 60_000;
+
+/** The default model Castro made in this runtime, which pi's settings, read as the runtime started, do not hold yet. */
+let madeDefault: { provider: string; id: string } | undefined;
+
+export function forgetMadeDefault(): void {
+	madeDefault = undefined;
+}
+
+/** The model new sessions start on, as pi's settings name it. */
+export function defaultModel(runtime: AccountsRuntime): { provider: string; id: string } | undefined {
+	if (madeDefault) return madeDefault;
+	const { defaultProvider, defaultModel: id } = runtime.pi.getSettings();
+	return defaultProvider && id ? { provider: defaultProvider, id } : undefined;
+}
+
+function rowAccount(runtime: AccountsRuntime, ctx: ExtensionContext, provider: string): RowAccount {
+	const { state } = runtime;
+	const entry = state.entry(provider);
+	const serviceId = entry?.provider ?? provider;
+	const service = state.bases.get(serviceId)?.name ?? ctx.modelRegistry.getProviderDisplayName(serviceId);
+	if (!entry) return { id: provider, name: ctx.modelRegistry.getProviderDisplayName(provider), serviceId, service };
+	const order = state.inEffect().accounts.indexOf(entry.name);
+	return {
+		id: provider,
+		name: entry.name,
+		serviceId,
+		service,
+		kind: state.kindOf(entry),
+		order: order === -1 ? undefined : order,
+	};
+}
+
+/** Every model under every usable account, as the picker lists them. */
+function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext): ModelRow<Model>[] {
+	const wanted = defaultModel(runtime);
+	return modelRows<Model>({
+		models: ctx.modelRegistry.getAvailable(),
+		account: (provider) => rowAccount(runtime, ctx, provider),
+		current: ctx.model,
+		defaultModel: wanted && { service: runtime.state.serviceOf(wanted.provider), id: wanted.id },
+	});
+}
+
+/**
+ * The account a new session starts on with a model: the first the folder's list names at its service that offers it, or
+ * else the model's own provider.
+ */
+export function startingAccount(
+	runtime: AccountsRuntime,
+	ctx: ExtensionContext,
+	model: { provider: string; id: string },
+): string | undefined {
+	const available = ctx.modelRegistry.getAvailable();
+	const offers = (provider: string) => available.some((each) => each.provider === provider && each.id === model.id);
+	const service = runtime.state.serviceOf(model.provider);
+	const first = runtime.state.listedAt(service).find((entry) => offers(entry.id));
+	return first?.id ?? (offers(model.provider) ? model.provider : undefined);
+}
+
+/** Whether a row is the model and account a new session starts on. */
+function isDefaultRow(runtime: AccountsRuntime, ctx: ExtensionContext, row: ModelRow<Model>): boolean {
+	const wanted = defaultModel(runtime);
+	if (!wanted || row.model.id !== wanted.id) return false;
+	return row.model.provider === startingAccount(runtime, ctx, wanted);
+}
+
+/** Makes a model the default for new sessions, in pi's settings, by its service. */
+async function makeDefault(runtime: AccountsRuntime, ctx: ExtensionContext, model: Model): Promise<void> {
+	const service = runtime.state.serviceOf(model.provider);
+	const settings = SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: false });
+	settings.setDefaultModelAndProvider(service, model.id);
+	await settings.flush();
+	const problems = settings.drainErrors();
+	if (problems.length > 0) {
+		const why = problems.map((problem) => problem.error.message).join("; ");
+		log("accounts", `could not make ${service}/${model.id} the default: ${why}`);
+		ctx.ui.notify(`Could not make ${model.id} the default model: ${why}`, "error");
+		return;
+	}
+	madeDefault = { provider: service, id: model.id };
+	const account = startingAccount(runtime, ctx, madeDefault);
+	const on = account
+		? `, on ${runtime.state.entry(account)?.name ?? account}, the first account ${runtime.listLabel()} names there`
+		: "";
+	ctx.ui.notify(`New sessions start on ${model.id}${on}`, "info");
+}
+
+async function choose(runtime: AccountsRuntime, ctx: ExtensionContext, picked: PickedModel): Promise<void> {
+	const { row, asDefault } = picked;
+	await chooseModel(runtime.pi, ctx, row.model, row.account.name);
+	if (asDefault) await makeDefault(runtime, ctx, row.model);
+}
+
+/** Opens the picker, with what you typed after /model as its search. */
+export async function pickModel(runtime: AccountsRuntime, ctx: ExtensionContext, search?: string): Promise<void> {
+	const { state } = runtime;
+	// The listed subscriptions' numbers, as /usage asks for them, so the picker shows what is left of each.
+	for (const entry of state.entries()) {
+		if (state.isUsable(entry) && state.kindOf(entry) === "subscription")
+			void refreshUsage(ctx, entry.id, PICKER_STALE_MS);
+	}
+	const scoped = ctx.scopedModels;
+	const picked = await ctx.ui.custom<PickedModel | undefined>((tui, theme, keybindings, done) => {
+		return new ModelPicker({
+			theme,
+			keybindings,
+			requestRender: () => tui.requestRender(),
+			rows: () => rowsOf(runtime, ctx),
+			scoped:
+				scoped.length > 0
+					? (row) => scoped.some(({ model }) => model.provider === row.model.provider && model.id === row.model.id)
+					: undefined,
+			current: ctx.model,
+			isDefault: (row) => isDefaultRow(runtime, ctx, row),
+			limits: (provider) => readProviderLimits(provider),
+			watchLimits: onLimitWindowsChange,
+			refresh: async (signal) => {
+				const result = await ctx.modelRegistry.refresh({ signal });
+				if (result.aborted) throw new Error("aborted");
+				const failed = [...result.errors.keys()];
+				if (failed.length === 1) return `Could not refresh ${failed[0]}; showing cached models.`;
+				if (failed.length > 1)
+					return `Could not refresh ${failed.length} model catalogs (${failed.join(", ")}); showing cached models.`;
+				return ctx.modelRegistry.getError();
+			},
+			hint: `Models of the accounts ${runtime.listLabel()} names: /login adds an account, /account edits the list`,
+			search,
+			done,
+		});
+	});
+	if (picked) await choose(runtime, ctx, picked);
+}
+
+/** /model: the picker, or with a model's exact name, that model at once. */
+export async function modelCommand(runtime: AccountsRuntime, ctx: ExtensionContext, args: string): Promise<void> {
+	if (args) {
+		const row = exactRow(rowsOf(runtime, ctx), args);
+		if (row) {
+			await choose(runtime, ctx, { row, asDefault: false });
+			return;
+		}
+	}
+	await pickModel(runtime, ctx, args || undefined);
+}
+
+/** Opens the picker for a global shortcut, when your keys go to the message editor; says why not otherwise. */
+export function pickModelFromShortcut(runtime: AccountsRuntime, ctx: ExtensionContext): string | undefined {
+	if (ctx.mode !== "tui") return "It runs without a terminal interface";
+	if (!editorHasFocus()) return "It has a dialog open; answer it first";
+	void pickModel(runtime, ctx).catch((error: Error) => {
+		log("accounts", `the model picker failed: ${error.message}`);
+		ctx.ui.notify(`The model picker failed: ${error.message}`, "error");
+	});
+	return undefined;
+}

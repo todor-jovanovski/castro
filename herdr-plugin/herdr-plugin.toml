@@ -52,6 +52,12 @@ contexts = ["workspace"]
 command = ["./castro", "__herdr", "sessions"]
 
 [[actions]]
+id = "switch-account"
+title = "Switch account: open the agent's model picker, with the models under each account this folder lists"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "switch-account"]
+
+[[actions]]
 id = "open-link"
 title = "Open a clicked file link in the editor"
 contexts = ["pane"]

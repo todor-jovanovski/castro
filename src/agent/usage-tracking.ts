@@ -23,6 +23,7 @@ import {
 	type AskOutcome,
 	askUsageEndpoint,
 	STALE_MS,
+	SUBSCRIPTION_KEY_SERVICES,
 	USAGE_ENDPOINTS,
 	type UsageLogin,
 } from "../usage/usage-endpoints.ts";
@@ -74,13 +75,10 @@ function learnFromResponse(provider: string, headers: Record<string, string>): v
 	notify();
 }
 
-/** Kimi Coding's subscription comes with an API key rather than a login, as pi's footer counts it. */
-const SUBSCRIPTION_API_KEYS = new Set(["kimi-coding"]);
-
 /** Whether you are logged in to a provider with a subscription, whose limit windows Castro shows. */
 export function hasSubscription(ctx: ExtensionContext, provider: string): boolean {
 	const registry = ctx.modelRegistry;
-	if (SUBSCRIPTION_API_KEYS.has(serviceOf(provider))) return registry.getProviderAuthStatus(provider).configured;
+	if (SUBSCRIPTION_KEY_SERVICES.has(serviceOf(provider))) return registry.getProviderAuthStatus(provider).configured;
 	return (
 		registry.isUsingOAuth({ provider } as Model) && registry.getProvider(provider)?.auth.oauth?.isSubscription === true
 	);

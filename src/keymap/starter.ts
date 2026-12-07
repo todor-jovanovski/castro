@@ -41,6 +41,12 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Every open session: go to one, stop it or send it a message",
 			keys: ["ctrl+alt+s"],
 		},
+		// M for model, as pi's /model: the agent's model picker, which lists the models under each listed account.
+		{
+			name: "switch-account",
+			description: "Switch account: the agent's model picker, with the models under each account this folder lists",
+			keys: ["ctrl+alt+shift+m"],
+		},
 	],
 	// IDE actions in Neovim, in every mode (nvim/lua/castro/actions.lua).
 	editor: [

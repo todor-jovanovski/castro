@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: step 1, accounts and account lists, is built; the decisions for steps 2 and 3 are made; steps 4 to 6, edits and review, are planned in a grilling session of their own once step 3 is built.
+Status: steps 1 and 2, accounts and account lists, and switching, are built; the decisions for step 3 are made; steps 4 to 6, edits and review, are planned in a grilling session of their own once step 3 is built.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -73,10 +73,25 @@ Accounts come first, so that work code reaches only work's accounts from the sta
   The session's model is selected first, so the same model on another account is one key down.
   Its key, Ctrl+L as pi has it, and the keymap's global shortcut to switch account open the same picker; Ctrl+P cycles pi's scoped models as before.
   An account picker of its own beside pi's model picker was the alternative, but changing both would take two steps.
-- A switch takes effect at once while the agent is idle and at the end of the turn while it runs; past the handoff threshold it hands off to a continued session on the new account instead, since a switch loses the prompt cache and reading a large context again costs most.
+- A switch takes effect at once while the agent is idle and at the end of the turn while it runs; with a large context it hands off to a continued session on the new account instead, since a switch loses the prompt cache and reading a large context again costs most.
   Always handing off was the alternative, but even a quick switch with a small context would start a new session.
 - The status line shows the session's account beside its model, and its limit windows are that account's.
 - Usage is recorded per account: agents read each account's limit windows from its responses and ask the provider's usage endpoint with that account's login, and `/usage` shows every subscription account by name.
+
+### How step 2 is built
+
+- Castro takes `/model` over in the message editor's submit, as it does `/login`, and pi's model key, Ctrl+L or yours, in the terminal's input while the message editor has your keys.
+  The global shortcut to switch account, Ctrl+Option+Shift+M, M for model, runs the herdr plugin's action, which focuses the Castro agent you are in, or else the one the switch between the editor and the agent goes to, and asks it over its session's socket to open the picker; an agent with a dialog open says so instead.
+- The picker takes pi's model selector's place and look: a row for each model under each account, grouped by model, the session's model first, then the default model, then the rest by provider, and each model's accounts in the list's order after the session's own.
+  A row shows the account's name, its provider and kind, a subscription, another login or an API key, and a subscription's limit window closest to running out; the selected row shows every window with when it resets.
+  It searches by model, provider and account, Tab shows the session's scoped models, as pi's does, and it refreshes the model catalogs and asks the listed subscriptions' usage endpoints as it opens.
+- `/model` followed by a model's id after its provider's id or its account's name takes that account's model without the picker; its id alone, or after its service's id, takes it on the session's account where it has it, or else the first the list names.
+- pi's save key, Ctrl+S, makes a model the default in pi's settings, under pi's lock, by its service, as `anthropic`, rather than its account, so a new session, unless castro was started with `--model`, takes the default model on the first account its folder's list names at that service.
+- A switch hands off while handoffs are automatic and the context is past the idle handoff's size, `idle-threshold`, which the threshold caps: the size Castro already renews before a prompt cache expires, which a switch loses the same way.
+  Past the threshold itself, which a run's end hands off at, an idle session hardly ever is.
+  The handoff is written on the account whose cache holds the context, and the continued session goes on with the new account; a switch whose handoff does not happen, as when Esc cancels it, moves the session itself.
+- A switch chosen while the agent works waits for the turn to end, or for a dialog open as it ends to close; a later choice replaces it, and one chosen during a handoff is refused.
+- The status line names the session's account beside its model; `/usage` names each subscription by its account beside its provider, and shows those the folder's list does not name with what other agents learned, since no agent there uses their logins.
 
 ## 3. The limit prompt
 

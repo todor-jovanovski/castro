@@ -9,7 +9,7 @@ import { writeFrontMatter } from "../tasks/front-matter.ts";
 import { estimateTokens, renderStateForAgent } from "../tasks/task-state.ts";
 import type { Task } from "../tasks/tasks.ts";
 
-export type HandoffReason = "threshold" | "asked" | "idle";
+export type HandoffReason = "threshold" | "asked" | "idle" | "switch";
 
 /** About how long the agent is asked to keep its handoff, in words, which is about 1,500 tokens. */
 const HANDOFF_WORDS = 1000;
@@ -65,6 +65,14 @@ export function idleHandoffDue(state: IdleState): boolean {
 	// Late, as after the Mac slept: the cache is gone, so handing off would cost what coming back does.
 	if (state.now >= state.expiry) return false;
 	if (state.now - state.settledAt < AWAY_MS || state.typing) return false;
+	return worthRenewing(state);
+}
+
+/**
+ * Whether a context is worth renewing in a continued session before its prompt cache is lost, as when the cache expires
+ * or the session moves to another account: past the idle handoff's size, which the threshold caps.
+ */
+export function worthRenewing(state: { tokens: number; idleThreshold: number; threshold: number }): boolean {
 	return state.tokens >= Math.min(state.idleThreshold, state.threshold);
 }
 
@@ -81,6 +89,8 @@ export interface HandoffAsk {
 	threshold?: number;
 	/** How long you have been away, for an idle handoff. */
 	awayMinutes?: number;
+	/** The account the continued session goes on with, for a switch. */
+	account?: string;
 	/** What you asked the continued session to focus on. */
 	focus?: string;
 	hasTask: boolean;
@@ -94,6 +104,8 @@ function why(ask: HandoffAsk): string {
 			return "The user asked to hand off now: the work carries on in a continued session.";
 		case "idle":
 			return `The user has been away for ${ask.awayMinutes ?? "about 30"} minutes and this session's prompt cache is about to expire, so hand off now: the work carries on in a continued session, which costs far less to come back to than this whole context.`;
+		case "switch":
+			return `The user moves this session to the account ${ask.account ?? "they chose"}, which would read this whole context${ask.tokens === undefined ? "" : ` of ${tokensText(ask.tokens)} tokens`} again without its prompt cache, so hand off now: the work carries on in a continued session on that account.`;
 	}
 }
 
@@ -139,6 +151,8 @@ export interface HandoffSource {
 	tokens?: number;
 	task?: string;
 	focus?: string;
+	/** The account the continued session goes on with, for a switch. */
+	account?: string;
 }
 
 function from(source: HandoffSource): string {
@@ -150,6 +164,8 @@ function from(source: HandoffSource): string {
 			return `session ${id}, which handed off as the user asked`;
 		case "idle":
 			return `session ${id}, which handed off while the user was away, before its prompt cache expired`;
+		case "switch":
+			return `session ${id}, which handed off as the user moved it to the account ${source.account ?? "they chose"}`;
 	}
 }
 
@@ -190,6 +206,7 @@ export function renderHandoffFile(source: HandoffSource, handoff: string, facts:
 		...(source.file ? { file: source.file } : {}),
 		...(source.task ? { task: source.task } : {}),
 		reason: source.reason,
+		...(source.account ? { account: source.account } : {}),
 		...(source.tokens === undefined ? {} : { tokens: String(source.tokens) }),
 		written: new Date(written).toISOString(),
 	};
