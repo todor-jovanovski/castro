@@ -208,6 +208,20 @@ async function renameAccount(
 /** /login: logs in to a provider, again to an account you have there, or to another one. */
 export async function loginCommand(runtime: AccountsRuntime, ctx: ExtensionContext, typed: string): Promise<void> {
 	const { state } = runtime;
+	// /login work-claude, or /login anthropic-2: again to that account; /login anthropic names the provider.
+	const wanted = typed.toLowerCase();
+	const named = state
+		.entries()
+		.find((entry) => entry.source === "login" && (entry.id === typed || entry.name.toLowerCase() === wanted));
+	const namedBase = named && state.bases.get(named.provider);
+	const namesProvider = [...state.bases].some(
+		([id, base]) => id.toLowerCase() === wanted || base.name.toLowerCase() === wanted,
+	);
+	if (named && namedBase && !namesProvider) {
+		const authType: AuthType = named.credential === "api_key" || !namedBase.auth.oauth ? "api_key" : "oauth";
+		await logIn(runtime, ctx, namedBase, authType, named);
+		return;
+	}
 	const chosen = await chooseLogin(runtime, ctx, typed);
 	if (!chosen) return;
 	const base = state.bases.get(chosen.provider);

@@ -235,15 +235,18 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 				return { consume: true };
 			});
 		}
-		state.setFolder(ctx.cwd);
-		state.capture(ctx);
-		state.reread();
-		await state.findKeys();
-		await state.adoptLogins();
-		state.register(pi);
-		await ctx.modelRegistry.refresh({ allowNetwork: false });
-		setKnownAccounts(state.entries());
-		markReady();
+		try {
+			state.setFolder(ctx.cwd);
+			state.capture(ctx);
+			state.reread();
+			await state.findKeys();
+			await state.adoptLogins();
+			state.register(pi);
+			await ctx.modelRegistry.refresh({ allowNetwork: false });
+			setKnownAccounts(state.entries());
+		} finally {
+			markReady();
+		}
 		await settle(ctx, true).catch((error: Error) =>
 			log("accounts", `settling the session's account failed: ${error.message}`),
 		);
