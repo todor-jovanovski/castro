@@ -175,7 +175,8 @@ Memory loads once at session start and does not change mid-session, so the provi
   Castro adds the facts it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended, test runs among them.
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
   A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
-- `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
+- `/lessons` reviews them, each with its title, its text and why it was proposed: Enter accepts, e edits it in the editor, and r rejects, without asking again.
+  It lists the proposals waiting first, then the accepted lessons, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its header says how much of the index's budget the lessons take.
   A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
   Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.

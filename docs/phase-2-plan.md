@@ -80,6 +80,11 @@ Tasks come first, since handoffs and compaction are written from the task state,
 
 - A lesson proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, the footer counts what waits, and `/lessons` reviews each with one key to accept, e to edit and r to reject, as the spec's "Who writes memory" section describes.
   A dialog per proposal was the alternative, but it would hold the run while you are in another pane, as a question about a task would.
+- `/lessons` is one overlay, built like `/idea`: its header names the project, how many proposals wait, and how many lessons the index holds in about how many of its 1,500 tokens, in gold with "merge or retire some" past the cap.
+  The proposals waiting come first, the newest first, each with its title, whether it is a preference, the task that proposed it and when, then the accepted lessons, the newest first, and a pane below shows the selected one's text and why, the lessons a merge replaces, and a preference's file and diff.
+  Enter accepts a proposal, e edits one in the workspace's editor, and r rejects one without asking again, so a queue is gone through quickly; e edits a lesson, x retires one, and space marks some that m merges; a shows the retired ones, from which o restores one, and q or Esc closes.
+  Outside the interactive mode it prints how many proposals wait and the index, as `/task` prints the open tasks.
+  y to accept was the alternative, but Enter is every other overlay's main action.
 - Besides the spec's moments, the agent proposes a lesson when you correct it on something it should have known, where most gotchas show.
 - The agent proposes through one `lesson` tool, beside `task` and `idea`: `propose` a lesson with its one index line as its title, its text and why, and the accepted lessons it merges or updates, which accepting retires; `read` one's full text; and `list` the accepted lessons the index leaves out past its cap and the proposals waiting, so two sessions do not propose the same; preferences go through it too.
   Its guidelines say when to propose, that only what was learned the hard way and is not documentation is a lesson, and to say so in one line; at most 20 proposals wait in a project, past which it points to `/lessons`.
