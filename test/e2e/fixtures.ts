@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, inject } from "vitest";
 import { TestHerdr } from "../support/herdr.ts";
@@ -40,14 +41,29 @@ export async function installCastro(herdr: TestHerdr): Promise<void> {
  * starts there reaches no network.
  */
 export const castroTest = base.extend<{ herdr: TestHerdr }>({
-	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
-	herdr: async ({}, use) => {
+	herdr: async ({ task }, use) => {
 		const herdr = await TestHerdr.start({ PI_OFFLINE: "1", PI_TELEMETRY: "0" });
 		try {
 			await installCastro(herdr);
 			await use(herdr);
+			if (task.result?.state === "fail") await reportCastroLogs(herdr);
 		} finally {
 			await herdr.stop();
 		}
 	},
 });
+
+/** What a failed test leaves to go by: the plugin's commands as herdr logged them, and Castro's log. */
+async function reportCastroLogs(herdr: TestHerdr): Promise<void> {
+	const pluginLogs = await herdr
+		.cli<{ logs: unknown[] }>("plugin", "log", "list", "--plugin", "castro")
+		.then(({ logs }) => logs.map((entry) => JSON.stringify(entry)).join("\n"))
+		.catch((error: Error) => `herdr could not list them: ${error.message}`);
+	let castroLog: string;
+	try {
+		castroLog = readFileSync(join(herdr.home, ".castro", "logs", "castro.log"), "utf8");
+	} catch (error) {
+		castroLog = `none: ${(error as Error).message}`;
+	}
+	console.error(`The plugin's commands, as herdr logged them:\n${pluginLogs}\n\nCastro's log:\n${castroLog}`);
+}

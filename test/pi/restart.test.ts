@@ -70,7 +70,7 @@ describe("restarting the agent", () => {
 			// Restarting stops the command in the background, so it asks first, and No leaves everything as it was.
 			agent.write("/restart\r");
 			await agent.waitForScreen("Restart Castro?");
-			expect(agent.screen()).toContain("Restarting stops the command running in the background, as quitting does.");
+			await agent.waitForScreen("Restarting stops the command running in the background, as quitting does.");
 			agent.write("\x1b");
 			await eventually(() => !agent.screen().includes("Restart Castro?"), "the question closing");
 			expect(alive(shell)).toBe(true);
@@ -84,7 +84,7 @@ describe("restarting the agent", () => {
 			await eventually(() => openSessions(sandbox.home)[0]?.detail === "$ sleep 30", "the run starting its command");
 			agent.write("/restart\r");
 			await agent.waitForScreen("Restart Castro?");
-			expect(agent.screen()).toContain(
+			await agent.waitForScreen(
 				"Restarting stops the agent's run and the command running in the background, as quitting does.",
 			);
 			agent.write("\r");

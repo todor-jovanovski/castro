@@ -60,7 +60,7 @@ describe("session history", () => {
 			later.write("/history flux\r");
 			await later.waitForScreen("castro history", 10_000);
 			await later.waitForScreen(/▌ output +ECONNRESET at the flux capacitor/, 30_000);
-			expect(later.screen()).toMatch(/call +bash: echo 'ECONNRESET at the flux capacitor'/);
+			await later.waitForScreen(/call +bash: echo 'ECONNRESET at the flux capacitor'/, 10_000);
 			later.write("\r");
 			// The earlier session, resumed in this agent, in place of the one searching.
 			const deadline = Date.now() + 30_000;
