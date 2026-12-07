@@ -81,6 +81,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - A lesson proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, the footer counts what waits, and `/lessons` reviews each with one key to accept, e to edit and r to reject, as the spec's "Who writes memory" section describes.
   A dialog per proposal was the alternative, but it would hold the run while you are in another pane, as a question about a task would.
 - Besides the spec's moments, the agent proposes a lesson when you correct it on something it should have known, where most gotchas show.
+- Each lesson is one Markdown file in the project's `lessons` folder, as ideas are: its status, proposed, accepted or retired, whether it is a lesson or a preference, when it was added and accepted, the session and task that proposed it, and the lessons a merge replaces, then its one index line as its title, its full text, and why it was proposed.
+  A proposal and the lesson it becomes are one file, so accepting changes its status and e edits it alike before and after; rejecting deletes it, and retiring keeps it as a record that never loads, restored from `/lessons`.
+  Preference proposals wait in the same queue, and leave it once applied to their file or rejected.
+  A separate folder for proposals was the alternative, and keeping rejected ones as a record another, but a record helps only if every session loads it.
 - Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
 - What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
 - Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.

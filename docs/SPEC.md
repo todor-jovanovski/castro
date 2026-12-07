@@ -138,7 +138,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, `~/.castro/session-index.db`, with each session's line for briefings, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
-  A task keeps its state in `tasks/<name>/task.md` there, and each idea is a file of its own in `ideas`.
+  A task keeps its state in `tasks/<name>/task.md` there, each idea is a file of its own in `ideas`, and each lesson, and each lesson or preference proposed and waiting for review, is a file of its own in `lessons`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
   A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
@@ -176,6 +176,8 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
   A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
 - `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
+  A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
+  Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
 - Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
 - The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes.
