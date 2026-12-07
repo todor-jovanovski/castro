@@ -1,12 +1,13 @@
-// What tasks, briefings and lessons add to every request's cached prefix: the task, idea and lesson tools' definitions,
-// their lines among the system prompt's rules, and the session's memory with a briefing, a lessons index and a task
-// state each at its cap. The Phase 2 plan keeps it to a few percent of the handoff threshold, so neither slows the
+// What tasks, briefings, lessons and history add to every request's cached prefix: the task, idea, lesson and history
+// tools' definitions, their lines among the system prompt's rules, and the session's memory with a briefing, a lessons
+// index and a task state each at its cap. The Phase 2 plan keeps it to a few percent of the handoff threshold, so neither slows the
 // agent nor bloats its context.
 import { describe, expect, it } from "vitest";
 import { BRIEFING_TOKEN_CAP } from "../history/briefing.ts";
 import { INDEX_TOKEN_CAP, type Lesson, lessonIndex } from "../tasks/lessons.ts";
 import { estimateTokens, parseState, STATE_TOKEN_CAP } from "../tasks/task-state.ts";
 import type { Task } from "../tasks/tasks.ts";
+import { historyTool } from "./history-tool.ts";
 import { lessonTool } from "./lesson-tool.ts";
 import { memoryText } from "./task-session.ts";
 import { ideaTool, taskTool } from "./task-tools.ts";
@@ -17,7 +18,7 @@ const HANDOFF_THRESHOLD = 300_000;
 const BUDGET = HANDOFF_THRESHOLD * 0.03;
 
 function definitionTokens(): number {
-	return [taskTool(), ideaTool(), lessonTool()].reduce(
+	return [taskTool(), ideaTool(), lessonTool(), historyTool()].reduce(
 		(sum, tool) =>
 			sum +
 			estimateTokens(
@@ -65,9 +66,9 @@ function manyLessons(): Lesson[] {
 	}));
 }
 
-describe("what tasks, briefings and lessons add to the system prompt", () => {
+describe("what tasks, briefings, lessons and history add to the system prompt", () => {
 	it("keeps the tools' definitions lean", () => {
-		expect(definitionTokens()).toBeLessThan(1700);
+		expect(definitionTokens()).toBeLessThan(1800);
 	});
 
 	it("stays within a few percent of the handoff threshold, with a briefing, lessons and a task state at their caps", () => {

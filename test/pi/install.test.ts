@@ -247,6 +247,7 @@ describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
 				"ok  herdr keys: Castro has no section in herdr's configuration, since you have not agreed to one; castro keys adds it.",
 				"ok  keymap: Castro's keys match the keymap.",
 				"ok  agent search tools: pi's ripgrep and fd are Castro's own",
+				"ok  session history: 0 session files take 0 bytes, and the history index 0 bytes, keeping 12 months of them; Castro never deletes them, as history.delete-sessions-after-months in ~/.castro/config.toml is unset",
 				"",
 			].join("\n"),
 		);

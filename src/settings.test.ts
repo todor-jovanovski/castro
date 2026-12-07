@@ -20,21 +20,34 @@ describe("Castro's settings", () => {
 	it("take what you change, in kebab-case under [handoff]", () => {
 		const read = parseSettings("[handoff]\nautomatic = false\nthreshold = 200_000\nidle-threshold = 80_000\n");
 		expect(read).toEqual({
-			settings: { handoff: { automatic: false, threshold: 200_000, idleThreshold: 80_000 } },
+			settings: {
+				handoff: { automatic: false, threshold: 200_000, idleThreshold: 80_000 },
+				history: DEFAULT_SETTINGS.history,
+			},
+			problems: [],
+		});
+	});
+
+	it("take how long the history keeps sessions, under [history]", () => {
+		const read = parseSettings("[history]\nindex-months = 6\ndelete-sessions-after-months = 24\n");
+		expect(read).toEqual({
+			settings: { handoff: DEFAULT_SETTINGS.handoff, history: { indexMonths: 6, deleteSessionsAfterMonths: 24 } },
 			problems: [],
 		});
 	});
 
 	it("name what is wrong, and keep the default for it", () => {
 		const read = parseSettings(
-			'[handoff]\nautomatic = "yes"\nthreshold = 300\nidle_threshold = 90_000\n[history]\nmonths = 3\n',
+			'[handoff]\nautomatic = "yes"\nthreshold = 300\nidle_threshold = 90_000\n[history]\nmonths = 3\nindex-months = 0\n[usage]\n',
 		);
 		expect(read.settings).toEqual(DEFAULT_SETTINGS);
 		expect(read.problems).toEqual([
 			"handoff.automatic should be true or false; it keeps its default",
 			"handoff.threshold = 300 is below the least, 10000 tokens; it keeps its default",
 			"handoff.idle_threshold is not a setting Castro knows; it keeps its default",
-			"history is not a setting Castro knows; it keeps its default",
+			"history.months is not a setting Castro knows; it keeps its default",
+			"history.index-months should be a whole number of months, 1 or more; it keeps its default",
+			"usage is not a setting Castro knows; it keeps its default",
 		]);
 	});
 
@@ -52,6 +65,7 @@ describe("Castro's settings", () => {
 		expect(text).toBe(settingsTemplate());
 		expect(text).toContain("# threshold = 300_000");
 		expect(text).toContain("# idle-threshold = 100_000");
+		expect(text).toContain("# index-months = 12");
 		expect(readSettings(home)).toEqual({ settings: DEFAULT_SETTINGS, problems: [] });
 		// Uncommenting a setting changes it.
 		writeFileSync(settingsFile(home), text.replace("# threshold = 300_000", "threshold = 150_000"));

@@ -77,7 +77,7 @@ function render(input: BriefingInput, tasks: readonly Task[], sessions: readonly
 		for (const task of tasks) lines.push(taskLine(task, input.now));
 	}
 	if (sessions.length > 0) {
-		lines.push("Its latest sessions that did something, by id:");
+		lines.push("Its latest sessions that did something, by id, which the history tool reads:");
 		for (const session of sessions) lines.push(sessionEntry(session, input.taskNames, input.now));
 	}
 	if (input.ideas > 0)

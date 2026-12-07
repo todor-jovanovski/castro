@@ -10,6 +10,7 @@ import { takePackageNotices } from "./castro-package-installs.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffs } from "./handoff.ts";
+import { historyInterface } from "./history.ts";
 import { lessonsInterface } from "./lessons.ts";
 import { castroLook } from "./look.ts";
 import { sessionMemory } from "./memory.ts";
@@ -29,6 +30,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	// task's branch first; lessons are the project's, which the session's task knows as it starts.
 	tasksInterface(pi);
 	lessonsInterface(pi);
+	historyInterface(pi);
 	sessionMemory(pi);
 	openSession(pi);
 	secondWriter(pi);

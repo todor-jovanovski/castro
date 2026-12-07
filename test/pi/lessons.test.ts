@@ -57,7 +57,7 @@ describe("lessons", () => {
 			agent.write("/lessons\r");
 			await agent.waitForScreen("castro lessons", 10_000);
 			await agent.waitForScreen(rules, 10_000);
-			expect(agent.screen()).toContain("+ - Fetch before branching.");
+			await agent.waitForScreen("+ - Fetch before branching.", 10_000);
 			agent.write("\r");
 			await agent.waitForScreen('Wrote "Fetch before branching"', 10_000);
 			agent.write("\r");
@@ -114,7 +114,7 @@ describe("lessons", () => {
 			agent.write("Ship it\r");
 			await agent.waitForScreen("castro finish login", 30_000);
 			await agent.waitForScreen("Lessons it proposed", 10_000);
-			expect(agent.screen()).toMatch(/The login form posts twice on Enter +‹ later ›/);
+			await agent.waitForScreen(/The login form posts twice on Enter +‹ later ›/, 10_000);
 			agent.write(" ");
 			await agent.waitForScreen(/The login form posts twice on Enter +‹ accept ›/, 10_000);
 			await agent.waitForScreen(/branch feat\/login/, 30_000);

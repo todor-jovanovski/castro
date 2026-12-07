@@ -68,7 +68,7 @@ describe("background commands", () => {
 			agent.write("\x1b[B");
 			await agent.waitForScreen("castro background");
 			await agent.waitForScreen("line one");
-			expect(agent.screen()).toMatch(/bg1 +running +\$ echo line one; sleep 2; echo finished-ok/);
+			await agent.waitForScreen(/bg1 +running +\$ echo line one; sleep 2; echo finished-ok/);
 			agent.write("q");
 
 			// Its end reaches the agent as a message, which starts a turn.

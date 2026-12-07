@@ -105,7 +105,7 @@ describe("tasks", () => {
 			agent.write("Ship it\r");
 			await agent.waitForScreen("castro finish login", 30_000);
 			await agent.waitForScreen("[x] branch feat/login", 30_000);
-			expect(agent.screen()).toContain("A dark mode for the orchestrator");
+			await agent.waitForScreen("A dark mode for the orchestrator", 10_000);
 			agent.write("\r");
 			await agent.waitForScreen("Deleted the branch feat/login", 30_000);
 			// Castro moved the checkout to main itself, which is no switch made elsewhere.
