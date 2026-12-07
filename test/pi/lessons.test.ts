@@ -10,9 +10,7 @@ import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
 describe("lessons", () => {
-	test("are proposed by the agent, reviewed in /lessons, and loaded into the next session", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("are proposed by the agent, reviewed in /lessons, and loaded into the next session", async ({ sandbox }) => {
 		const project = repository(sandbox, "feat/lessons");
 		// Above the repository, so pi loads it and a preference may change it.
 		const rules = join(sandbox.root, "CLAUDE.md");
@@ -89,7 +87,7 @@ describe("lessons", () => {
 		);
 	});
 
-	test("finishing a task offers the proposals it left waiting", { timeout: 120_000 }, async ({ sandbox }) => {
+	test("finishing a task offers the proposals it left waiting", async ({ sandbox }) => {
 		const project = repository(sandbox, "feat/login");
 		const model = scriptedModel(sandbox, [
 			{

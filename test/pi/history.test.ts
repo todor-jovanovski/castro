@@ -25,9 +25,9 @@ function historyResults(sandbox: CastroSandbox): string[] {
 }
 
 describe("session history", () => {
-	test("is searched by the agent, listed and resumed by /history, and printed by castro history", {
-		timeout: 180_000,
-	}, async ({ sandbox }) => {
+	test("is searched by the agent, listed and resumed by /history, and printed by castro history", async ({
+		sandbox,
+	}) => {
 		repository(sandbox, "feat/deploy");
 		const first = scriptedModel(sandbox, [
 			{ toolCalls: [{ name: "bash", arguments: { command: "echo 'ECONNRESET at the flux capacitor'" } }] },

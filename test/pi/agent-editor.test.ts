@@ -68,9 +68,9 @@ async function eventually<T>(ask: () => T, done: (answer: T) => boolean, ms = 20
 const TOGGLE_UNFOCUSED = "\x1b[117;8u";
 
 describe("the agent and the editor", () => {
-	test("your messages carry the location line while an editor is attached, and say once when you turn unfocused", {
-		timeout: 180_000,
-	}, async ({ sandbox }) => {
+	test("your messages carry the location line while an editor is attached, and say once when you turn unfocused", async ({
+		sandbox,
+	}) => {
 		const env = await install(sandbox);
 		mkdirSync(join(sandbox.cwd, "src"));
 		writeFileSync(join(sandbox.cwd, "src", "app.ts"), "const first = 1;\nconst second = first + 1;\n");
@@ -123,9 +123,9 @@ describe("the agent and the editor", () => {
 		}
 	});
 
-	test("the editor tools start the workspace's editor server, and say when a file has no language server", {
-		timeout: 180_000,
-	}, async ({ sandbox }) => {
+	test("the editor tools start the workspace's editor server, and say when a file has no language server", async ({
+		sandbox,
+	}) => {
 		const env = await install(sandbox);
 		writeFileSync(join(sandbox.cwd, "notes.txt"), "plain words\n");
 		const model = scriptedModel(sandbox, [
@@ -174,7 +174,7 @@ describe("the agent and the editor", () => {
 			env: { ...model.env, TERM_PROGRAM: "herdr" },
 		});
 		try {
-			await agent.waitForScreen("test-extension.ts", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("Look\r");
 			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
 			const links = agent

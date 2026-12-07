@@ -51,9 +51,9 @@ async function attachedEditors(socket: string): Promise<number> {
 }
 
 describe("castro editor", () => {
-	test("attaches to the workspace's editor server, which outlives the editor until it is stopped", {
-		timeout: 180_000,
-	}, async ({ sandbox }) => {
+	test("attaches to the workspace's editor server, which outlives the editor until it is stopped", async ({
+		sandbox,
+	}) => {
 		const env = await install(sandbox);
 		const paths = editorServerPaths(workspaceOf(sandbox.cwd, sandbox.home).root, sandbox.home);
 
@@ -86,9 +86,7 @@ describe("castro editor", () => {
 		}
 	});
 
-	test("opens a file at its line and column first, relative to the folder it runs in", {
-		timeout: 180_000,
-	}, async ({ sandbox }) => {
+	test("opens a file at its line and column first, relative to the folder it runs in", async ({ sandbox }) => {
 		const env = await install(sandbox);
 		mkdirSync(join(sandbox.cwd, "src"));
 		writeFileSync(
