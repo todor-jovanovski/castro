@@ -420,11 +420,16 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ## Providers and accounts
 
 - Each project, or a folder of projects such as `~/projects/work`, has an account list: the accounts it may use, in order of preference ([ADR-0009](adr/0009-accounts-allowed-per-project-and-switched-by-choice.md)).
-- Castro manages several accounts at the same provider, since pi keeps one login per provider name.
-- When the current account hits a limit, Castro asks which listed account to continue on, at the same provider or another, or whether to wait for the reset and resume then.
+  The lists live in `~/.castro/config.toml`, the nearest folder with a list wins, matching the project's main checkout rather than a worktree's path, and a folder without one uses the default account list.
+  A process makes only its folder's listed accounts usable, so the models of any other are offered nowhere.
+- Castro manages several accounts at the same provider, each a provider of its own in pi, since pi keeps one login per provider name ([ADR-0024](adr/0024-each-account-is-a-provider-of-its-own.md)).
+  Each has a name you choose at `/login`, which also asks which list it goes in, and `/account` renames accounts, logs them out and edits the current folder's list.
+  A key from an environment variable or `models.json` is an account too, usable only where a list names it.
+- A new session takes the first account in its list at its model's provider, and keeps its account until you choose another.
+- `/model`, its key and a global shortcut list the models under each listed account, and picking one under another account moves the session to that account.
+  The switch takes effect at once while the agent is idle and at the end of the turn while it runs, and past the handoff threshold Castro hands off to a continued session on the new account instead.
+- When the current account hits a limit, Castro asks which listed account to continue on, at the same provider or another, through the same picker, or whether to wait for the reset and resume then.
   It never switches on its own.
-- After you choose, Castro hands off to a continued session on the new account if the context is past the handoff threshold, and otherwise switches in place at the end of the turn.
-- One key or `/account` switches provider, account or model at any time, with the same handoff rule.
 - Castro supports the logins pi supports, API keys and subscription logins, but does not ship anything that disguises requests as another product's.
 
 ## Usage
@@ -432,7 +437,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
   Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
 - The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
-  Until accounts come in Phase 5, it shows the 5-hour and weekly windows, or else the monthly ones, of the provider the session's model is on, or under a virtual model the provider of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
+  Until the rest of usage comes in Phase 5, it shows the 5-hour and weekly windows, or else the monthly ones, of the session's account, or under a virtual model the account of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
 - Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*` where its responses still carry them.
   They also ask the usage endpoint of the provider the session's model is on, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
   The usage endpoints are those the providers' own tools read without spending any of the subscription, each asked with the login pi keeps and a user agent that names Castro:
@@ -444,7 +449,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   A window whose reset has passed shows empty until the provider says otherwise.
 - `/usage` shows the limit windows of every subscription you are logged in to, whatever the provider, over the agent's transcript: each with its plan where the provider tells it, a meter per window, the time already gone in it behind the bar and when it resets, how old the numbers are, and why a subscription has none, as for a provider without a usage endpoint.
   It asks each provider whose numbers are more than a minute old as it opens, r asks all of them again, and outside the interactive mode it prints them as text.
-- The account picker shows every listed account with what is left and when it resets.
+- The `/model` picker shows every listed account with what is left and when it resets.
 - herdr's sidebar shows each agent's account and usage on its row.
 - `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side, grown from `/usage`.
 - Warnings are configurable, for example when an account passes 80% of a limit window or a task's API spend passes an amount you set.
@@ -577,7 +582,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   It stops its language servers before exiting, and answers a request that arrives meanwhile with "stopping", which the caller retries on a new editor server.
 - Shared state (tasks, lessons, run files, account lists, usage history) lives in files and an SQLite database that every Castro process reads and writes directly, safely alongside the others.
 - The herdr plugin provides:
-  - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, open the editor's searches, open the orchestrator in a popup, and open the runs tab, the usage dashboard and the account picker, which the global shortcuts call
+  - actions that open the editor, in its tab or beside the pane you are in, switch between the editor and the agent, open the editor's searches, open the orchestrator in a popup, and open the runs tab, the usage dashboard and the agent's `/model` picker, which the global shortcuts call
   - the editor pane, the agent pane the switch opens where a workspace has no agent, and the agent pane the orchestrator opens on a task
   - the link handler that opens a Ctrl+clicked file reference in the editor
   - hooks that stop editor servers when workspaces close and tidy up after herdr restarts
@@ -934,6 +939,9 @@ Done when a full day of work runs through automatic handoffs without pointing an
 
 ### Phase 3: edits and review
 
+The order of work is in the [Phase 3 plan](phase-3-plan.md).
+
+- Per-project accounts, brought forward from Phase 5: account lists, several accounts per provider, `/login` naming an account and choosing its list, `/account`, `/model` listing the models under each listed account, the handoff rule on switching, the account and its limit windows in the status line, and the limit prompt without wait-and-resume.
 - Edit and write tools that go through the editor server for open files and straight to disk otherwise.
 - A checkpoint every turn, review by turn, session or task in diffview, and reverting hunks to a checkpoint.
 - The "ask before editing" switch.
@@ -948,8 +956,8 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 ### Phase 5: accounts and usage
 
-- Account lists, several accounts per provider, the limit prompt with wait-and-resume, `/account`, and the handoff rule on switching.
-- Recording usage, the status line's account and the window closest to running out, the account picker, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
+- Waiting for a limit's reset and resuming then, from the limit prompt; the rest of accounts comes in Phase 3.
+- Recording usage, the window closest to running out in the status line, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
 - Frozen sessions with `/freeze`, and what keeping them warm costs, in `/freeze`, the status line and the dashboard.
 
 ### Phase 6: several agents

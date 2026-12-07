@@ -122,6 +122,9 @@ _Avoid_: profile, credential, subscription (a subscription is one kind of accoun
 The accounts a project, or a folder of projects, may use, in order of preference.
 _Avoid_: allowlist, pool
 
+**Default account list**:
+The account list of every folder that has none of its own, which starts with the accounts you had before lists existed.
+
 **Limit window**:
 A provider's allowance for an account over a period, such as Claude's 5-hour and weekly limits, which resets at a known time.
 _Avoid_: quota, rate limit
