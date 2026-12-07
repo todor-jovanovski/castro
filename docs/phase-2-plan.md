@@ -1,6 +1,6 @@
 # Phase 2 plan
 
-Status: every decision below is made; steps 1 and 2 are built, and step 3 follows once step 2 has been used daily.
+Status: every decision below is made; steps 1, 2 and 3 are built, and step 4 follows once step 3 has been used daily.
 
 Phase 2 is "continuity" in [SPEC.md](SPEC.md#phase-2-continuity), done when a full day of work runs through automatic handoffs without pointing an agent at anything.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -80,9 +80,33 @@ Tasks come first, since handoffs and compaction are written from the task state,
 
 - A lesson proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, the footer counts what waits, and `/lessons` reviews each with one key to accept, e to edit and r to reject, as the spec's "Who writes memory" section describes.
   A dialog per proposal was the alternative, but it would hold the run while you are in another pane, as a question about a task would.
+- `/lessons` is one overlay, built like `/idea`: its header names the project, how many proposals wait, and how many lessons the index holds in about how many of its 1,500 tokens, in gold with "merge or retire some" past the cap.
+  The proposals waiting come first, the newest first, each with its title, whether it is a preference, the task that proposed it and when, then the accepted lessons, the newest first, and a pane below shows the selected one's text and why, the lessons a merge replaces, and a preference's file and diff.
+  Enter accepts a proposal, e edits one in the workspace's editor, and r rejects one without asking again, so a queue is gone through quickly; e edits a lesson, x retires one, and space marks some that m merges; a shows the retired ones, from which o restores one, and q or Esc closes.
+  Outside the interactive mode it prints how many proposals wait and the index, as `/task` prints the open tasks.
+  y to accept was the alternative, but Enter is every other overlay's main action.
 - Besides the spec's moments, the agent proposes a lesson when you correct it on something it should have known, where most gotchas show.
+- The agent proposes through one `lesson` tool, beside `task` and `idea`: `propose` a lesson with its one index line as its title, its text and why, and the accepted lessons it merges or updates, which accepting retires; `read` one's full text; and `list` the accepted lessons the index leaves out past its cap and the proposals waiting, so two sessions do not propose the same; preferences go through it too.
+  Its guidelines say when to propose, that only what was learned the hard way and is not documentation is a lesson, and to say so in one line; at most 20 proposals wait in a project, past which it points to `/lessons`.
+  A tool of its own for preferences was the alternative, but its definition would sit in every session's cached system prompt for nothing a second action cannot do.
+- Each lesson is one Markdown file in the project's `lessons` folder, as ideas are: its status, proposed, accepted or retired, whether it is a lesson or a preference, when it was added and accepted, the session and task that proposed it, and the lessons a merge replaces, then its one index line as its title, its full text, and why it was proposed.
+  A proposal and the lesson it becomes are one file, so accepting changes its status and e edits it alike before and after; rejecting deletes it, and retiring keeps it as a record that never loads, restored from `/lessons`.
+  Preference proposals wait in the same queue, and leave it once applied to their file or rejected.
+  A separate folder for proposals was the alternative, and keeping rejected ones as a record another, but a record helps only if every session loads it.
 - Only accepted lessons load, one line each, under about 1,500 tokens, past which `/lessons` asks you to merge or retire some; the full text is read through a tool when relevant.
+  The index sits in the memory section, after the briefing and before the task, fixed as each session starts, continued ones too, each line its id and title, cut at about 160 characters; the prompt budget test covers it at its cap, with the lesson tool's definition, beside the rest.
+  Past the cap the newest that fit load, with a line saying how many older ones do not and that the tool lists them, so the budget holds whatever you accept, nothing is lost unseen, and the agent can propose merges.
+  The index grows only as you accept in `/lessons`, so it asks there, in its header, with no notice elsewhere: x retires a lesson, and space marks some that m merges into one new lesson, their texts joined and opened in the editor, retiring them.
+  Refusing to accept past the cap was the alternative, but it would hold a good lesson back until you tidied up; loading those read most recently was another, but it needs tracking every read for little gain.
+- The agent looks back for a lesson at each handoff and as a task finishes, and proposes one only when there is one, as its handoff prompt and lesson tool say: nothing requires a proposal, so the queue never fills with filler.
+  Finishing's dialog lists the task's proposals still waiting, found by the task's id so a rename keeps them, each with its text below it while selected, to accept, reject or leave for later, which it is until you choose, so Enter never accepts what you did not; the dialog now opens after the agent finishes a task that has only proposals to ask about.
+  The footer counts the project's proposals waiting, whichever session proposed them, as "✎ 2 to review /lessons" beside the sessions waiting and the commands in the background, a new one fading in as theirs do.
+  Accepting by default was the alternative, but Enter would then approve lessons unread.
 - What holds in every project is a preference, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+  The diff is an exact edit, as the `edit` tool makes one: the file, text that occurs in it once, or none to append at its end, and what replaces it, with a one-line title and why.
+  The file is one the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, or else the global one, created as the first is accepted; a file inside the repository is project knowledge, which the agent edits itself.
+  Review shows the change as a diff with some lines around it, e edits the new text, and accepting reads the file again and writes the change at once, or, when the old text no longer occurs once, writes nothing and says the file changed, leaving the proposal for e or r.
+  Appending only was the alternative, but it can neither reword a rule nor place one beside those it belongs with, and a stored diff breaks on any change to the file.
 - Project knowledge is edited by the agent in the repository as part of its work, and reviewed in the pull request, where the spec had the agent only propose it.
   Your own rules have agents fix stale documentation as they find it, and the review queue is for what lives outside the repository, where no pull request reviews it.
 

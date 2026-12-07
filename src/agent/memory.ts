@@ -1,6 +1,6 @@
 // The session's memory in the system prompt (the spec's "Memory" and "Tasks and sessions"): a new session's briefing,
-// then its task's state, or that it has none yet, set as the session starts and fixed for it, so the prompt cache stays
-// valid. The briefing is built from the session index, which a scan on a worker thread brings up to date first, and
+// the index of the project's lessons, then its task's state, or that it has none yet, set as the session starts and
+// fixed for it, so the prompt cache stays valid. The briefing is built from the session index, which a scan on a worker thread brings up to date first, and
 // shows folded atop the transcript as an entry pi never sends to the model; a session resumed later is given the
 // briefing it started with again. A continued session starts from its handoff instead.
 import { homedir } from "node:os";
@@ -17,6 +17,7 @@ import { log } from "../log.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
 import { openIdeaCount } from "../tasks/ideas.ts";
 import { listTasks } from "../tasks/tasks.ts";
+import { lessonSession } from "./lesson-session.ts";
 import { MEMORY_SECTION, taskSession } from "./task-session.ts";
 
 /** How long a session's first run waits for its briefing, past which it starts without one. */
@@ -136,6 +137,7 @@ export function sessionMemory(pi: ExtensionAPI): void {
 	});
 
 	pi.on("before_agent_start", async (event) => {
-		event.systemPromptOptions.sections[MEMORY_SECTION] = taskSession.memory(await settledBriefing(pi));
+		const briefing = await settledBriefing(pi);
+		event.systemPromptOptions.sections[MEMORY_SECTION] = taskSession.memory(briefing, lessonSession.index.text);
 	});
 }

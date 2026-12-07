@@ -164,6 +164,10 @@ Something learned the hard way in a project that is not documentation, such as a
 Lessons are private, shared by all of a project's workspaces, and kept only once you approve them.
 _Avoid_: note, learning, memory (on its own)
 
+**Proposal**:
+A lesson or preference the agent proposed, waiting for your review, which you accept, edit or reject; it never interrupts the agent's work.
+_Avoid_: suggestion, draft
+
 **Task state**:
 The working record of one task: its goal, plan, what is done and what is left, open questions and key files.
 _Avoid_: handoff, scratchpad, progress notes

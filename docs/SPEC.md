@@ -138,7 +138,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, `~/.castro/session-index.db`, with each session's line for briefings, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
-  A task keeps its state in `tasks/<name>/task.md` there, and each idea is a file of its own in `ideas`.
+  A task keeps its state in `tasks/<name>/task.md` there, each idea is a file of its own in `ideas`, and each lesson, and each lesson or preference proposed and waiting for review, is a file of its own in `lessons`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
   A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
@@ -175,13 +175,19 @@ Memory loads once at session start and does not change mid-session, so the provi
   Castro adds the facts it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended, test runs among them.
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
   A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
-- `/lessons` reviews them, each with its title, its text and why it was proposed: one key accepts, e edits it in the editor, and r rejects.
+- `/lessons` reviews them, each with its title, its text and why it was proposed: Enter accepts, e edits it in the editor, and r rejects, without asking again.
+  It lists the proposals waiting first, then the accepted lessons, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its header says how much of the index's budget the lessons take.
+  A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
+  Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
+  The diff is an exact edit of a file the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, and accepting it writes nothing when the file has changed so that its old text no longer occurs once.
 - Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
-- The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes.
+- The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes, but only when there is one: a handoff or a finish with nothing learned the hard way proposes none, and nothing requires a proposal.
+  It proposes lessons and preferences through its `lesson` tool, which also reads a lesson's full text and lists the proposals waiting, so two sessions do not propose the same; at most 20 wait in a project.
 - Accepted lessons load as one line each in the system prompt as a session starts, and the agent reads a lesson's full text through a tool when it is relevant.
   The index stays under about 1,500 tokens, some 40 lessons; past that, `/lessons` asks you to merge or retire some, and the agent may propose merges.
-- Finishing a task offers its pending lesson proposals for review, and asks what becomes of an idea it took up, then archives the task.
+  Until you do, the newest lessons that fit load, with a line saying how many older ones do not, which the tool lists; in `/lessons`, x retires a lesson, and m merges those marked with space into one new lesson, opened in the editor, retiring them.
+- Finishing a task offers its pending lesson proposals for review, each to accept, reject or leave for later, which it is until you choose, and asks what becomes of an idea it took up, then archives the task.
 
 ## Tasks and sessions
 
@@ -199,7 +205,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The task state stays under about 2,000 tokens, and an update that would pass that asks the agent to condense it first, finished steps first, since it loads into every session of its task.
 - It loads into the system prompt as a session starts; what the agent writes during the session is not loaded again, and changes you make to it in the editor reach the running session as a short note with your next message.
 - The agent finishes a task when its goal is met, as when its pull request merges or you say it is done, or, for a task with no branch, when it has its answer, and says so; you finish one with `/task finish`, and `/task` reopens one.
-- Finishing adds an outcome line to the task state, such as "Merged as #30", then asks in one dialog what becomes of the idea the task took up, offers its pending lesson proposals, and whether to delete the task's local branches and its worktree, then archives the task: it leaves the briefings, stays searchable, and its branches no longer bring sessions onto it.
+- Finishing adds an outcome line to the task state, such as "Merged as #30", then asks in one dialog what becomes of the idea the task took up, offers the lesson proposals of the task still waiting, and whether to delete the task's local branches and its worktree, then archives the task: it leaves the briefings, stays searchable, and its branches no longer bring sessions onto it.
 - Deleting is only offered, never done unasked, and ticked only when nothing would be lost: a branch whose work reached the default branch, as git's history or its pull request shows, with no commits since, and a worktree with no uncommitted or untracked changes and no other open session in it; anything else shows unticked, with what it would lose.
   A checkout on the task's branch moves to the default branch first, brought up to date, which Castro does only when it has no uncommitted changes, and a worktree the finishing session runs in is removed once that session quits.
   Only local branches are deleted, and stale remote-tracking ones pruned; a remote branch is left alone, since deleting it means pushing.

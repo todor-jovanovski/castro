@@ -24,6 +24,7 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - `castro idea <text>`, or `/idea <text>` in the agent, notes an idea for later, and `/idea` shows them, to take one up.
 - A session hands off to a continued session in the same pane as a run ends past 300k tokens, and before an idle session's prompt cache expires, carrying its task, its handoff and your last exchange over; `/handoff` hands off at once, and `~/.castro/config.toml` changes when.
 - A new session starts with a briefing: the project's open tasks, its latest sessions that did something, and how many ideas wait.
+- The agent proposes lessons, what it learned the hard way in a project, and preferences, changes to the `CLAUDE.md` or `AGENTS.md` above the repository, without stopping its work; the footer counts them, `/lessons` accepts, edits or rejects each, and every session loads the accepted lessons one line each.
 - In the agent, `/usage` shows the limit windows of every subscription you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
