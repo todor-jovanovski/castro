@@ -51,9 +51,9 @@ function addLogin(agentDir: string, id: string, key: string): void {
 }
 
 describe("accounts", () => {
-	test("start from the logins and keys you had, and a folder's list makes only its accounts usable", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("start from the logins and keys you had, and a folder's list makes only its accounts usable", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [{ text: "From the personal key." }]);
 		// A second login at the scripted provider, as castro import would bring one, and a key in the environment.
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
@@ -98,13 +98,13 @@ describe("accounts", () => {
 		]);
 	});
 
-	test("/login adds another account at a provider, named and in the list you choose, which the session moves to", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("/login adds another account at a provider, named and in the list you choose, which the session moves to", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [{ text: "From the work key." }, { text: "Still the work key." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("scripted", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("/login castro-test\r");
 			await agent.waitForScreen("You have an account at Castro test");
 			agent.write("\x1b[B\r");
@@ -141,9 +141,7 @@ describe("accounts", () => {
 		]);
 	});
 
-	test("/account renames an account in every list, and edits the list this folder uses", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("/account renames an account in every list, and edits the list this folder uses", async ({ sandbox }) => {
 		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
 		const first = await sandbox.run([...model.args, "-p", "Say hello"], { env: model.env });
@@ -153,7 +151,7 @@ describe("accounts", () => {
 
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("scripted", 30_000);
+			await agent.waitForScreen("ctx", 30_000);
 			agent.write("/account\r");
 			await agent.waitForScreen("castro-test-2: Castro test, API key, in default");
 			agent.write("\x1b[B\r");
@@ -179,9 +177,9 @@ describe("accounts", () => {
 		expect(registry.accounts).toContainEqual({ id: "castro-test-2", provider: "castro-test", name: "work" });
 	});
 
-	test("/model lists the models under each account, and another account takes over at once, or as the turn ends", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("/model lists the models under each account, and another account takes over at once, or as the turn ends", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [
 			{ text: "From the personal key." },
 			{ text: "Still the personal key." },
@@ -231,9 +229,9 @@ describe("accounts", () => {
 		]);
 	});
 
-	test("moving a session with a large context to another account hands off to a continued session on it", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("moving a session with a large context to another account hands off to a continued session on it", async ({
+		sandbox,
+	}) => {
 		mkdirSync(join(sandbox.home, ".castro"), { recursive: true });
 		writeFileSync(settingsFile(sandbox.home), "[handoff]\nidle-threshold = 10_000\n");
 		const handoff = ["## What I was doing", "Reading the log.", "## Where things stand", "Read."].join("\n\n");

@@ -31,7 +31,9 @@ export default defineConfig({
 						"test/support/editor-plugins.ts",
 						"test/support/herdr-registry-guard.ts",
 					],
-					testTimeout: 60_000,
+					// castro runs of up to 90 seconds each and waits of up to a minute, which only bound a hang: on a loaded Intel
+					// runner one agent run alone has taken over 30 seconds.
+					testTimeout: 180_000,
 				},
 			},
 			{

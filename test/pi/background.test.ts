@@ -29,9 +29,9 @@ async function eventually(check: () => boolean, what: string, ms = 20_000): Prom
 }
 
 describe("background commands", () => {
-	test("run on while the agent goes on, report their end, move there from the foreground and stop", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("run on while the agent goes on, report their end, move there from the foreground and stop", async ({
+		sandbox,
+	}) => {
 		const pidFile = join(sandbox.root, "pid");
 		const model = scriptedModel(sandbox, [
 			{
@@ -106,7 +106,7 @@ describe("background commands", () => {
 		}
 	});
 
-	test("stop as the agent quits", { timeout: 60_000 }, async ({ sandbox }) => {
+	test("stop as the agent quits", async ({ sandbox }) => {
 		const pidFile = join(sandbox.root, "pid");
 		const model = scriptedModel(sandbox, [
 			{

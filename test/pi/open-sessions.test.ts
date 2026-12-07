@@ -23,9 +23,9 @@ async function eventually(
 }
 
 describe("an open session", () => {
-	test("is published with its state, takes the orchestrator's commands, and goes as its agent quits", {
-		timeout: 120_000,
-	}, async ({ sandbox }) => {
+	test("is published with its state, takes the orchestrator's commands, and goes as its agent quits", async ({
+		sandbox,
+	}) => {
 		const model = scriptedModel(sandbox, [
 			{ text: "Hello! What should I work on?" },
 			{ toolCalls: [{ name: "bash", arguments: { command: "sleep 30" } }] },

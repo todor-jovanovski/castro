@@ -14,8 +14,11 @@ export interface RunResult {
 
 export interface RunOptions {
 	env?: Record<string, string>;
+	/** Only bounds a hang, so a run on a loaded machine, such as CI's Intel runner, has ample time. */
 	timeoutMs?: number;
 }
+
+const RUN_TIMEOUT_MS = 90_000;
 
 /**
  * A throwaway home folder and working folder for one test's castro runs.
@@ -70,7 +73,7 @@ export class CastroSandbox {
 	}
 
 	/** Runs a command without a terminal, in the sandbox's working folder and environment. */
-	exec(command: string, args: string[], { env, timeoutMs = 30_000 }: RunOptions = {}): Promise<RunResult> {
+	exec(command: string, args: string[], { env, timeoutMs = RUN_TIMEOUT_MS }: RunOptions = {}): Promise<RunResult> {
 		const child = spawn(command, args, {
 			cwd: this.cwd,
 			env: { ...this.env, ...env },
@@ -108,7 +111,7 @@ export class CastroSandbox {
 	async rpc(
 		args: string[],
 		commands: ({ type: string } & Record<string, unknown>)[],
-		{ env, timeoutMs = 30_000 }: RunOptions = {},
+		{ env, timeoutMs = RUN_TIMEOUT_MS }: RunOptions = {},
 	): Promise<{ responses: Record<string, unknown>[]; stderr: string }> {
 		const child = spawn(process.execPath, [this.#launcher, "--mode", "rpc", ...args], {
 			cwd: this.cwd,
@@ -144,7 +147,10 @@ export class CastroSandbox {
 		return { responses, stderr };
 	}
 
-	/** Starts castro in a terminal, as you would. */
+	/**
+	 * Starts castro in a terminal, as you would. A test types once Castro's footer shows "ctx": pi's own footer and the
+	 * loaded resources show while startup goes on, when pi puts a message sent back into the editor.
+	 */
 	startTerminal(args: string[], { env }: Pick<RunOptions, "env"> = {}): TerminalSession {
 		return TerminalSession.start(process.execPath, [this.#launcher, ...args], {
 			cwd: this.cwd,
