@@ -124,6 +124,7 @@ function M.install_and_enable(name, server)
       end
       local settings = { cmd = cmd, cmd_env = next(env) and env or nil }
       vim.lsp.config(name, vim.tbl_extend("force", server.config or {}, settings))
+      require("castro.restarts").watch(name)
       state[name] = "started"
       vim.lsp.enable(name)
     end)

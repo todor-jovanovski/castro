@@ -286,6 +286,51 @@ describe("C# solutions", () => {
 	});
 
 	test(
+		"say when Roslyn runs on a .NET whose bug crashes it, and start it all the same",
+		ROSLYN,
+		async ({ shopServer }) => {
+			const bin = realpathSync(mkdtempSync("/tmp/castro-dotnet-"));
+			try {
+				// The dotnet on the PATH, listing its .NET 10 runtimes as 10.0.0, the first with the bug.
+				const dotnet = execFileSync("/bin/sh", ["-c", "command -v dotnet"], { encoding: "utf8" }).trim();
+				writeFileSync(
+					join(bin, "dotnet"),
+					`#!/bin/sh\nif [ "$1" = --list-runtimes ]; then\n  '${dotnet}' --list-runtimes | sed -E 's/^(Microsoft\\.NETCore\\.App) 10\\.0\\.[0-9]+ /\\1 10.0.0 /'\nelse\n  exec '${dotnet}' "$@"\nfi\n`,
+					{ mode: 0o755 },
+				);
+				const server = await shopServer({ remember: "App.slnx", env: { PATH: `${bin}:${process.env.PATH}` } });
+				const editor = await server.connect();
+				await editor.request("nvim_exec_lua", [
+					"_G.notified = {} vim.notify = function(message) table.insert(_G.notified, message) end",
+					[],
+				]);
+				const buffer = await open(editor, join(server.home, "shop", "src", "App", "Program.cs"));
+				expect(
+					await waitFor(editor, "return #vim.lsp.get_clients({ bufnr = args[1], name = 'roslyn' }) > 0", [buffer]),
+				).toBe(true);
+				expect(await editor.request("nvim_exec_lua", ["return _G.notified", []])).toContainEqual(
+					expect.stringMatching(
+						/^Roslyn runs on \.NET 10\.0\.0 at \/\S+, whose bug crashes it now and then; Castro starts it again, and \.NET 10\.0\.10 or newer fixes it$/,
+					),
+				);
+				// .NET rolls forward to the lowest release no older than Roslyn asks for, with its latest patch, never a preview.
+				expect(
+					await editor.request("nvim_exec_lua", [
+						`local dotnet, required = require('castro.dotnet'), vim.version.parse('10.0.0')
+						local listed = { { version = '9.0.4' }, { version = '10.0.0' }, { version = '10.0.15' }, { version = '10.1.2' }, { version = '11.0.0-preview.1' } }
+						local chosen = dotnet.runtime_for(listed, required)
+						local newer = dotnet.runtime_for({ { version = '12.0.0' }, { version = '11.0.2' } }, required)
+						return { tostring(chosen), dotnet.crashes_roslyn(chosen), dotnet.crashes_roslyn(vim.version.parse('10.0.9')), tostring(newer) }`,
+						[],
+					]),
+				).toEqual(["10.0.15", false, true, "11.0.2"]);
+			} finally {
+				rmSync(bin, { recursive: true, force: true });
+			}
+		},
+	);
+
+	test(
 		"are not asked for when the workspace has one, and Roslyn's project mode serves one with none",
 		ROSLYN,
 		async ({ shopServer }) => {
