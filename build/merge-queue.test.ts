@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { advanceQueue, type Check, type QueuedPullRequest, type QueueGithub } from "./merge-queue.ts";
+import {
+	advanceQueue,
+	advanceQueueThroughMerges,
+	type Check,
+	MERGE_POLL_MS,
+	MERGE_WAIT_MS,
+	type QueuedPullRequest,
+	type QueueGithub,
+} from "./merge-queue.ts";
 
 const NOW = new Date("2026-12-03T12:00:00Z");
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -51,21 +59,21 @@ describe("the merge queue", () => {
 	it("brings the oldest pull request behind main up to date while none up to date is being tested", () => {
 		const queue = github([pull(3, 10, { behind: true }), pull(2, 30, { behind: true }), pull(4, 5)]);
 		queue.requiredChecks = () => [check("fail")];
-		expect(advanceQueue(queue, NOW)).toBe("Brought #2 up to date with main; CI runs on it now.");
+		expect(advanceQueue(queue, NOW).said).toBe("Brought #2 up to date with main; CI runs on it now.");
 		expect(queue.did).toEqual(["update #2"]);
 	});
 
 	it("waits for one being tested, about to be tested or about to merge", () => {
-		for (const [checks, said] of [
-			[[check("pass"), check("pending")], "#5 is being tested; the queue waits."],
-			[undefined, "#5 waits for CI to start; the queue waits for it."],
-			[[check("pass"), check("skipping")], "#5 passed and merges itself."],
+		for (const [checks, step] of [
+			[[check("pass"), check("pending")], { said: "#5 is being tested; the queue waits." }],
+			[undefined, { said: "#5 waits for CI to start; the queue waits for it." }],
+			[[check("pass"), check("skipping")], { said: "#5 passed and merges itself.", merging: 5 }],
 		] as const) {
 			const queue = github([
 				pull(1, 60, { behind: true }),
 				pull(5, 10, { checks: checks as Check[] | undefined, committedAt: minutesAgo(2) }),
 			]);
-			expect(advanceQueue(queue, NOW)).toBe(said);
+			expect(advanceQueue(queue, NOW)).toEqual(step);
 			expect(queue.did).toEqual([]);
 		}
 	});
@@ -75,7 +83,7 @@ describe("the merge queue", () => {
 			pull(5, 10, { checks: [check("cancel", 5, "7"), check("cancel", 5, "7"), check("pass", 5, "8")] }),
 			pull(1, 60, { behind: true }),
 		]);
-		expect(advanceQueue(queue, NOW)).toBe("Ran #5's cancelled jobs again: check (cancel), check (cancel).");
+		expect(advanceQueue(queue, NOW).said).toBe("Ran #5's cancelled jobs again: check (cancel), check (cancel).");
 		expect(queue.did).toEqual(["rerun 7"]);
 	});
 
@@ -86,7 +94,7 @@ describe("the merge queue", () => {
 			pull(7, 10, { checks: [check("pass", 120)] }),
 			pull(1, 60, { behind: true }),
 		]);
-		expect(advanceQueue(queue, NOW)).toBe("Brought #1 up to date with main; CI runs on it now.");
+		expect(advanceQueue(queue, NOW).said).toBe("Brought #1 up to date with main; CI runs on it now.");
 	});
 
 	it("goes on with the next when GitHub refuses to update one", () => {
@@ -94,7 +102,45 @@ describe("the merge queue", () => {
 			pull(1, 60, { behind: true, refuses: "refusing to allow a GitHub App to create or update workflow" }),
 			pull(2, 30, { behind: true }),
 		]);
-		expect(advanceQueue(queue, NOW)).toBe("Brought #2 up to date with main; CI runs on it now.");
-		expect(advanceQueue(github([]), NOW)).toBe("No pull request waits to be brought up to date with main.");
+		expect(advanceQueue(queue, NOW).said).toBe("Brought #2 up to date with main; CI runs on it now.");
+		expect(advanceQueue(github([]), NOW).said).toBe("No pull request waits to be brought up to date with main.");
+	});
+
+	it("waits for one that passed to merge itself, then moves on", async () => {
+		const pulls = [pull(5, 10, { checks: [check("pass")] }), pull(1, 60, { behind: true })];
+		const queue = github(pulls);
+		const said: string[] = [];
+		const slept: number[] = [];
+		const sleep = async (ms: number) => {
+			slept.push(ms);
+			if (slept.length === 2) pulls.shift();
+		};
+		await advanceQueueThroughMerges(
+			queue,
+			(line) => said.push(line),
+			sleep,
+			() => NOW,
+		);
+		expect(said).toEqual(["#5 passed and merges itself.", "Brought #1 up to date with main; CI runs on it now."]);
+		expect(slept).toEqual([MERGE_POLL_MS, MERGE_POLL_MS]);
+		expect(queue.did).toEqual(["update #1"]);
+	});
+
+	it("stops waiting for one that does not merge within a few minutes", async () => {
+		const queue = github([pull(5, 10, { checks: [check("pass")] }), pull(1, 60, { behind: true })]);
+		const said: string[] = [];
+		let slept = 0;
+		const sleep = async (ms: number) => {
+			slept += ms;
+		};
+		await advanceQueueThroughMerges(
+			queue,
+			(line) => said.push(line),
+			sleep,
+			() => NOW,
+		);
+		expect(said).toEqual(["#5 passed and merges itself."]);
+		expect(slept).toBe(MERGE_WAIT_MS);
+		expect(queue.did).toEqual([]);
 	});
 });

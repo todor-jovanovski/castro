@@ -1,12 +1,19 @@
 # The queue of pull requests that merge themselves once CI passes (ADR-0021): the rule on main has CI pass on a branch
 # up to date with it, so build/merge-queue.ts brings the oldest one behind main up to date, one at a time, as Castro's
 # GitHub App, whose push starts CI on it, and runs CI's jobs again that GitHub cancelled. It runs after each push to
-# main, which the App's merges start, and hourly, for merges that start nothing, such as Dependabot's.
+# main, which the App's merges start, and after each CI run on the repository's own branches, which ends the test a
+# pull request held the queue for, and from which it waits for a pull request that passed to merge, since merges that
+# auto-merge makes with a workflow's own token, as Dependabot's are, start nothing. The hourly run is a fallback, as
+# GitHub runs scheduled workflows only now and then.
 name: Merge queue
 
 on:
   push:
     branches: [main]
+  # Runs main's merge-queue.ts, which reads nothing of the CI run that started it.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
   schedule:
     - cron: "41 * * * *"
   workflow_dispatch:
@@ -20,6 +27,8 @@ concurrency:
 jobs:
   advance:
     name: advance
+    # CI on forks' pull requests leaves the queue alone, which holds only the repository's own branches.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The key of Castro's GitHub App, which only workflows on main can read; no deployment is recorded.
