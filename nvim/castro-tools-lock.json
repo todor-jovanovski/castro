@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-07-real-elbow",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
-		"sha256": "a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132"
+		"tag": "2026-12-08-stark-mars",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-08-stark-mars/registry.json.zip",
+		"sha256": "24da1ccd54f93b997712c313d99675626aecfb2c46fb72fa14976758079d9b90"
 	},
 	"tools": {
 		"roslyn-language-server": {
