@@ -836,9 +836,9 @@
 			"sha256": "510e42d2cca8885dd64acba00058efef84f8a17fe3cade3e34ea4f20f67de6d4"
 		},
 		"go": {
-			"url": "https://github.com/tree-sitter/tree-sitter-go/archive/2346a3ab1bb3857b48b29d779a1ef9799a248cd7.tar.gz",
-			"revision": "2346a3ab1bb3857b48b29d779a1ef9799a248cd7",
-			"sha256": "94d08fc0f727a8dbe03203e2aaf1c5dc33a57e496b583049324eddc79769797b"
+			"url": "https://github.com/stefanvanburen/tree-sitter-go/archive/8a58344a705a0a2bc6cbfe8a47889505c7e989d5.tar.gz",
+			"revision": "8a58344a705a0a2bc6cbfe8a47889505c7e989d5",
+			"sha256": "2cc0bf55f6dcdfb28fcb1e2564e590132ce5ee4e0664fe1b8aec43e40892907e"
 		},
 		"goctl": {
 			"url": "https://github.com/chaozwn/tree-sitter-goctl/archive/49c43532689fe1f53e8b9e009d0521cab02c432b.tar.gz",
