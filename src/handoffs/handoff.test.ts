@@ -48,6 +48,24 @@ describe("a handoff", () => {
 		});
 	});
 
+	it("after a limit, asks where the work stopped, and says the continued session carries it on", () => {
+		const limit = "personal hit its 5-hour limit, which resets at 15:00, in 2h 13m";
+		const prompt = handoffPrompt({ reason: "limit", tokens: 142_000, account: "work-claude", limit, hasTask: false });
+		expect(prompt).toContain(
+			"This session stopped in the middle of its work as personal hit its 5-hour limit, which resets at 15:00, in 2h 13m. The user moves it to the account work-claude, which you now run on",
+		);
+		expect(prompt).toContain("Say exactly where it stopped and what the next step was.");
+		const source = { id: ID, reason: "limit" as const, tokens: 142_000, account: "work-claude", limit };
+		expect(continuedMessage(source, "## What I was doing\nX", "", { user: true, answer: false })).toMatch(
+			/^This session carries on from session 01a1639c-ebb9, which stopped in the middle of its work as personal hit its 5-hour limit, .*, and handed off as the user moved it to the account work-claude\. Its handoff:/,
+		);
+		expect(parseFrontMatter(renderHandoffFile(source, "## X", "", 0)).header).toMatchObject({
+			reason: "limit",
+			account: "work-claude",
+			limit,
+		});
+	});
+
 	it("is the answer from its first heading on, cut in the middle past its cap", () => {
 		expect(handoffFromAnswer("Here it is:\n\n## What I was doing\nX", ID)).toBe("## What I was doing\nX");
 		const long = handoffFromAnswer(`## What I was doing\n${"word ".repeat(20_000)}\n## Watch out for\nY`, ID);

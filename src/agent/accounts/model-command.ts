@@ -9,7 +9,7 @@ import { editorHasFocus } from "../agent-tui.ts";
 import type { Model } from "../routed-model.ts";
 import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
 import type { AccountsRuntime } from "./accounts-extension.ts";
-import { ModelPicker, type PickedModel } from "./model-picker.ts";
+import { ModelPicker, type ModelPickerOptions, type PickedModel } from "./model-picker.ts";
 import { exactRow, type ModelRow, modelRows, type RowAccount } from "./model-rows.ts";
 import { chooseModel } from "./switching.ts";
 
@@ -48,7 +48,7 @@ function rowAccount(runtime: AccountsRuntime, ctx: ExtensionContext, provider: s
 }
 
 /** Every model under every usable account, as the picker lists them. */
-function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext): ModelRow<Model>[] {
+export function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext): ModelRow<Model>[] {
 	const wanted = defaultModel(runtime);
 	return modelRows<Model>({
 		models: ctx.modelRegistry.getAvailable(),
@@ -59,19 +59,31 @@ function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext): ModelRow<Model
 }
 
 /**
+ * The models of an account the folder's list makes usable: all of its provider's, which pi lists as it registers the
+ * account, rather than those pi has found a login for yet, which it checks in the background after a login.
+ */
+export function accountModels(ctx: ExtensionContext, id: string): Model[] {
+	return ctx.modelRegistry.getAll().filter((model) => model.provider === id);
+}
+
+/**
  * The account a new session starts on with a model: the first the folder's list names at its service that offers it, or
- * else the model's own provider.
+ * else the model's own provider, where pi has found its login.
  */
 export function startingAccount(
 	runtime: AccountsRuntime,
 	ctx: ExtensionContext,
 	model: { provider: string; id: string },
 ): string | undefined {
-	const available = ctx.modelRegistry.getAvailable();
-	const offers = (provider: string) => available.some((each) => each.provider === provider && each.id === model.id);
 	const service = runtime.state.serviceOf(model.provider);
-	const first = runtime.state.listedAt(service).find((entry) => offers(entry.id));
-	return first?.id ?? (offers(model.provider) ? model.provider : undefined);
+	const first = runtime.state
+		.listedAt(service)
+		.find((entry) => accountModels(ctx, entry.id).some((each) => each.id === model.id));
+	if (first) return first.id;
+	const available = ctx.modelRegistry.getAvailable();
+	return available.some((each) => each.provider === model.provider && each.id === model.id)
+		? model.provider
+		: undefined;
 }
 
 /** Whether a row is the model and account a new session starts on. */
@@ -82,7 +94,7 @@ function isDefaultRow(runtime: AccountsRuntime, ctx: ExtensionContext, row: Mode
 }
 
 /** Makes a model the default for new sessions, in pi's settings, by its service. */
-async function makeDefault(runtime: AccountsRuntime, ctx: ExtensionContext, model: Model): Promise<void> {
+export async function makeDefault(runtime: AccountsRuntime, ctx: ExtensionContext, model: Model): Promise<void> {
 	const service = runtime.state.serviceOf(model.provider);
 	const settings = SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted: false });
 	settings.setDefaultModelAndProvider(service, model.id);
@@ -108,8 +120,20 @@ async function choose(runtime: AccountsRuntime, ctx: ExtensionContext, picked: P
 	if (asDefault) await makeDefault(runtime, ctx, row.model);
 }
 
-/** Opens the picker, with what you typed after /model as its search. */
-export async function pickModel(runtime: AccountsRuntime, ctx: ExtensionContext, search?: string): Promise<void> {
+/** How the picker opens beyond what it always shows, and what it asks, when it holds the session up until answered. */
+export type PickerOptions = Pick<
+	ModelPickerOptions,
+	"search" | "initial" | "showAll" | "title" | "cancel" | "spent"
+> & {
+	asking?: string;
+};
+
+/** Opens the picker, and resolves with the model you picked, or nothing when you closed it. */
+export async function openModelPicker(
+	runtime: AccountsRuntime,
+	ctx: ExtensionContext,
+	options: PickerOptions = {},
+): Promise<PickedModel | undefined> {
 	const { state } = runtime;
 	// The listed subscriptions' numbers, as /usage asks for them, so the picker shows what is left of each.
 	for (const entry of state.entries()) {
@@ -117,34 +141,43 @@ export async function pickModel(runtime: AccountsRuntime, ctx: ExtensionContext,
 			void refreshUsage(ctx, entry.id, PICKER_STALE_MS);
 	}
 	const scoped = ctx.scopedModels;
-	const picked = await ctx.ui.custom<PickedModel | undefined>((tui, theme, keybindings, done) => {
-		return new ModelPicker({
-			theme,
-			keybindings,
-			requestRender: () => tui.requestRender(),
-			rows: () => rowsOf(runtime, ctx),
-			scoped:
-				scoped.length > 0
-					? (row) => scoped.some(({ model }) => model.provider === row.model.provider && model.id === row.model.id)
-					: undefined,
-			current: ctx.model,
-			isDefault: (row) => isDefaultRow(runtime, ctx, row),
-			limits: (provider) => readProviderLimits(provider),
-			watchLimits: onLimitWindowsChange,
-			refresh: async (signal) => {
-				const result = await ctx.modelRegistry.refresh({ signal });
-				if (result.aborted) throw new Error("aborted");
-				const failed = [...result.errors.keys()];
-				if (failed.length === 1) return `Could not refresh ${failed[0]}; showing cached models.`;
-				if (failed.length > 1)
-					return `Could not refresh ${failed.length} model catalogs (${failed.join(", ")}); showing cached models.`;
-				return ctx.modelRegistry.getError();
-			},
-			hint: `Models of the accounts ${runtime.listLabel()} names: /login adds an account, /account edits the list`,
-			search,
-			done,
-		});
-	});
+	const { asking, ...shown } = options;
+	return ctx.ui.custom<PickedModel | undefined>(
+		(tui, theme, keybindings, done) => {
+			return new ModelPicker({
+				...shown,
+				theme,
+				keybindings,
+				requestRender: () => tui.requestRender(),
+				rows: () => rowsOf(runtime, ctx),
+				scoped:
+					scoped.length > 0
+						? (row) => scoped.some(({ model }) => model.provider === row.model.provider && model.id === row.model.id)
+						: undefined,
+				current: ctx.model,
+				isDefault: (row) => isDefaultRow(runtime, ctx, row),
+				limits: (provider) => readProviderLimits(provider),
+				watchLimits: onLimitWindowsChange,
+				refresh: async (signal) => {
+					const result = await ctx.modelRegistry.refresh({ signal });
+					if (result.aborted) throw new Error("aborted");
+					const failed = [...result.errors.keys()];
+					if (failed.length === 1) return `Could not refresh ${failed[0]}; showing cached models.`;
+					if (failed.length > 1)
+						return `Could not refresh ${failed.length} model catalogs (${failed.join(", ")}); showing cached models.`;
+					return ctx.modelRegistry.getError();
+				},
+				hint: `Models of the accounts ${runtime.listLabel()} names: /login adds an account, /account edits the list`,
+				done,
+			});
+		},
+		asking ? { blocked: { kind: "question", message: asking } } : undefined,
+	);
+}
+
+/** Opens the picker, with what you typed after /model as its search, and moves the session to what you pick. */
+export async function pickModel(runtime: AccountsRuntime, ctx: ExtensionContext, search?: string): Promise<void> {
+	const picked = await openModelPicker(runtime, ctx, { search });
 	if (picked) await choose(runtime, ctx, picked);
 }
 

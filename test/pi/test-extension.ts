@@ -1,6 +1,6 @@
 // The test-only extension, loaded into the built castro with -e. It imports only node builtins and the modules pi
 // provides to extensions, so it runs against the bundle's own copies.
-//   CASTRO_TEST_SCRIPT   a JSON file of ScriptStep, the replies of the model castro-test/scripted
+//   CASTRO_TEST_SCRIPT   a JSON file of ScriptStep, the replies of the model castro-test/scripted, or its errors
 //   CASTRO_TEST_PROBE    "themes": record the themes pi loaded in its interactive mode, then quit
 //                        "environment": record the variables packages read to find pi's folder, as they see them
 //                        "native": record whether pi-tui finds its native helper, which reads the clipboard
@@ -40,9 +40,15 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 			},
 		});
 		faux.setResponses(
-			script.steps.map(() => () => {
+			script.steps.map(() => async (_context, options, _state, model) => {
 				const step = script.steps[script.next++];
 				if (!step) throw new Error("No more scripted steps");
+				if (step.error) {
+					// As a provider reports the response a request failed with, before its answer.
+					const { message, status, headers } = step.error;
+					if (status !== undefined) await options?.onResponse?.({ status, headers: headers ?? {} }, model);
+					return fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
+				}
 				return fauxAssistantMessage([
 					...(step.text === undefined ? [] : [fauxText(step.text)]),
 					...(step.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.arguments)),

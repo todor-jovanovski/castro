@@ -1,8 +1,9 @@
 // The /model picker (docs/phase-3-plan.md step 2), in place of pi's model selector and in its look: a row for each model
 // under each account the folder's list names, with the account's provider and kind, and a subscription's limit window
-// closest to running out. It searches as pi's does, Tab switches to the session's scoped models where there are any,
-// Enter chooses and pi's save key makes the model the default too. It refreshes the model catalogs as it opens, as pi's
-// does, and the limit windows show as agents learn them.
+// closest to running out, or that it reached a limit. It searches as pi's does, Tab switches to the session's scoped
+// models where there are any, Enter chooses and pi's save key makes the model the default too. It refreshes the model
+// catalogs as it opens, as pi's does, and the limit windows show as agents learn them. The limit prompt (step 3) opens
+// it headed by the limit the session's account hit, on the first row that can carry the turn on.
 import { DynamicBorder, type ExtensionUIContext, keyHint } from "@earendil-works/pi-coding-agent";
 import {
 	type Component,
@@ -12,9 +13,16 @@ import {
 	type KeybindingsManager,
 	truncateToWidth,
 	visibleWidth,
+	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { resetText } from "../../tui/meters.ts";
-import { type LimitWindow, type ProviderLimits, tightestWindow, windowAt } from "../../usage/limit-windows.ts";
+import {
+	isLimited,
+	type LimitWindow,
+	type ProviderLimits,
+	tightestWindow,
+	windowAt,
+} from "../../usage/limit-windows.ts";
 import type { Model } from "../routed-model.ts";
 import { type ModelRow, searchRows } from "./model-rows.ts";
 
@@ -35,6 +43,16 @@ export interface ModelPickerOptions {
 	/** Whether a row is among the session's scoped models, or undefined while the session has none. */
 	scoped?: (row: ModelRow<Model>) => boolean;
 	current?: { provider: string; id: string };
+	/** The row selected as it opens, the current one unless another is named. */
+	initial?: { provider: string; id: string };
+	/** Whether it opens on every model even where the session has scoped models. */
+	showAll?: boolean;
+	/** What brought it up, as a line above everything else, such as the limit the session's account hit. */
+	title?: string;
+	/** What Esc does, as its key hint says it. */
+	cancel?: string;
+	/** Whether a row's model has reached a limit beyond what its account's limit windows say. */
+	spent?: (row: ModelRow<Model>) => boolean;
 	/** Whether a row is the model and account a new session starts on. */
 	isDefault: (row: ModelRow<Model>) => boolean;
 	limits: (provider: string) => ProviderLimits | undefined;
@@ -90,9 +108,9 @@ export class ModelPicker implements Component, Focusable {
 	constructor(options: ModelPickerOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#scope = options.scoped ? "scoped" : "all";
+		this.#scope = options.scoped && !options.showAll ? "scoped" : "all";
 		if (options.search) this.#search.setValue(options.search);
-		this.#load(options.current);
+		this.#load(options.initial ?? options.current);
 		this.#stopWatching = options.watchLimits(() => options.requestRender());
 		void this.#refresh();
 	}
@@ -189,11 +207,14 @@ export class ModelPicker implements Component, Focusable {
 	}
 
 	/** A subscription's window closest to running out, as it is now. */
-	#tightest(provider: string): { window: LimitWindow; limited: boolean } | undefined {
-		const limits = this.#options.limits(provider);
+	#tightest(provider: string): LimitWindow | undefined {
 		const now = this.#now();
-		const window = tightestWindow((limits?.windows ?? []).map((each) => windowAt(each, now)));
-		return window && { window, limited: limits?.limited === true };
+		return tightestWindow((this.#options.limits(provider)?.windows ?? []).map((each) => windowAt(each, now)));
+	}
+
+	/** Whether a row's account has reached a limit, or its model one of its own, as the limit prompt knows. */
+	#spent(row: ModelRow<Model>): boolean {
+		return this.#options.spent?.(row) === true || isLimited(this.#options.limits(row.model.provider), this.#now());
 	}
 
 	#windowText(window: LimitWindow, withReset: boolean): string {
@@ -211,11 +232,9 @@ export class ModelPicker implements Component, Focusable {
 		const { account } = row;
 		const kind = account.kind ? ` ${account.kind}` : "";
 		const parts = [theme.fg("muted", `${account.service}${kind}`)];
-		if (account.kind === "subscription") {
-			const tightest = this.#tightest(row.model.provider);
-			if (tightest?.limited) parts.push(theme.fg("error", "limit reached"));
-			else if (tightest) parts.push(this.#windowText(tightest.window, false));
-		}
+		const tightest = account.kind === "subscription" ? this.#tightest(row.model.provider) : undefined;
+		if (this.#spent(row)) parts.push(theme.fg("error", "limit reached"));
+		else if (tightest) parts.push(this.#windowText(tightest, false));
 		if (this.#options.isDefault(row)) parts.push(theme.fg("muted", "default"));
 		return parts.join(theme.fg("muted", " · "));
 	}
@@ -255,8 +274,11 @@ export class ModelPicker implements Component, Focusable {
 	}
 
 	render(width: number): string[] {
-		const { theme, hint } = this.#options;
+		const { theme, hint, title } = this.#options;
 		const lines: string[] = [...this.#border.render(width), ""];
+		if (title) {
+			lines.push(...wrapTextWithAnsi(title, Math.max(10, width - 2)).map((line) => theme.fg("error", line)), "");
+		}
 		if (this.#options.scoped) {
 			const scope = (name: "all" | "scoped") => theme.fg(this.#scope === name ? "accent" : "muted", name);
 			lines.push(`${theme.fg("muted", "Scope: ")}${scope("all")}${theme.fg("muted", " | ")}${scope("scoped")}`);
@@ -294,7 +316,7 @@ export class ModelPicker implements Component, Focusable {
 		const keys = [
 			keyHint("tui.select.confirm", "to select"),
 			keyHint("app.models.save", "to set as default"),
-			keyHint("tui.select.cancel", "to cancel"),
+			keyHint("tui.select.cancel", this.#options.cancel ?? "to cancel"),
 		];
 		lines.push("", `  ${keys.join(theme.fg("muted", " · "))}`, ...this.#border.render(width));
 		return lines.map((line) => truncateToWidth(line, width, ""));

@@ -58,6 +58,13 @@ export async function chooseModel(
 	shared.pending = (await switchNow(pi, ctx, wanted)) ? undefined : wanted;
 }
 
+/** Takes the switch waiting for the turn to end, for the limit prompt, which answers it rather than this. */
+export function takePendingSwitch(): { model: Model; account: string } | undefined {
+	const pending = shared.pending;
+	shared.pending = undefined;
+	return pending;
+}
+
 /** Makes the switch waiting for the turn to end, once the session is idle with nothing open that holds a handoff. */
 async function applyPending(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const wanted = shared.pending;

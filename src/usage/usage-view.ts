@@ -8,7 +8,7 @@ import { ago, resetText } from "../tui/meters.ts";
 import { Frames, spinnerFrame } from "../tui/motion.ts";
 import type { Paint } from "../tui/palette.ts";
 import { LimitMeters } from "../tui/usage-meters.ts";
-import type { ProviderLimits } from "./limit-windows.ts";
+import { isLimited, type ProviderLimits } from "./limit-windows.ts";
 
 /** One subscription you are logged in to, with what is known of its limit windows. */
 export interface UsageEntry {
@@ -179,7 +179,7 @@ export class UsageView implements Component {
 			const name = paint.style(entry.name, { fg: text, bold: true });
 			const service = entry.service ? paint.fg(subtle, ` · ${entry.service}`) : "";
 			const plan = entry.limits?.plan ? paint.fg(subtle, ` · ${entry.limits.plan}`) : "";
-			const limited = entry.limits?.limited ? paint.fg(love, " · limit reached") : "";
+			const limited = isLimited(entry.limits, now) ? paint.fg(love, " · limit reached") : "";
 			const status = entry.refreshing
 				? paint.fg(foam, `${spinnerFrame(now)} asking`)
 				: entry.limits?.updated

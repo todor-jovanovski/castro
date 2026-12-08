@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: steps 1 and 2, accounts and account lists, and switching, are built; the decisions for step 3 are made; steps 4 to 6, edits and review, are planned in a grilling session of their own once step 3 is built.
+Status: steps 1 to 3, accounts and account lists, switching, and the limit prompt, are built; steps 4 to 6, edits and review, are planned in a grilling session of their own, which comes next.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -98,6 +98,23 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 - When the session's account hits a limit, Castro opens the `/model` picker for you, headed by what ran out and when it resets, such as "work-claude hit its 5-hour limit, which resets at 15:00"; picking a model under another account continues the turn there, under the handoff rule, and Esc leaves the session stopped, as today.
 - Waiting for the reset and resuming then stays in Phase 5, with the rest of usage, since it needs a timer that outlives the agent.
   All of it now was the alternative, and nothing now was another, but this is when you most need to switch, and the picker it reuses is built in step 2.
+
+### How step 3 is built
+
+- A failed answer hit a limit of its account when the response it came in says so in its headers, told by their names rather than the provider's id, so a gateway that copies them counts too: Anthropic's unified status `rejected`, with the claim naming the window that ran out and its reset, or Codex's windows at 100% on a refused request.
+  Otherwise its error's words tell it: ChatGPT's usage limit with its reset, a spent quota, allowance or credit, which pi too counts as account limits, or a wait the provider asks for past the minute pi waits.
+  A refused request without such a sign, as an API key's per-minute rate limit, stays pi's to wait out and retry.
+- A weekly limit of one family of models, as Anthropic's `seven_day_opus`, binds only the model asked for, so the account's other models stay usable and the picker says so.
+- Castro replaces the failed answer's error, as pi lets an extension replace a message as it ends, with what ran out and when it resets, such as "work-claude hit its 5-hour limit, which resets at 15:00, in 2h 13m", in words pi's retry does not match, so pi does not ask a spent account three more times first; the provider's own words go to Castro's log.
+  This holds in every mode, `-p` included.
+- The account's limit windows record that it reached a limit, until the reset, from that response and from every later one, so the picker and `/usage` show "limit reached" until then.
+- The picker opens once the run has settled, as `/model`'s does, so a session that quits or is stopped while it waits never hangs on it.
+  Opening it before the run settles was the alternative, which would carry the run on with no message of Castro's, but pi waits for a run to end as it quits, and nothing closes a dialog that runs inside one.
+- It is headed by what ran out, opens on every model even where the session has scoped ones, marks the spent account's rows, or the spent model's, and selects the session's model on the next account that has not reached a limit.
+  The orchestrator and herdr see the session waiting on you, with what ran out as its question.
+- A model you pick moves the session, and a message saying where it moved and why starts its next run, which carries the work on from where it stopped; pi leaves the failed answer out of what it sends.
+  Under the handoff rule, a model under another account with the context past the size a switch hands off at hands off instead: the session moves first, so the handoff is written by the new account, and the continued session starts with the same message.
+- A model you chose while the run worked answers the limit without the picker, as the switch it waited for; a limit that the handoff's own turn hits fails the handoff, which says what ran out, and the session goes on as it was.
 
 ## Settings
 

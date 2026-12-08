@@ -26,7 +26,7 @@ import { ensureSocketDir } from "../socket-paths.ts";
 import { pickModelInThisAgent } from "./accounts/accounts-extension.ts";
 import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
-import { isOwnOverlay } from "./own-overlays.ts";
+import { isOwnOverlay, promptQuestion } from "./own-overlays.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
 /** How long the agent gathers changes before it writes its record, so a burst of events costs one write. */
@@ -360,7 +360,7 @@ export function openSession(pi: ExtensionAPI): void {
 
 	pi.on("ui_prompt_start", (event) => {
 		if (isOwnOverlay(event.kind)) return;
-		tracker.promptOpened(event.title);
+		tracker.promptOpened(promptQuestion(event.kind, event.title));
 		publish({});
 	});
 

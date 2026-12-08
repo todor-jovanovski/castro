@@ -5,7 +5,8 @@
 // message, which pi runs. Esc during the handoff's turn cancels it, and a message you send meanwhile goes to the
 // continued session, or back into the message editor if there is none. A background command's end waits for it too.
 // Moving a session with a large context to another account hands off too, and the continued session goes on with the
-// account; a switch whose handoff does not happen moves this session itself.
+// account; a switch whose handoff does not happen moves this session itself. A session stopped by its account's limit,
+// and moved to another account, hands off on the new one, and its continued session carries the work on at once.
 // Compaction stays as the safety net for a run that overflows, its summary built from the task state.
 // What must outlive the runtime pi rebuilds as it replaces the session lives at module level.
 import { type AssistantMessage, getPromptCacheTtlMs, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
@@ -19,6 +20,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { ensureProjectDir } from "../editor/workspace.ts";
 import {
+	carryOnPrompt,
 	compactionSummary,
 	continuedMessage,
 	cutMiddle,
@@ -36,7 +38,7 @@ import {
 } from "../handoffs/handoff.ts";
 import { handoffFile } from "../handoffs/handoff-file.ts";
 import { shortSessionId } from "../history/briefing.ts";
-import { HANDOFF_ENTRY, HANDOFF_MESSAGE, HANDOFF_REQUEST, TASK_ENTRY } from "../history/entries.ts";
+import { CARRY_ON_MESSAGE, HANDOFF_ENTRY, HANDOFF_MESSAGE, HANDOFF_REQUEST, TASK_ENTRY } from "../history/entries.ts";
 import { digestOf, factsText, textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, settingsFile } from "../settings.ts";
@@ -55,6 +57,7 @@ interface RequestDetails {
 	reason: HandoffReason;
 	tokens?: number;
 	account?: string;
+	limit?: string;
 }
 
 export interface HandoffMessageDetails {
@@ -63,13 +66,24 @@ export interface HandoffMessageDetails {
 	tokens?: number;
 	file?: string;
 	account?: string;
+	limit?: string;
 }
 
-/** What a handoff Castro starts itself is for: why, and for a switch, the model and account the continued session takes. */
+/** The message that starts the run that carries the work on after an account's limit stopped it. */
+export interface CarryOnDetails {
+	limit: string;
+	account: string;
+}
+
+/**
+ * What a handoff Castro starts itself is for: why; for a switch, the model and account the continued session takes; and
+ * after a limit, what the account the session moved from hit, and the account it moved to, on which it is written.
+ */
 interface HandoffRequest {
 	reason: HandoffReason;
 	awayMinutes?: number;
 	switchTo?: { model: Model; account: string };
+	limit?: { text: string; account: string };
 }
 
 const shared: {
@@ -171,7 +185,9 @@ function dispatch(request: HandoffRequest): boolean {
 			? "before an idle session's cache expires"
 			: request.reason === "switch"
 				? `to move to ${request.switchTo?.account}`
-				: "past the threshold";
+				: request.reason === "limit"
+					? `as ${request.limit?.text}, to move to ${request.limit?.account}`
+					: "past the threshold";
 	log("handoff", `handing off on its own, ${why}`);
 	pi.sendUserMessage("/handoff", { expandPromptTemplates: true });
 	return true;
@@ -195,6 +211,14 @@ export function switchHandsOff(ctx: ExtensionContext): boolean {
 /** Hands off to a continued session on another account's model; says whether the handoff could start now. */
 export function handOffToAccount(model: Model, account: string): boolean {
 	return dispatch({ reason: "switch", switchTo: { model, account } });
+}
+
+/**
+ * Hands off a session that stopped in the middle of its work at a limit, and moved to another account, which writes the
+ * handoff; its continued session carries the work on. Says whether the handoff could start now.
+ */
+export function handOffAfterLimit(limit: string, account: string): boolean {
+	return dispatch({ reason: "limit", limit: { text: limit, account } });
 }
 
 function disarmIdle(): void {
@@ -299,10 +323,16 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 		return;
 	}
 	const switchTo = asked?.switchTo;
+	const limit = asked?.limit;
+	const account = switchTo?.account ?? limit?.account;
 	// The continued session goes on with the model it had, or the one of the account it moves to.
 	const nextModel = switchTo?.model ?? model;
-	/** Moves this session to the account a switch was for, when its handoff does not happen; says how it goes on. */
+	/**
+	 * Moves this session to the account a switch was for, when its handoff does not happen; says how it goes on, as after
+	 * a limit, when it is on its new account already, and waits for you to carry the work on.
+	 */
 	const goesOn = async (): Promise<string> => {
+		if (limit) return `this session goes on with ${limit.account}; send a message to carry the work on`;
 		if (!switchTo || shared.pi !== pi) return "this session goes on";
 		const moved = await pi.setModel(switchTo.model).catch(() => false);
 		return moved ? `this session goes on with ${switchTo.account}` : "this session goes on";
@@ -328,7 +358,8 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 			tokens,
 			task: task?.name,
 			focus,
-			account: switchTo?.account,
+			account,
+			limit: limit?.text,
 		};
 		shared.phase = "turn";
 		shared.turnAborted = false;
@@ -342,12 +373,13 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					tokens,
 					threshold: handoffLimit(usage?.contextWindow) ?? shared.settings.handoff.threshold,
 					awayMinutes: asked?.awayMinutes,
-					account: switchTo?.account,
+					account,
+					limit: limit?.text,
 					focus,
 					hasTask: !!task,
 				}),
 				display: true,
-				details: { reason, tokens, account: switchTo?.account },
+				details: { reason, tokens, account, limit: limit?.text },
 			},
 			{ triggerTurn: true },
 		);
@@ -412,7 +444,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					HANDOFF_MESSAGE,
 					continuedMessage(source, handoff, facts, exchange),
 					true,
-					{ from: source.id, reason, tokens, file, account: switchTo?.account },
+					{ from: source.id, reason, tokens, file, account, limit: limit?.text },
 				);
 				if (user) {
 					const note = images ? "\n\n[An image was attached, which the session carried on from keeps.]" : "";
@@ -446,6 +478,18 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 				}
 				if (nextPi && nextPi.getThinkingLevel() !== thinking) nextPi.setThinkingLevel(thinking);
 				ended();
+				// Stopped in the middle of the work, the continued session carries it on at once.
+				if (nextPi && limit) {
+					nextPi.sendMessage<CarryOnDetails>(
+						{
+							customType: CARRY_ON_MESSAGE,
+							content: carryOnPrompt(limit.text, limit.account, true),
+							display: true,
+							details: { limit: limit.text, account: limit.account },
+						},
+						{ triggerTurn: true },
+					);
+				}
 				const held = shared.held.splice(0);
 				if (held.length > 0) {
 					void next.sendUserMessage(mergedHeld(held), { deliverAs: "followUp" }).catch((error: Error) => {
@@ -463,7 +507,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 	} catch (error) {
 		log("handoff", `handing off failed: ${(error as Error).message}`);
 		if (!switched && shared.pi === pi) {
-			const how = switchTo ? `; ${await goesOn()}` : "";
+			const how = switchTo || limit ? `; ${await goesOn()}` : "";
 			ctx.ui.notify(`Handing off failed: ${(error as Error).message}${how}`, "error");
 		}
 	} finally {
@@ -476,7 +520,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 }
 
 /** Why a session hands off, as its handoff's turn and the continued session show it. */
-function whyText(reason: HandoffReason, tokens: number | undefined, account?: string): string {
+function whyText(reason: HandoffReason, tokens: number | undefined, account?: string, limit?: string): string {
 	switch (reason) {
 		case "threshold":
 			return `${tokens === undefined ? "" : `at ${tokensText(tokens)} tokens, `}past the threshold`;
@@ -486,23 +530,30 @@ function whyText(reason: HandoffReason, tokens: number | undefined, account?: st
 			return "while you were away, before the prompt cache expired";
 		case "switch":
 			return `to move to ${account ?? "another account"}`;
+		case "limit":
+			return `as ${limit ?? "its account hit a limit"}, to move to ${account ?? "another account"}`;
 	}
 }
 
 export function handoffs(pi: ExtensionAPI): void {
 	pi.registerMessageRenderer<RequestDetails>(HANDOFF_REQUEST, (message, options, theme) => {
 		const details = message.details;
-		const head = `${theme.fg("accent", "◆")} ${theme.fg("text", "Handing off…")}${details ? ` ${theme.fg("dim", whyText(details.reason, details.tokens, details.account))}` : ""}`;
+		const head = `${theme.fg("accent", "◆")} ${theme.fg("text", "Handing off…")}${details ? ` ${theme.fg("dim", whyText(details.reason, details.tokens, details.account, details.limit))}` : ""}`;
 		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
 	});
 	pi.registerMessageRenderer<HandoffMessageDetails>(HANDOFF_MESSAGE, (message, options, theme) => {
 		const details = message.details;
 		const from = details ? ` from ${shortSessionId(details.from)}` : "";
 		const why = details
-			? ` ${theme.fg("dim", `· handed off ${whyText(details.reason, details.tokens, details.account)}`)}`
+			? ` ${theme.fg("dim", `· handed off ${whyText(details.reason, details.tokens, details.account, details.limit)}`)}`
 			: "";
 		const head = `${theme.fg("accent", "◆")} ${theme.fg("muted", `handoff${from}`)}${why}`;
 		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
+	});
+	pi.registerMessageRenderer<CarryOnDetails>(CARRY_ON_MESSAGE, (message, _options, theme) => {
+		const details = message.details;
+		const why = details ? theme.fg("dim", ` with ${details.account}, after ${details.limit}`) : "";
+		return new Text(`${theme.fg("accent", "◆")} ${theme.fg("muted", "carries the work on")}${why}`, 1, 0);
 	});
 
 	pi.registerCommand("handoff", {

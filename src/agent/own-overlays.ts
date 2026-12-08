@@ -37,6 +37,23 @@ export function isOwnOverlay(kind: string): boolean {
 	return kind === "custom" && shown > 0;
 }
 
+let question: string | undefined;
+
+/** Shows a component that asks you something, with what it asks, as a dialog's title says it, for the open session. */
+export async function askWithComponent<T>(asking: string, show: () => Promise<T>): Promise<T> {
+	question = asking;
+	try {
+		return await show();
+	} finally {
+		question = undefined;
+	}
+}
+
+/** What a prompt event asks: its title, or what a component Castro shows asks. */
+export function promptQuestion(kind: string, title: string | undefined): string | undefined {
+	return title ?? (kind === "custom" ? question : undefined);
+}
+
 /** How many rows an overlay takes, in a terminal with so many, at least the least it needs. */
 export function overlayHeight(rows: number, least: number): number {
 	return Math.max(least, Math.floor(rows * HEIGHT_SHARE));
