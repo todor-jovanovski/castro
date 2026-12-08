@@ -11,9 +11,11 @@ import { type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-ag
 import { thisBuild } from "../cli/version.ts";
 import { log } from "../log.ts";
 import { piRunsOffline } from "../offline.ts";
+import { type LimitHit, limitedFromHeaders } from "../usage/limit-hits.ts";
 import {
 	limitWindowsDir,
 	mergeWindows,
+	type ProviderLimits,
 	providerOfHeaders,
 	readProviderLimits,
 	windowsFromHeaders,
@@ -62,16 +64,48 @@ function watchShared(): void {
 	}
 }
 
-/** Records the windows a response carried, over what was known of its provider. */
-function learnFromResponse(provider: string, headers: Record<string, string>): void {
+/** Limits with whether the account has reached one, and until when. */
+function withLimit(limits: ProviderLimits, limited: boolean, until: number | undefined): ProviderLimits {
+	const { limited: _limited, limitedUntil: _until, ...rest } = limits;
+	return limited ? { ...rest, limited: true, ...(until ? { limitedUntil: until } : {}) } : rest;
+}
+
+/**
+ * Records the windows a response carried, over what was known of its provider, and whether it says the account has
+ * reached a limit, as a refused request does and the next one answered undoes.
+ */
+function learnFromResponse(provider: string, status: number, headers: Record<string, string>): void {
 	const now = Date.now();
 	const windows = windowsFromHeaders(headers, now);
-	if (windows.length === 0) return;
+	const limited = limitedFromHeaders(headers, status, now);
 	const known = readProviderLimits(provider, home);
-	writeProviderLimits(
-		{ ...known, provider, windows: mergeWindows(known?.windows ?? [], windows), updated: now, source: "response" },
-		home,
-	);
+	const unchanged =
+		!limited ||
+		(limited.limited
+			? known?.limited === true && known.limitedUntil === limited.until
+			: known?.limited !== true && known?.limitedUntil === undefined);
+	if (windows.length === 0 && unchanged) return;
+	let next: ProviderLimits = known
+		? { ...known, provider }
+		: { provider, windows: [], updated: now, source: "response" };
+	if (windows.length > 0) {
+		next = { ...next, windows: mergeWindows(known?.windows ?? [], windows), updated: now, source: "response" };
+	}
+	if (limited) next = withLimit(next, limited.limited, limited.until);
+	writeProviderLimits(next, home);
+	notify();
+}
+
+/** Records that an account reached a limit, as a failed answer's words told, until its reset where they said. */
+export function recordLimitHit(provider: string, hit: LimitHit): void {
+	if (hit.model !== undefined) return;
+	const known = readProviderLimits(provider, home) ?? {
+		provider,
+		windows: [],
+		updated: Date.now(),
+		source: "response",
+	};
+	writeProviderLimits(withLimit(known, true, hit.resetsAt), home);
 	notify();
 }
 
@@ -180,7 +214,7 @@ export function trackUsage(pi: ExtensionAPI): void {
 		const provider = isVirtualModel(ctx.model) ? providerOfHeaders(event.headers) : ctx.model?.provider;
 		if (!provider) return;
 		try {
-			learnFromResponse(provider, event.headers);
+			learnFromResponse(provider, event.status, event.headers);
 		} catch (error) {
 			log("usage", `could not record the limit windows of a response: ${(error as Error).message}`);
 		}

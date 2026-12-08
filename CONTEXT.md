@@ -129,6 +129,10 @@ The account list of every folder that has none of its own, which starts with the
 A provider's allowance for an account over a period, such as Claude's 5-hour and weekly limits, which resets at a known time.
 _Avoid_: quota, rate limit
 
+**Limit prompt**:
+The `/model` picker Castro opens when the session's account hits a limit, headed by what ran out and when it resets, whose pick carries the work on with another model or account.
+_Avoid_: fallback, auto-switch
+
 ### Agents
 
 **Subagent**:

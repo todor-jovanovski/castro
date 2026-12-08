@@ -1,6 +1,6 @@
-// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 and 2): the accounts' providers,
-// which make pi offer only the accounts the project's list names, the session's account kept to that list, and Castro's
-// /login, /logout, /account and /model. pi skips extension commands named like its own, and matches /login, /logout and
+// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 to 3): the accounts' providers,
+// which make pi offer only the accounts the project's list names, the session's account kept to that list, Castro's
+// /login, /logout, /account and /model, and the limit prompt. pi skips extension commands named like its own, and matches /login, /logout and
 // /model as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model
 // key in the terminal's input, before the editor sees it.
 import { homedir } from "node:os";
@@ -15,7 +15,9 @@ import { isVirtualModel, type Model } from "../routed-model.ts";
 import { accountCommand, loginCommand, logoutCommand } from "./account-commands.ts";
 import { type AccountEntry, AccountsState } from "./accounts-state.ts";
 import { setKnownAccounts } from "./known-accounts.ts";
+import { limitPrompt } from "./limit-prompt.ts";
 import {
+	accountModels,
 	defaultModel,
 	forgetMadeDefault,
 	modelCommand,
@@ -106,9 +108,13 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 		return folder ? `${folder}'s list` : "the default list";
 	};
 
-	/** The model a session takes on an account: the one it had, else your default model, else the account's first. */
+	/**
+	 * The model a session takes on an account: the one it had, else your default model, else the account's first. Of all
+	 * its models, which pi lists as it registers the account, rather than those pi has found a login for yet, which it
+	 * checks in the background after a login; pi checks the login as the session moves.
+	 */
 	const modelOn = (ctx: ExtensionContext, entry: AccountEntry, modelId: string | undefined): Model | undefined => {
-		const available = ctx.modelRegistry.getAvailable().filter((model) => model.provider === entry.id);
+		const available = accountModels(ctx, entry.id);
 		const preferred = [modelId, pi.getSettings().defaultModel];
 		for (const id of preferred) {
 			const model = id === undefined ? undefined : available.find((candidate) => candidate.id === id);
@@ -303,6 +309,7 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 	});
 
 	switchAtTurnEnd(pi);
+	limitPrompt(runtime);
 
 	pi.on("session_shutdown", (event) => {
 		if (taken.ctx && taken.submit) {

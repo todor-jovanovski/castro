@@ -14,6 +14,8 @@ export const HANDOFF_REQUEST = "castro-handoff-request";
 export const HANDOFF_ENTRY = "castro-handed-off";
 /** The custom message a continued session starts with: the handoff, with the facts Castro collected. */
 export const HANDOFF_MESSAGE = "castro-handoff";
+/** The custom message that starts a continued session's first run, as the session before stopped at a limit. */
+export const CARRY_ON_MESSAGE = "castro-carry-on";
 /** The custom entry holding a new session's briefing, shown folded atop its transcript and never sent to the model. */
 export const BRIEFING_ENTRY = "castro-briefing";
 

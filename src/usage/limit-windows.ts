@@ -31,6 +31,8 @@ export interface ProviderLimits {
 	plan?: string;
 	/** Whether the provider said the account has reached a limit. */
 	limited?: boolean;
+	/** When that limit resets, where the provider said. */
+	limitedUntil?: number;
 	/** When the usage endpoint was last asked, answered or not. */
 	checked?: number;
 	/** No asking the usage endpoint until then, after it refused. */
@@ -61,6 +63,11 @@ export function readProviderLimits(provider: string, home: string = homedir()): 
 
 export function writeProviderLimits(limits: ProviderLimits, home: string = homedir()): void {
 	writeFileAtomically(limitsFile(limits.provider, home), `${JSON.stringify(limits, null, "\t")}\n`);
+}
+
+/** Whether an account has reached a limit, as last learned, and its reset has not come yet. */
+export function isLimited(limits: ProviderLimits | undefined, now: number): boolean {
+	return limits?.limited === true && (limits.limitedUntil === undefined || limits.limitedUntil > now);
 }
 
 export function forgetProviderLimits(provider: string, home: string = homedir()): void {

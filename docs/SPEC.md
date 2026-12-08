@@ -436,8 +436,10 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   `/model` followed by a model's id, or its id after its account's name or its provider's id, takes it without the picker.
 - Picking a model under the session's own account changes only the model; one under another account moves the session to that account.
   The switch takes effect at once while the agent is idle and at the end of the turn while it runs, and when the context is past the size worth renewing that an idle session hands off at, Castro hands off to a continued session on the new account instead; a switch whose handoff does not happen, as when Esc cancels it, moves the session itself.
-- When the current account hits a limit, Castro asks which listed account to continue on, at the same provider or another, through the same picker, or whether to wait for the reset and resume then.
-  It never switches on its own.
+- When the session's account hits a limit, Castro opens the same picker as the run settles, headed by what ran out and when it resets, with the spent account marked and the session's model on the next account selected.
+  A model you pick carries the work on: the session moves to it and a message saying so starts its next run, or, when the context is past the size a switch hands off at, a continued session on the new account carries it on, its handoff written by that account, since the spent one cannot answer.
+  Esc leaves the session stopped, and a model you chose while the run worked answers the limit without the picker.
+  It never switches on its own; waiting for the reset and resuming then comes with the rest of usage in Phase 5.
 - Castro supports the logins pi supports, API keys and subscription logins, but does not ship anything that disguises requests as another product's.
 
 ## Usage
@@ -455,8 +457,11 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   - Kimi Coding's, `GET https://api.kimi.com/coding/v1/usages`, with its API key, sent only when its models are served from Kimi's own service, with the weekly quota and the 5-hour one.
   One agent asks a provider at a time, by recording that it asked, an answer refused leaves the endpoint alone for 30 minutes and a failure for 10, redirects are refused, and an offline agent never asks.
   A window whose reset has passed shows empty until the provider says otherwise.
+- A failed request hit an account's limit when its response says so in its headers, as Anthropic's `anthropic-ratelimit-unified-status: rejected` with the window that ran out, or Codex's windows at 100%, or else in its error's words, as ChatGPT's usage limit, a spent quota or credit, or a wait the provider asks for past the minute pi waits; a limit of one family of models, as Anthropic's weekly Opus limit, binds only that model.
+  The failed answer then says what ran out and when it resets, as "work-claude hit its 5-hour limit, which resets at 15:00, in 2h 13m", in words pi does not take for a request it may retry, so pi does not ask a spent account again and again; the provider's own words go to Castro's log.
+  The account shows as having reached its limit, in the picker and `/usage`, until its reset or until a response says otherwise.
 - `/usage` shows the limit windows of every subscription account you are logged in to, whatever the provider, by the account's name beside its provider, over the agent's transcript: each with its plan where the provider tells it, a meter per window, the time already gone in it behind the bar and when it resets, how old the numbers are, and why a subscription has none, as for a provider without a usage endpoint.
-  It asks each provider whose numbers are more than a minute old as it opens, r asks all of them again, and outside the interactive mode it prints them as text.
+  It asks each provider whose numbers are more than a minute old as it opens, `r` asks all of them again, and outside the interactive mode it prints them as text.
 - The `/model` picker shows every listed account with what is left and when it resets.
 - herdr's sidebar shows each agent's account and usage on its row.
 - `castro usage` is a dashboard with history by provider, account, project and task, by day and week, with limit windows and API spend side by side, grown from `/usage`.

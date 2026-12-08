@@ -2,53 +2,13 @@
 // starting from the logins and keys you had, a folder's list making only its accounts usable, an account beyond a
 // provider's first answering as itself, /login adding one, named and listed, and /model moving the session to another
 // account at once, as its turn ends, or through a handoff when its context is large.
-import { appendFileSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { settingsFile } from "../../src/settings.ts";
+import { addLogin, answers, sessions } from "./account-sessions.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
-
-interface Answer {
-	role: string;
-	provider?: string;
-	content?: { type: string; text?: string }[];
-}
-
-/** The providers that answered in the sandbox's sessions, each with what it said. */
-function answers(agentDir: string): { provider?: string; text: string }[] {
-	return globSync("sessions/**/*.jsonl", { cwd: agentDir }).flatMap((file) =>
-		readFileSync(join(agentDir, file), "utf8")
-			.split("\n")
-			.filter(Boolean)
-			.map((line) => JSON.parse(line) as { type: string; message?: Answer })
-			.filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
-			.map((entry) => ({
-				provider: entry.message?.provider,
-				text: (entry.message?.content ?? []).map((block) => block.text ?? "").join(""),
-			})),
-	);
-}
-
-/** The sandbox's session files, the oldest first, each as its entries. */
-function sessions(agentDir: string): { type: string; customType?: string; details?: Record<string, unknown> }[][] {
-	const root = join(agentDir, "sessions");
-	return readdirSync(root)
-		.flatMap((dir) => readdirSync(join(root, dir)).map((name) => join(root, dir, name)))
-		.sort()
-		.map((file) =>
-			readFileSync(file, "utf8")
-				.split("\n")
-				.filter(Boolean)
-				.map((line) => JSON.parse(line)),
-		);
-}
-
-function addLogin(agentDir: string, id: string, key: string): void {
-	const auth = join(agentDir, "auth.json");
-	const stored = JSON.parse(readFileSync(auth, "utf8")) as Record<string, unknown>;
-	writeFileSync(auth, JSON.stringify({ ...stored, [id]: { type: "api_key", key } }));
-}
 
 describe("accounts", () => {
 	test("start from the logins and keys you had, and a folder's list makes only its accounts usable", async ({
