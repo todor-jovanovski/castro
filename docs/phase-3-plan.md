@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: steps 1 to 3, accounts and account lists, switching, and the limit prompt, are built; steps 4 to 6, edits through the editor, checkpoints and review, and ask before editing, are planned below and come next.
+Status: steps 1 to 4, accounts and account lists, switching, the limit prompt, and edits through the editor, are built; steps 5 and 6, checkpoints and review, and ask before editing, are planned below and come next.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -132,6 +132,25 @@ Accounts come first, so that work code reaches only work's accounts from the sta
   Each request carries a deadline, past which the editor server drops it, so a late edit never lands twice.
   Waiting 30 seconds and failing, as the editor tools do, was the alternative, but every edit would wait while the editor server is unwell.
 - Only the session's workspace's editor server is asked; another workspace's that has the file loaded takes the change from disk, as today.
+
+### How step 4 is built
+
+- Castro registers `edit`, `write` and `read` under pi's names, each a definition pi's `create*ToolDefinition` makes, so pi's matching, diffs, prompt lines and drawing stay; each call builds the definition again with file operations bound to that call, which remember what each file's text was read from.
+- The editor server answers two requests, in `nvim/lua/castro/files.lua`: `read`, the loaded copy's text as saving it would write it, with its line endings, the end of its last line and its byte order mark, and its changedtick, or that the file is to be read on disk; and `write`, which makes the loaded copy the new text and saves it.
+  They answer at once, rather than by notification as the editor tools' do, since neither waits on anything.
+- Files' text travels in base64, since Castro's RPC client reads Neovim's strings as UTF-8, and a line Neovim could not convert to UTF-8 would lose its other bytes on the way.
+  pi's edit reads the file as UTF-8 all the same, so a write puts back the bytes of each line that reading changed and the edit left as it was, on disk too, where pi's own edit would write such lines back damaged.
+- A file is loaded when a buffer of its name, or of a name leading to the same file through a link, is loaded; looking it up by exact name, rather than `bufnr()`, which takes a pattern, also fixes the editor tools for names such as `app/[id]/page.tsx`.
+- An edit reads the copy, and writes it back with the changedtick it read: a copy changed in between, as by a key you typed in that moment, or loaded since the agent read the file on disk, makes the edit again, at most three times.
+- The new text goes in only where its lines differ, so Neovim moves every mark, cursor and view with their text; the undo step before it, such as the one your typing in insert mode holds open, is closed first and its own after, so it is one step of its own.
+- A copy without changes whose file changed on disk is read again with `:edit`, as Neovim reads a file that changed, so saving never asks whether to write over a newer file and `u` undoes it, and each window's cursor and view are then moved through the changes, so they stay on their text; the editor tools read a changed file again the same way.
+- A save Neovim refuses, other than for being busy, undoes the change, keeping the views, and the edit says why; a file Neovim may not write is written on disk, whose error says why.
+- Each request carries its deadline, 5 seconds after it is made, which the editor server checks as it takes it, answering "late" in place of making it.
+  A request the editor server is too busy for, as in the middle of a mapping, is made again until then; after it, the call goes on on disk and asks no more, and a write of an edit read from the copy makes the edit again on disk, unless the file already holds its text, as when only the answer came late.
+  Stopping a call, as with Esc, stops it waiting.
+- An editor server that is stopping answers so, and the call goes on on disk; one without `castro.files`, from an older version, fails the request, which the disk takes too.
+- The requests use the agent's connection while it has one, and otherwise, as in print mode, connect to the workspace's editor server if one runs, never starting one.
+- `read` asks only whether the loaded copy holds unsaved changes, reading them if so; an unchanged copy is its file on disk, images included, which pi reads as before.
 
 ## 5. Checkpoints and review
 

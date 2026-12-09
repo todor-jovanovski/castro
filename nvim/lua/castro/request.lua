@@ -5,6 +5,7 @@
 -- request it no longer waits for, which cancels it in the language server.
 local csharp = require("castro.csharp")
 local disk = require("castro.disk")
+local files = require("castro.files")
 
 local M = {}
 
@@ -103,17 +104,17 @@ end
 ---@param path string
 ---@return integer? buffer, string? err
 local function load(path)
-  local existing = vim.fn.bufnr(path)
-  if not vim.uv.fs_stat(path) and not (existing ~= -1 and vim.api.nvim_buf_is_loaded(existing)) then
+  local existing = files.buffer(path)
+  if not vim.uv.fs_stat(path) and not existing then
     return nil, vim.fn.fnamemodify(path, ":.") .. " does not exist"
   end
-  local buffer = vim.fn.bufadd(path)
+  local buffer = existing or vim.fn.bufadd(path)
   if not vim.api.nvim_buf_is_loaded(buffer) then
     -- Another Neovim with the file open leaves a swap file, which none of the agent's buffers needs.
     vim.bo[buffer].swapfile = false
     vim.fn.bufload(buffer)
   elseif not vim.bo[buffer].modified and disk.changed(buffer) then
-    vim.api.nvim_buf_call(buffer, function() vim.cmd("silent edit") end)
+    files.reload(buffer)
   end
   if vim.bo[buffer].filetype == "" then
     vim.api.nvim_buf_call(buffer, function() vim.cmd("filetype detect") end)

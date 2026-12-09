@@ -148,6 +148,48 @@ describe("the agent and the editor", () => {
 		expect(liveEditorServers(sandbox.home).map((record) => record.workspace)).toEqual([sandbox.cwd]);
 	});
 
+	test("the agent's edit to a file open in the editor goes through the editor, where u undoes it", async ({
+		sandbox,
+	}) => {
+		const env = await install(sandbox);
+		const notes = join(sandbox.cwd, "notes.txt");
+		writeFileSync(notes, "first line\nsecond line\n");
+		const castro = join(sandbox.home, ".local", "bin", "castro");
+		const editor = TerminalSession.start(castro, ["editor", "notes.txt:2"], { cwd: sandbox.cwd, env });
+		try {
+			await editor.waitForScreen("second line", 30_000);
+			const model = scriptedModel(sandbox, [
+				{
+					toolCalls: [
+						{ name: "edit", arguments: { path: "notes.txt", edits: [{ oldText: "first", newText: "agent's" }] } },
+					],
+				},
+				{ text: "Done." },
+			]);
+			const result = await sandbox.exec(castro, [...model.args, "-p", "Change it"], {
+				env: { ...env, ...model.env },
+				timeoutMs: 60_000,
+			});
+			expect(result.status, result.stderr).toBe(0);
+			expect(readFileSync(notes, "utf8")).toBe("agent's line\nsecond line\n");
+			expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
+				`changed ${notes} through the editor server's loaded copy`,
+			);
+			await editor.waitForScreen("agent's line", 10_000);
+
+			editor.write("u");
+			await editor.waitForScreen("first line", 10_000);
+			await eventually(
+				() => readFileSync(notes, "utf8"),
+				(text) => text === "first line\nsecond line\n",
+			);
+		} finally {
+			editor.write(":CastroStop!\r");
+			await editor.waitForExit().catch(() => undefined);
+			editor.dispose();
+		}
+	});
+
 	test("file references are castro: links, in the agent's text, tool headers and tool output", async ({ sandbox }) => {
 		// pi's grep runs Castro's ripgrep, which an offline castro links only when it is installed.
 		await seedSearchTools(sandbox.home, castroPackage);
