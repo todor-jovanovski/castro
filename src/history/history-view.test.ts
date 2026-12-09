@@ -2,11 +2,11 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
 import { Paint, palette } from "../tui/palette.ts";
 import { HistoryView } from "./history-view.ts";
+import type { HistoryMessage } from "./messages.ts";
 import { historyQuery } from "./query.ts";
 import type { HistoryResults, SessionHit } from "./search.ts";
 import { emptyDigest } from "./session-facts.ts";
 import type { SessionMatches } from "./session-index.ts";
-import type { Turn } from "./turns.ts";
 
 const paint = new Paint(palette("dark"), "truecolor");
 const NOW = 10 * 3_600_000;
@@ -39,7 +39,7 @@ function view(words = "") {
 	const searches: { words: string; all: boolean }[] = [];
 	const resumed: string[] = [];
 	let closed = false;
-	const turns: Turn[] = [
+	const messages: HistoryMessage[] = [
 		{ entry: "a0", kind: "you", text: "Deploy it" },
 		{ entry: "a1", kind: "call", text: "bash: npm run deploy" },
 		{ entry: "a2", kind: "output", text: "Error: connection reset by peer", failed: true },
@@ -57,7 +57,7 @@ function view(words = "") {
 					: [hit("a", "Fixed the deploy", 1, ["a2", "a0"]), hit("b", "Looked at the cart", 30, ["b5"])];
 				return { query, hits, sessions: hits.length };
 			},
-			turns: async (file) => (file === "/s/a.jsonl" ? turns : []),
+			messages: async (file) => (file === "/s/a.jsonl" ? messages : []),
 			taskName: (_project, id) => (id === "t1" ? "deploy" : undefined),
 			projectName: () => "shop",
 		},
@@ -99,7 +99,7 @@ describe("/history", () => {
 		expect(shown).toContain("enter resume");
 	});
 
-	it("shows the turns around the selected match, and moves between matches", async () => {
+	it("shows the messages around the selected match, and moves between matches", async () => {
 		const { screen, press, settle, component } = view("connection reset");
 		await settle();
 		screen();

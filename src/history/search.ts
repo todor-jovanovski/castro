@@ -2,14 +2,14 @@
 // match first, each with its latest matches and their snippets, read from the session file at the matching entry, as the
 // index keeps only the words. The agent's history tool, /history and castro history all search through here.
 import { closeSync, openSync, readSync } from "node:fs";
+import { type MessageKind, messagesOf } from "./messages.ts";
 import { type HistoryQuery, hasTerm, historyQuery, snippet } from "./query.ts";
 import type { EntryPlace, SearchScope, SessionIndex, SessionMatches } from "./session-index.ts";
-import { type TurnKind, turnsOf } from "./turns.ts";
 
 export interface MatchHit extends EntryPlace {
 	/** The matching part of the entry, on one line, cut around the first word searched for. */
 	snippet: string;
-	kind?: TurnKind;
+	kind?: MessageKind;
 }
 
 export interface SessionHit {
@@ -49,7 +49,7 @@ function entryAt(fd: number, place: EntryPlace): unknown {
 	}
 }
 
-/** The matches of one session, each with the snippet of the turn in it that holds a word searched for. */
+/** The matches of one session, each with the snippet of the message in it that holds a word searched for. */
 function withSnippets(file: string, places: readonly EntryPlace[], query: HistoryQuery, width: number): MatchHit[] {
 	let fd: number;
 	try {
@@ -59,11 +59,11 @@ function withSnippets(file: string, places: readonly EntryPlace[], query: Histor
 	}
 	try {
 		return places.flatMap((place) => {
-			const turns = turnsOf(entryAt(fd, place));
-			const turn = turns.find((each) => hasTerm(each.text, query.terms)) ?? turns[0];
+			const messages = messagesOf(entryAt(fd, place));
+			const message = messages.find((each) => hasTerm(each.text, query.terms)) ?? messages[0];
 			// Gone from the file since the scan, which the next one finds.
-			if (!turn) return [];
-			return [{ ...place, snippet: snippet(turn.text, query.terms, width), kind: turn.kind }];
+			if (!message) return [];
+			return [{ ...place, snippet: snippet(message.text, query.terms, width), kind: message.kind }];
 		});
 	} finally {
 		closeSync(fd);

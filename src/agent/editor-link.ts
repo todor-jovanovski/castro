@@ -56,6 +56,13 @@ export interface RequestOptions {
 	onSolution?: (question: SolutionQuestion, signal: AbortSignal) => Promise<string | undefined>;
 }
 
+/** What you reverted in one review, by file: how many changes, or the whole file. */
+export interface RevertedInReview {
+	/** What was reviewed, such as the turn "Add the form". */
+	label: string;
+	files: Record<string, number | "file">;
+}
+
 /** An answer the editor server gave instead of a result, such as a file type without a language server. */
 export class EditorToolError extends Error {
 	constructor(message: string) {
@@ -260,22 +267,47 @@ export class EditorLink {
 	 * once the deadline passes, which the editor server checks too, so a request it takes late is dropped there, and
 	 * when signal aborts.
 	 */
-	async fileRequest<T>(
+	fileRequest<T>(
 		name: "read" | "write",
 		args: unknown[],
 		deadline: number,
 		signal?: AbortSignal,
 	): Promise<T | undefined> {
-		const connection = this.#connection ?? (await abortable(this.#running(deadline), signal, name));
+		return this.#ask<T>(`return require('castro.files').${name}(...)`, [...args, deadline], deadline, signal);
+	}
+
+	/**
+	 * What you reverted in reviews for a session since it last asked (nvim/lua/castro/review.lua), from the workspace's
+	 * editor server if one runs: none when none runs, or one without review, or one that does not answer by the deadline.
+	 */
+	async takeReverts(session: string, deadline: number): Promise<RevertedInReview[]> {
+		try {
+			const taken = await this.#ask<RevertedInReview[] | false>(
+				"local ok, review = pcall(require, 'castro.review') if not ok then return false end return review.take(...)",
+				[session],
+				deadline,
+			);
+			return Array.isArray(taken) ? taken : [];
+		} catch (error) {
+			log(
+				"agent",
+				`could not ask the editor server what you reverted: ${(error as Error).message}`,
+				this.#options.home,
+			);
+			return [];
+		}
+	}
+
+	/** Runs Lua in the workspace's editor server if one runs, which it never starts, answering by the deadline. */
+	async #ask<T>(lua: string, args: unknown[], deadline: number, signal?: AbortSignal): Promise<T | undefined> {
+		const connection = this.#connection ?? (await abortable(this.#running(deadline), signal, "request"));
 		if (!connection) return undefined;
 		const left = deadline - Date.now();
 		if (left <= 0) throw new EditorToolError(`The editor server for ${this.workspace.root} did not answer in time`);
 		const timeout = AbortSignal.timeout(left);
-		return connection.request<T>(
-			"nvim_exec_lua",
-			[`return require('castro.files').${name}(...)`, [...args, deadline]],
-			{ signal: signal ? AbortSignal.any([timeout, signal]) : timeout },
-		);
+		return connection.request<T>("nvim_exec_lua", [lua, args], {
+			signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+		});
 	}
 
 	/** A connection to the workspace's editor server if one runs, made by the deadline. */

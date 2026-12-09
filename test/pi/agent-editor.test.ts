@@ -1,10 +1,12 @@
 // The agent and the editor, with Castro installed as you would install it: the location line your messages carry
 // from an attached editor, unfocused by its key, and the editor tools, answered through an editor server the agent
 // starts when none runs.
+import { execFileSync } from "node:child_process";
 import { globSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test as base, describe, expect, inject } from "vitest";
+import { EditorConnection } from "../../src/editor/rpc.ts";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins, seedSearchTools } from "../support/seed-editor-plugins.ts";
@@ -53,13 +55,13 @@ function userMessages(sandbox: CastroSandbox): string[] {
 		);
 }
 
-async function eventually<T>(ask: () => T, done: (answer: T) => boolean, ms = 20_000): Promise<T> {
+async function eventually<T>(ask: () => T | Promise<T>, done: (answer: T) => boolean, ms = 20_000): Promise<T> {
 	const deadline = Date.now() + ms;
-	let answer = ask();
+	let answer = await ask();
 	while (!done(answer)) {
 		if (Date.now() > deadline) throw new Error(`still ${JSON.stringify(answer)} after ${ms} ms`);
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		answer = ask();
+		answer = await ask();
 	}
 	return answer;
 }
@@ -187,6 +189,56 @@ describe("the agent and the editor", () => {
 			editor.write(":CastroStop!\r");
 			await editor.waitForExit().catch(() => undefined);
 			editor.dispose();
+		}
+	});
+
+	test("review opens the agent's last turn in the workspace's editor server", async ({ sandbox }) => {
+		const env = await install(sandbox);
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-C", sandbox.cwd, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8" });
+		git("init", "-q", "-b", "main");
+		writeFileSync(join(sandbox.cwd, "app.txt"), "first line\n");
+		git("add", ".");
+		git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
+		const model = scriptedModel(sandbox, [
+			{
+				toolCalls: [
+					{ name: "edit", arguments: { path: "app.txt", edits: [{ oldText: "first", newText: "changed" }] } },
+				],
+			},
+			{ text: "Changed it." },
+		]);
+		const castro = join(sandbox.home, ".local", "bin", "castro");
+		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
+		try {
+			await agent.waitForScreen("ctx", 30_000);
+			agent.write("Change it\r");
+			await agent.waitForScreen("Changed it.", 30_000);
+			agent.write("/review\r");
+			await agent.waitForScreen("last turn: Change it", 30_000);
+			agent.write("\r");
+			await agent.waitForScreen("Opened it in this workspace's editor", 60_000);
+			const [server] = liveEditorServers(sandbox.home);
+			if (!server) throw new Error("No editor server runs");
+			const editor = await EditorConnection.connect(server.socket);
+			try {
+				const open = await eventually(
+					() =>
+						editor.request<{ label?: string; files?: string[] } | null>("nvim_exec_lua", [
+							`local review = require("castro.review").current()
+							local view = require("diffview.lib").get_current_view()
+							if not review or not view then return nil end
+							return { label = review.label, files = vim.tbl_map(function(file) return file.path end, view.files.working) }`,
+							[],
+						]),
+					(answer) => Boolean(answer?.files?.length),
+				);
+				expect(open).toEqual({ label: 'the turn "Change it"', files: ["app.txt"] });
+			} finally {
+				await editor.close();
+			}
+		} finally {
+			agent.dispose();
 		}
 	});
 

@@ -35,6 +35,7 @@ describe("herdrSection", () => {
 			expect.objectContaining({ key: ["ctrl+alt+t"], command: "castro.search-everywhere" }),
 			expect.objectContaining({ key: ["ctrl+alt+s"], command: "castro.sessions" }),
 			expect.objectContaining({ key: ["ctrl+alt+shift+m"], command: "castro.switch-account" }),
+			expect.objectContaining({ key: ["ctrl+alt+0"], command: "castro.review" }),
 		]);
 		const lines = text.split("\n");
 		expect(lines[0]).toBe("[[keys.command]]");
@@ -61,6 +62,7 @@ describe("herdrSection", () => {
 				"find-in-files",
 				"sessions",
 				"switch-account",
+				"review",
 			]
 				.map((name) => `${name} = []`)
 				.join("\n");

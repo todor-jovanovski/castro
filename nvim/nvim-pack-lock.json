@@ -10,6 +10,11 @@
       "src": "https://github.com/stevearc/conform.nvim",
       "version": "9.0.0 - 10.0.0"
     },
+    "diffview-plus.nvim": {
+      "rev": "29fa8798d04d4d646e42da7c6cb891bab55e5c89",
+      "src": "https://github.com/dlyongemallo/diffview-plus.nvim",
+      "version": "'main'"
+    },
     "gitsigns.nvim": {
       "rev": "a462f416e2ce4744531c6256252dee99a7d34a83",
       "src": "https://github.com/lewis6991/gitsigns.nvim",

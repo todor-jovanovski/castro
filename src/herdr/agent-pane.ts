@@ -63,21 +63,38 @@ export function chooseAgent(agents: readonly HerdrPane[], last: string | undefin
  * Opens the model picker of the Castro agent in the pane you are in, or else of the herdr workspace's, as the switch
  * chooses it, which it focuses first; says which.
  */
-export async function pickModelInAgent({ api, context, runtime }: SwitchOptions): Promise<string> {
+export function pickModelInAgent(options: SwitchOptions): Promise<string> {
+	return openInAgent(options, "pick-model", { what: "the model picker", doing: "switch account" });
+}
+
+/** Opens the review picker of the Castro agent the switch account shortcut would open its model picker in. */
+export function reviewInAgent(options: SwitchOptions): Promise<string> {
+	return openInAgent(options, "review", { what: "the review picker", doing: "review" });
+}
+
+/**
+ * Opens a picker of the Castro agent in the pane you are in, or else of the herdr workspace's, as the switch chooses
+ * it, which it focuses first; says which.
+ */
+async function openInAgent(
+	{ api, context, runtime }: SwitchOptions,
+	command: "pick-model" | "review",
+	{ what, doing }: { what: string; doing: string },
+): Promise<string> {
 	const workspace = context.workspace_id;
-	if (!workspace) throw new Error("herdr named no workspace to switch account in");
+	if (!workspace) throw new Error(`herdr named no workspace to ${doing} in`);
 	const agents = (await api.panes(workspace)).filter((pane) => pane.agent === CASTRO_AGENT);
 	const here = agents.find((pane) => pane.pane_id === context.focused_pane_id);
 	const agent = here ?? chooseAgent(agents, lastAgent(api.socket, workspace, runtime.home));
-	if (!agent) throw new Error("No Castro agent runs in this workspace to switch account in");
+	if (!agent) throw new Error(`No Castro agent runs in this workspace to ${doing} in`);
 	const record = openSessions(runtime.home).find(
 		(open) => open.herdr?.session === api.socket && open.herdr.pane === agent.pane_id,
 	);
 	if (!record) throw new Error("The agent in this workspace has no open session yet; try again");
 	if (!here) await api.request("pane.focus", { pane_id: agent.pane_id });
-	const answer = await sendSessionCommand(record.socket, { command: "pick-model" });
-	if (!answer.ok) throw new Error(`The agent cannot switch account: ${answer.error}`);
-	return `opened the model picker of the agent in ${agent.pane_id}`;
+	const answer = await sendSessionCommand(record.socket, { command });
+	if (!answer.ok) throw new Error(`The agent cannot ${doing}: ${answer.error}`);
+	return `opened ${what} of the agent in ${agent.pane_id}`;
 }
 
 /** Opens an agent at a folder in a tab of its own named "agent", focused, running castro as the pane's own program. */

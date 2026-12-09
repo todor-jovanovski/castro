@@ -1,6 +1,6 @@
 // The agent's history tool (the spec's "Session history"): it searches what the project's earlier sessions said and ran,
-// in all its worktrees, or every project's, and reads part of one: its handoff and line, or the turns around a match.
-// The session this one carries on from comes first, and this session is left out, as its own turns are in its context.
+// in all its worktrees, or every project's, and reads part of one: its handoff and line, or the messages around a match.
+// The session this one carries on from comes first, and this session is left out, as its own messages are in its context.
 // Each search first indexes what the session files gained, off the agent's main thread. Its definition sits in the
 // cached system prompt, so it is kept short.
 import { homedir } from "node:os";
@@ -11,11 +11,11 @@ import { Type } from "typebox";
 import { projectLabel } from "../editor/workspace.ts";
 import {
 	MAX_MATCHES,
+	messagesReading,
 	type ReadingContext,
 	resultsText,
 	sessionReading,
 	taskNames,
-	turnsReading,
 } from "../history/reading.ts";
 import { scanInBackground } from "../history/scan-in-background.ts";
 import { searchHistory } from "../history/search.ts";
@@ -64,7 +64,7 @@ export function historyTool(): ToolDefinition<typeof historyParameters> {
 		name: "history",
 		label: "History",
 		description:
-			"Session history: what this project's earlier sessions said and ran. search: the sessions whose messages, commands or tool output hold the words, the latest first, with snippets by entry. read: a session's line and handoff, or the turns around an entry.",
+			"Session history: what this project's earlier sessions said and ran. search: the sessions whose messages, commands or tool output hold the words, the latest first, with snippets by entry. read: a session's line and handoff, or the messages around an entry.",
 		promptSnippet: "Search and read what earlier sessions said and ran",
 		promptGuidelines: [
 			"When something seems known but is not in your context, as an earlier error, a dead end or why something was done, search session history with the history tool before working it out again; in a continued session, read the session it carries on from first.",
@@ -105,9 +105,9 @@ export function historyTool(): ToolDefinition<typeof historyParameters> {
 							throw new Error(`More than one session's id begins with ${id}; give more of it`);
 						const context = readingContext(session.project !== project);
 						if (!params.entry) return text(await sessionReading(session, context));
-						const turns = await turnsReading(session, params.entry, context);
-						if (!turns) throw new Error(`Session ${id} has no entry ${params.entry}`);
-						return text(turns);
+						const messages = await messagesReading(session, params.entry, context);
+						if (!messages) throw new Error(`Session ${id} has no entry ${params.entry}`);
+						return text(messages);
 					}
 				}
 			} finally {

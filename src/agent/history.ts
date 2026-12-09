@@ -6,11 +6,11 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { projectLabel } from "../editor/workspace.ts";
 import { HistoryView } from "../history/history-view.ts";
+import { readMessages } from "../history/messages.ts";
 import { resultsText, taskNames } from "../history/reading.ts";
 import { scanInBackground } from "../history/scan-in-background.ts";
 import { searchHistory } from "../history/search.ts";
 import { SessionIndex, type SessionMatches } from "../history/session-index.ts";
-import { readTurns } from "../history/turns.ts";
 import { log } from "../log.ts";
 import { goToSession } from "../sessions/actions.ts";
 import { openSessions } from "../sessions/open-sessions.ts";
@@ -73,7 +73,7 @@ async function showHistory(ctx: ExtensionCommandContext, project: string, words:
 					source: {
 						ready: scanned,
 						search: (typed, inAll, width) => search(project, exclude, typed, inAll, width, true),
-						turns: readTurns,
+						messages: readMessages,
 						taskName: taskNames(),
 						projectName: projectLabel,
 					},

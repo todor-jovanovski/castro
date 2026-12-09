@@ -6,6 +6,7 @@
 // within EDITOR_FILE_MS, straight on disk. The agent never sees which way a call went.
 import { constants } from "node:fs";
 import { access, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	createEditToolDefinition,
@@ -31,8 +32,21 @@ const ATTEMPTS = 3;
 /** What the editor server answers in place of a result: try again shortly, too late, or it is stopping. */
 type Unavailable = { later: true } | { late: true } | { stopping: true };
 /** A loaded copy's text is in base64, so a line that is not UTF-8 keeps its bytes on the way. */
-type ReadAnswer = { disk: true } | { bytes: string; tick: number } | { refused: string } | Unavailable;
-type WriteAnswer = { disk: true } | { written: true } | { changed: true } | { refused: string } | Unavailable;
+/** Why the editor server refused a change, for the agent and, when a conflict stopped it, for you. */
+type Refused = { refused: string; yours?: string };
+type ReadAnswer = { disk: true } | { bytes: string; tick: number } | Refused | Unavailable;
+type WriteAnswer = { disk: true } | { written: true } | { changed: true } | Refused | Unavailable;
+
+/** A change the editor server refused, with why for the agent as its message, and why for you. */
+export class RefusedChange extends Error {
+	readonly yours: string;
+
+	constructor({ refused, yours }: Refused) {
+		super(refused);
+		this.name = "RefusedChange";
+		this.yours = yours ?? refused;
+	}
+}
 
 /** An edit to make again: its loaded copy changed since it was read, or the editor server stopped answering. */
 class TryAgain extends Error {
@@ -124,7 +138,7 @@ class FileCall {
 			this.#onDisk = true;
 			return readFile(path);
 		}
-		if ("refused" in answer) throw new Error(answer.refused);
+		if ("refused" in answer) throw new RefusedChange(answer);
 		if ("bytes" in answer) {
 			this.#read.set(path, answer.tick);
 			return Buffer.from(answer.bytes, "base64");
@@ -134,8 +148,12 @@ class FileCall {
 	}
 
 	/** Writes a file's new text through its loaded copy, which saves it, or on disk. */
-	async write(path: string, content: string): Promise<void> {
-		const bytes = withOriginalBytes(this.#original.get(path), content);
+	write(path: string, content: string): Promise<void> {
+		return this.writeBytes(path, withOriginalBytes(this.#original.get(path), content));
+	}
+
+	/** Writes a file's new bytes through its loaded copy, which saves it, or on disk. */
+	async writeBytes(path: string, bytes: Buffer): Promise<void> {
 		if (!this.#onDisk) {
 			const base = this.#read.get(path);
 			const args = [bytes.toString("base64"), base ?? null];
@@ -148,7 +166,7 @@ class FileCall {
 					throw new TryAgain(path, true);
 				}
 			} else if ("refused" in answer) {
-				throw new Error(answer.refused);
+				throw new RefusedChange(answer);
 			} else if ("changed" in answer) {
 				throw new TryAgain(path, false);
 			} else if ("written" in answer) {
@@ -267,6 +285,29 @@ async function tries<T>(run: (onDisk: boolean) => Promise<T>): Promise<T> {
 			onDisk ||= error.onDisk;
 		}
 	}
+}
+
+/**
+ * Changes a file as the edit tool does, through its loaded copy when the editor server has one: change gets its bytes
+ * now, or undefined where it does not exist, and answers its new bytes, or undefined to leave it as it is. It is made
+ * again while the copy changes under it, and on disk once the editor server stops answering.
+ */
+export function changeFile(
+	link: EditorLink | undefined,
+	path: string,
+	change: (current: Buffer | undefined) => Promise<Buffer | undefined>,
+): Promise<void> {
+	return tries(async (onDisk) => {
+		const call = new FileCall(link, onDisk, undefined);
+		const current = await call.readForEdit(path).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return undefined;
+			throw error;
+		});
+		const next = await change(current);
+		if (!next) return;
+		await mkdir(dirname(path), { recursive: true });
+		await call.writeBytes(path, next);
+	});
 }
 
 export interface FileToolsOptions {

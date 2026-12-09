@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: steps 1 to 4, accounts and account lists, switching, the limit prompt, and edits through the editor, are built; steps 5 and 6, checkpoints and review, and ask before editing, are planned below and come next.
+Status: steps 1 to 5, accounts and account lists, switching, the limit prompt, edits through the editor, and checkpoints and review, are built; step 6, ask before editing, is planned below and comes next.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -175,6 +175,28 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 - A key on a turn's row in the picker undoes the whole turn, once you confirm: every file it changed goes back to how the turn found it and those it created are deleted, while a file changed since, by a later turn or by you, goes back only where the turn's own change still fits, and is named otherwise, for you to settle in review.
 - Your next message carries a line saying what you reverted since your last, such as `Reverted in review: the turn "Add the login form"; src/auth/login.ts, 2 hunks`, so the agent never redoes what you undid; it rides on the message as the location line does.
   Telling the agent at once was the alternative, but it would start a turn you did not ask for.
+
+### How step 5 is built
+
+- A turn opens as pi's `before_agent_start` fires, which pi awaits and which fires for every run that starts while the agent waits, so the checkpoint is taken before the agent does anything; it closes as `agent_settled` fires, once pi will not carry on by itself, after retries, compaction and queued messages, and as the session ends.
+  A failed checkpoint is logged and never stops the turn.
+- Each session has one ref, `refs/castro/sessions/<session id>`, whose commits form a chain: every turn ends in a commit whose parent is where it started, so what a turn changed is exactly that commit's diff, and a commit of your changes before a turn comes only when they made the start differ from the last end.
+  A commit's message is the first line of what started the turn, with trailers for its number, session, task, the tasks of the session's turns, its times, how many files it changed and the files left out, so listing turns is one `git log`, and retention one `git for-each-ref`.
+  One ref per turn was the alternative, but a long task would gather thousands of refs.
+- A snapshot is made in an index of the session's own, in a folder of the process under the temporary folder, seeded from the checkout's index, so `git add -A` hashes only the files that changed since; untracked files over 10 MB are left out of it, and taken out of the index where an earlier snapshot had them.
+  The commits are made with `git commit-tree --no-gpg-sign` as Castro, and none of the commands runs a hook, so a hook that checks who commits, or signing, never gets in the way.
+- Retention runs once per repository and process as a session starts, in the background: a session's checkpoints go once its last one is over 30 days old and none of the tasks its turns worked on is open or finished within 30 days.
+- Review is the maintained fork of diffview, [diffview-plus.nvim](https://github.com/dlyongemallo/diffview-plus.nvim), whose module is still `diffview` and whose license is diffview's, GPL-3, since sindrets/diffview.nvim has had no change since June 2024; its lockfile pins its main branch, since its tags, such as v0.39, are not versions vim.pack reads.
+- The last turn, the session and the task are diffview's custom view, with Castro's own list of files: `git diff <commit>` compares your files through your index, so a file git does not track that a checkpoint holds shows as deleted.
+  The list is made in a snapshot of your files in an index of the review's own, as a checkpoint is, and the left side is read from the checkpoint; the right side is your file, which you edit there.
+- diffview's own `X` restores a file with `git checkout <commit> -- <file>`, which also stages it in your index, so in Castro's reviews `X` writes the checkpoint's content itself, through the loaded copy where the editor server has one, or deletes a file the checkpoint has not; `do` and `dp` are Vim's, with Castro noting what they took back.
+- An earlier turn is diffview's own view from its start to its end.
+  Reverting a change there finds the turn's new lines in your file with up to three lines around them, as few as fit, nearest to where they were, and puts the old lines in their place as one undo step; `X` reverts the turn's changes in the file, change by change, and takes back a file the turn added, or brings back one it deleted, while it is as the turn left it.
+- The editor action `revert-change`, Ctrl+Option+Z as Rider's Rollback, reverts the change under the cursor in a review, or the file in its file panel, and outside a review resets the changed lines under the cursor as gitsigns does.
+- The editor server notes what you revert for the session whose agent opened the review; the agent takes it as you send your next message, waiting at most 1.5 seconds for it, and adds the turns undone from the picker.
+  A message starting with `/`, as a prompt template's or a skill's, leaves it for the next.
+- Undoing a whole turn changes each file as the agent's edits do, through the editor server's loaded copy, and takes the turn's change out of a file changed since with `git merge-file`, its result written only when it has no conflict.
+- The global shortcut to review, Ctrl+Option+0, runs the herdr plugin's action, which opens the picker of the agent the switch account shortcut would, as it does its model picker.
 
 ## 6. Ask before editing
 

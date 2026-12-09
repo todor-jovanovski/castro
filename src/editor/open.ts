@@ -112,6 +112,50 @@ export async function openInEditorServer(socket: string, target: OpenTarget, kin
 	}
 }
 
+/** A review of the agent's work, as nvim/lua/castro/review.lua opens it. */
+export interface ReviewSpec {
+	/** The checkout's root. */
+	root: string;
+	/** The session whose agent asked for it, which what you revert there is noted for. */
+	session: string;
+	/** What is reviewed, as your next message names it, such as the turn "Add the form". */
+	label: string;
+	/** The checkpoint it starts from. */
+	base: string;
+	/** The checkpoint it ends at, for an earlier turn, which it shows exactly; your files now otherwise. */
+	to?: string;
+	/** The untracked files the checkpoints left out, for their size. */
+	leftOut: { path: string; size: number }[];
+}
+
+/** Opens a review in the editor server at a socket, in a tab page of its own. */
+export async function openReviewInEditorServer(socket: string, review: ReviewSpec): Promise<void> {
+	const connection = await EditorConnection.connect(socket);
+	try {
+		await leaveToNormalMode(connection);
+		const opened = await connection.request("nvim_exec_lua", [
+			"local ok, review = pcall(require, 'castro.review') if not ok then return false end review.open(...) return true",
+			[
+				{
+					root: review.root,
+					session: review.session,
+					label: review.label,
+					base: review.base,
+					to: review.to ?? null,
+					left_out: review.leftOut,
+				},
+			],
+		]);
+		if (opened !== true) {
+			throw new Error(
+				"This workspace's editor server runs a version of Castro without review; :CastroStop in the editor, and the next one runs the current version",
+			);
+		}
+	} finally {
+		await connection.close();
+	}
+}
+
 /**
  * Runs one of Castro's actions in the editor server at a socket, as a global shortcut's search opens its picker there,
  * leaving the mode it is in as the action needs to.
