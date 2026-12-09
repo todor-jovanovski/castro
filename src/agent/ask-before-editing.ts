@@ -4,6 +4,7 @@
 // reject it with what you say to the agent, or open it in the editor's diffview and change it there, where what you
 // leave on the right is what you accept. The orchestrator and herdr show the session waiting on you meanwhile, with the
 // file as the question, and the system prompt has the agent change files only with edit and write.
+import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -15,6 +16,7 @@ import {
 	renderDiff,
 } from "@earendil-works/pi-coding-agent";
 import { log } from "../log.ts";
+import { processFolder } from "../processes.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import type { EditorLink } from "./editor-link.ts";
@@ -28,6 +30,11 @@ const ASK_ENTRY = "castro-ask";
 const STATUS = "castro-ask";
 /** How often the dialog reads the proposed edit again while it is open in the editor, where you change it. */
 const REREAD_MS = 500;
+/** Where proposed edits opened in the editor keep their files, in a folder of each agent's own. */
+const EDITS_ROOT = join(tmpdir(), "castro-proposed-edits");
+
+/** This agent's folder for the files of proposed edits, once one was opened in the editor. */
+let editsFolder: string | undefined;
 
 /** The rule that has the model change files only with edit and write while it asks, in the system prompt. */
 export const ASK_GUIDELINE =
@@ -67,9 +74,9 @@ class ProposedEditFiles {
 	async open(cwd: string): Promise<string | undefined> {
 		const { path, shown, before, after } = this.#edit;
 		if (!this.#folder) {
-			const root = join(tmpdir(), "castro-proposed-edits", String(process.pid));
-			await mkdir(root, { recursive: true });
-			this.#folder = await mkdtemp(join(root, "edit-"));
+			editsFolder ??= processFolder(EDITS_ROOT);
+			await mkdir(editsFolder, { recursive: true });
+			this.#folder = await mkdtemp(join(editsFolder, "edit-"));
 		}
 		const file = join(this.#folder, "proposed", basename(path));
 		if (!this.#file) {
@@ -270,9 +277,10 @@ export function askBeforeEditing(pi: ExtensionAPI): void {
 		showStatus();
 	});
 
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event) => {
 		ui?.setStatus(STATUS, undefined);
 		ui = undefined;
+		if (event.reason === "quit" && editsFolder) rmSync(editsFolder, { recursive: true, force: true });
 	});
 
 	pi.on("before_agent_start", (event) => {

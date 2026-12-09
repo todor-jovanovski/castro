@@ -173,5 +173,8 @@ describe("a proposed edit in the editor", () => {
 		const view = await opened(screen);
 		expect(view.left).toBe(left);
 		expect(await lua(screen, "return vim.bo[vim.fn.bufnr(...)].modifiable", left)).toBe(false);
+		// Once answered, the empty file's buffer goes with the edit's.
+		await lua(screen, "require('castro.proposed_edit').close(...)", file);
+		expect(await lua(screen, "return vim.fn.bufnr(...)", left)).toBe(-1);
 	});
 });

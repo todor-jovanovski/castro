@@ -12,6 +12,7 @@ local M = {}
 ---@class castro.ProposedEdit
 ---@field path string your file, absolute
 ---@field buffer integer the proposed edit's buffer
+---@field empty? integer the buffer of the empty file shown in place of yours, which is not there yet
 ---@field tab? integer the tab page its view is open in
 
 ---@type table<string, castro.ProposedEdit> the proposed edits the agent opened here, by their file
@@ -83,6 +84,18 @@ local function close_view(edit)
   if view then view:close() end
 end
 
+--- The buffer of the empty file a view shows in place of yours, which is not there yet, for the view only.
+---@param file string
+---@return integer
+local function empty_buffer(file)
+  local buffer = vim.fn.bufadd(file)
+  vim.bo[buffer].swapfile = false
+  vim.fn.bufload(buffer)
+  vim.bo[buffer].modifiable = false
+  vim.bo[buffer].readonly = true
+  return buffer
+end
+
 ---@class castro.ProposedEditSpec
 ---@field path string your file, absolute
 ---@field file string the proposed edit's file, absolute
@@ -104,14 +117,7 @@ function M.open(spec)
     edit = { path = spec.path, buffer = edit_buffer(spec.file, spec.path) }
     opened[spec.file] = edit
   end
-  if spec.left ~= spec.path then
-    -- The empty file in place of yours, which is not there yet, for the view only.
-    local empty = vim.fn.bufadd(spec.left)
-    vim.bo[empty].swapfile = false
-    vim.fn.bufload(empty)
-    vim.bo[empty].modifiable = false
-    vim.bo[empty].readonly = true
-  end
+  if spec.left ~= spec.path then edit.empty = empty_buffer(spec.left) end
   local NullAdapter = require("diffview.vcs.adapters.null").NullAdapter
   local FileDiffView = require("diffview.scene.views.diff.file_diff_view").FileDiffView
   local view = FileDiffView({
@@ -142,14 +148,16 @@ function M.take(file)
   return true
 end
 
---- Closes a proposed edit's view and forgets its buffer, once you answered it in the agent.
+--- Closes a proposed edit's view and forgets its buffers, once you answered it in the agent.
 ---@param file string
 function M.close(file)
   local edit = opened[file]
   if not edit then return true end
   opened[file] = nil
   close_view(edit)
-  if vim.api.nvim_buf_is_valid(edit.buffer) then vim.api.nvim_buf_delete(edit.buffer, { force = true }) end
+  for _, buffer in ipairs({ edit.buffer, edit.empty }) do
+    if vim.api.nvim_buf_is_valid(buffer) then vim.api.nvim_buf_delete(buffer, { force = true }) end
+  end
   return true
 end
 

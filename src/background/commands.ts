@@ -3,20 +3,11 @@
 // child of the agent, so it never outlives it (ADR-0011), with all its output in a log file the agent can read and the
 // end of it kept in memory for the screens that show it.
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-	closeSync,
-	existsSync,
-	mkdirSync,
-	openSync,
-	readdirSync,
-	readSync,
-	renameSync,
-	rmSync,
-	writeSync,
-} from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { processFolder } from "../processes.ts";
 
 export type CommandState = "running" | "exited" | "stopped" | "failed";
 
@@ -99,16 +90,6 @@ interface Entry {
 	end: () => void;
 }
 
-/** Whether a process exists. */
-export function alive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
-}
-
 /** Signals a process group, which ignores one that is gone. */
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
 	try {
@@ -138,17 +119,8 @@ export class BackgroundCommands {
 
 	/** Keeps logs in a folder of the agent's own, removing those of agents that are gone. */
 	constructor(root: string, options: { pid?: number; now?: () => number } = {}) {
-		const pid = options.pid ?? process.pid;
 		this.#now = options.now ?? Date.now;
-		this.#dir = join(root, String(pid));
-		try {
-			for (const name of readdirSync(root)) {
-				const other = Number(name);
-				if (Number.isInteger(other) && other !== pid && !alive(other)) {
-					rmSync(join(root, name), { recursive: true, force: true });
-				}
-			}
-		} catch {}
+		this.#dir = processFolder(root, options.pid);
 	}
 
 	/** Every command in the background, the latest first. */

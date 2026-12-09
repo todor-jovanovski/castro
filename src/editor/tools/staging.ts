@@ -3,6 +3,7 @@
 // killed midway leaves behind is found and removed by the next prune.
 import { mkdtempSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { processExists } from "../../processes.ts";
 
 const PREFIX = ".staging-";
 /** How old a staging folder of an earlier Castro, which records no process, must be to count as left behind. */
@@ -18,19 +19,10 @@ export const isStagingFolder = (entry: string) => entry.startsWith(PREFIX);
 /** Whether a staging folder in toolsDir was left behind by an install that no longer runs. */
 export function isAbandonedStagingFolder(toolsDir: string, entry: string): boolean {
 	const owner = /^\.staging-(\d+)-/.exec(entry)?.[1];
-	if (owner) return !isRunning(Number(owner));
+	if (owner) return !processExists(Number(owner));
 	try {
 		return Date.now() - statSync(join(toolsDir, entry)).mtimeMs > UNOWNED_AGE_MS;
 	} catch {
 		return false;
-	}
-}
-
-function isRunning(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
 	}
 }
