@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: all six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built; the phase is reviewed and released as a whole next.
+Status: all six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built, and the phase was reviewed as a whole; its steps are released together.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).

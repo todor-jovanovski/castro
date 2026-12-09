@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2 is under way, in the [Phase 2 plan](phase-2-plan.md), whose first step, tasks, is built; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; experiment 5 waits until an Android device is at hand.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -978,7 +978,7 @@ Done when Rider is no longer needed to run and debug the web projects.
 
 ### Phase 5: accounts and usage
 
-- Waiting for a limit's reset and resuming then, from the limit prompt; the rest of accounts comes in Phase 3.
+- Waiting for a limit's reset and resuming then, from the limit prompt; the rest of accounts came in Phase 3.
 - Recording usage, the window closest to running out in the status line, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
 - Frozen sessions with `/freeze`, and what keeping them warm costs, in `/freeze`, the status line and the dashboard.
 

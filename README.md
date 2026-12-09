@@ -4,7 +4,7 @@ An agent-native development environment that lives entirely in the terminal.
 Castro joins herdr, Neovim and the pi agent harness into one environment for coding with agents: navigating code, running and debugging, reviewing changes, and an agent with memory that continues work across sessions.
 
 Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2's four steps, tasks, starting and continuing sessions, lessons and searching session history, are built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; it is done once a full day of work runs through automatic handoffs.
-Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built, and the phase is reviewed and released as a whole next.
+Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built and were reviewed as a whole, and are released together.
 Experiment 5 waits until an Android device is at hand.
 Until Castro has a stable version, anything may change between releases.
 
