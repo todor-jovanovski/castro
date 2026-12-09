@@ -294,7 +294,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once, and `Editor: no file open` when no file window is left open.
   Steering and queued messages carry it too, and messages an extension sends never do.
 - One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
-  Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`.
+  Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`, and a continued session keeps it too.
   The status line shows the location the next message would carry, or that you are unfocused, and nothing while no editor is attached.
 - The agent fetches code through tools when the location line makes it relevant.
 - Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
@@ -349,6 +349,8 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - At the start and end of every turn, Castro takes a checkpoint of the workspace's checkout, which also covers changes made by commands such as formatters and code generators; a folder outside git has none.
 - Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
 - "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
+  A dialog in the agent shows its diff; one key opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
+  The status line shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
 
 ## Running and debugging
 
@@ -476,7 +478,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
-  - agent shortcuts belong to the Castro agent: Castro's own, such as toggling unfocused and moving a command to the background, and pi's, which keep pi's keys unless your keymap file changes them.
+  - agent shortcuts belong to the Castro agent: Castro's own, such as toggling unfocused, toggling ask before editing and moving a command to the background, and pi's, which keep pi's keys unless your keymap file changes them.
 - Each version of Castro ships its starter keymap, and your keymap file, `~/.castro/keymap.toml`, holds only your changes to it: other keys for an action, or none, which unbinds it.
   Updates bring keys for new actions without touching your file, and `castro keys --list` shows the whole keymap by section, each action with its keys, marking those that are yours and the starter keys left out, with what took them.
   When the file is missing, `castro keys` creates it with only comments: how keys are written, an example for each section and where to find the actions' names; Castro never changes it after that.

@@ -1,6 +1,6 @@
 # Phase 3 plan
 
-Status: steps 1 to 5, accounts and account lists, switching, the limit prompt, edits through the editor, and checkpoints and review, are built; step 6, ask before editing, is planned below and comes next.
+Status: all six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built; the phase is reviewed and released as a whole next.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -200,13 +200,33 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 
 ## 6. Ask before editing
 
-- Ask before editing is a switch of each session, `/ask` or Ctrl+Option+Shift+P in the agent, shown in the status line and kept in the session, as unfocused is; it is off in every new session.
+- Ask before editing is a switch of each session, `/ask` or Ctrl+Option+Shift+P in the agent, shown in the status line and kept in the session, as unfocused is; it is off in every new session, but for a continued one, which keeps it, as it goes on with the same work.
   A folder's setting to start it on was the alternative, but checkpoints and review already catch every edit, and one can come once you turn it on every time in a folder.
 - While it is on, each `edit` and `write` is a proposed edit: a dialog in the agent shows its diff, and you accept it, or reject it with a reason, which goes back to the agent as the tool's answer while the turn goes on; Esc stops the turn, as it does today.
-- A key in the dialog opens the proposed edit in the editor's diffview, your file on the left and the proposal on the right, and what you accept is what you leave on the right; the agent is told you changed it, with the diff it ended as.
+- A key in the dialog opens the proposed edit in the editor's diffview, your file on the left and the edit on the right, and what you accept is what you leave on the right; the agent is told you changed it, with the diff it ended as.
   diffview alone was the alternative, but most answers are a quick yes or no in the agent; the dialog alone was another, but adjusting an edit needs the editor.
 - The orchestrator and herdr show a session with a proposed edit as waiting on you, with its file as the question.
 - Only `edit` and `write` ask; `bash` can still change files, so while the switch is on the system prompt has the agent change files only with them.
+
+### How step 6 is built
+
+- The switch is a custom entry in the session, `castro-ask`, read back as the session starts, as unfocused's is; `/ask` toggles it, `/ask on` and `/ask off` set it, and the agent key `toggle-ask`, Ctrl+Option+Shift+P, toggles it.
+  The status line says `ask before editing` while it is on.
+- A handoff writes the entries of the switches that are on, ask before editing's and unfocused's, into the continued session before it starts.
+- While the switch is on, the system prompt's guidelines carry a rule that has the agent change files only with `edit` and `write`, and do what you said rather than make a rejected edit again.
+- While it is on, each `edit` and `write` call runs whole in one queue, so the dialogs come one at a time in the order the agent made the calls, and each reads its file as it is when its turn comes.
+  pi's own `edit` and `write` make the call, with file operations whose write asks you instead of writing: the proposed edit is the file's bytes as read, through the editor server's loaded copy as every edit reads them, and its bytes as the edit makes them.
+  A write makes no folder for its file until you accept it.
+- The dialog is an overlay over the transcript, its diff drawn as pi draws an edit's: Enter accepts the edit, `n` rejects it with what you type, which the agent gets as the tool's error, and Esc stops the run, as it does while the agent works; a run stopped otherwise, as the orchestrator stops it, closes the dialog.
+  The orchestrator and herdr show the session waiting, with `Edit src/app.ts?`, or `Create` or `Write`, as its question; herdr now gets the question of every dialog of Castro's that asks one, as the orchestrator did, so the limit prompt's shows there too.
+- A run without the terminal interface, as `castro -p` in a session that asks, has no one to ask, so its edits fail, saying so.
+- `e` in the dialog writes the edited file into a folder of the process under the temporary folder, and opens it in the workspace's editor as a review opens: diffview's view of two files, your file on the left, or an empty one where yours is not there yet, and the edit on the right.
+  The editor makes the edit's buffer before diffview loads it, as a buffer written only by Castro, so no language server starts for it, and autosave, set-aside changes and the agent's file requests leave it alone; it writes the buffer to its file as Neovim writes a file, with its encoding and line endings, as you change it and on `:w`.
+  diffview's view of two files needs no git, so a folder outside git has proposed edits in the editor too.
+- While the edit is open in the editor, the dialog reads its file twice a second and shows the diff it has become.
+  Accepting asks the editor to write the buffer once more, then reads the file, which still holds what you left there if the editor server stopped meanwhile, and closes the edit in the editor.
+- An accepted edit is made as the agent's edits are, through the loaded copy where the editor server has one: the bytes you accepted where the file is still as the edit found it, or else your accepted change merged into the file as it is now, as `git merge-file` does, which fails the call where the two changed the same lines, telling the agent to read the file again and you why.
+- The agent is told the patch the file changed by where you changed the edit, and that its edit was merged where the file changed while you looked; the transcript draws the diff that was made.
 
 ## Settings
 

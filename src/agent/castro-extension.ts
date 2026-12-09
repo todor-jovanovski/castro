@@ -5,6 +5,7 @@ import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
+import { askBeforeEditing } from "./ask-before-editing.ts";
 import { backgroundInterface } from "./background.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
 import { checkpointTurns } from "./checkpoint-turns.ts";
@@ -45,6 +46,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	restartCommands(pi);
 	backgroundInterface(pi);
 	agentAndEditor(pi);
+	askBeforeEditing(pi);
 	// After the location line's, which its line goes before.
 	reviewInterface(pi);
 	// After the other handlers of a run's end, as the finishing dialog's, which asks you something first, and of your

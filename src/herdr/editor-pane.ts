@@ -4,13 +4,7 @@
 // moves it into a split beside the pane you are in, or opens one there, and sends one already beside you back to a tab
 // of its own. A link click opens the file in the editor of the herdr workspace it was clicked in, whichever checkout
 // holds the file, so it never starts a second editor server.
-import {
-	type OpenTarget,
-	openInEditorServer,
-	openReviewInEditorServer,
-	type ReviewSpec,
-	runEditorAction,
-} from "../editor/open.ts";
+import { type OpenTarget, openInEditorServer, runEditorAction } from "../editor/open.ts";
 import {
 	type EditorServerRecord,
 	type EditorServerRuntime,
@@ -76,8 +70,8 @@ export interface ShowEditorOptions {
 	open?: { target: OpenTarget; kind: "text" | "folder" };
 	/** The action to run in it first, as a global shortcut's search opens its picker there. */
 	action?: string;
-	/** A review of the agent's work to open in it first. */
-	review?: ReviewSpec;
+	/** What to show in it first, by its editor server's socket, as a review of the agent's work. */
+	show?: (socket: string) => Promise<void>;
 }
 
 /** Shows the herdr workspace's editor, as its actions and the link handler do, and says how, for Castro's log. */
@@ -88,7 +82,7 @@ export async function showEditor({
 	beside,
 	open,
 	action,
-	review,
+	show,
 }: ShowEditorOptions): Promise<string> {
 	const herdrWorkspace = context.workspace_id;
 	if (!herdrWorkspace) throw new Error("herdr named no workspace to open the editor in");
@@ -101,7 +95,7 @@ export async function showEditor({
 	const server = await ensureEditorServer(workspace, runtime, { session: api.socket, workspace: herdrWorkspace });
 	if (open) await openInEditorServer(server.socket, open.target, open.kind);
 	if (action) await runEditorAction(server.socket, action);
-	if (review) await openReviewInEditorServer(server.socket, review);
+	if (show) await show(server.socket);
 	// The editor server it showed may have stopped since, taking that editor with it, and its next one listens at the
 	// same socket.
 	if (existing && existing.server.pid === server.pid) return showPane(api, existing.pane, panes, context, beside);

@@ -298,6 +298,24 @@ export class EditorLink {
 		}
 	}
 
+	/**
+	 * Asks the workspace's editor server, if one runs, to write a proposed edit you may have changed there to its file
+	 * once more, or to close it once you answered it (nvim/lua/castro/proposed_edit.lua). Says why not, if it could not;
+	 * one that does not run, or runs a version without proposed edits, has nothing of it to write.
+	 */
+	async proposedEdit(action: "take" | "close", file: string, deadline: number): Promise<string | undefined> {
+		try {
+			const answer = await this.#ask<true | false | { error: string }>(
+				`local ok, edits = pcall(require, 'castro.proposed_edit') if not ok then return false end return edits.${action}(...)`,
+				[file],
+				deadline,
+			);
+			return typeof answer === "object" && answer ? answer.error : undefined;
+		} catch (error) {
+			return (error as Error).message;
+		}
+	}
+
 	/** Runs Lua in the workspace's editor server if one runs, which it never starts, answering by the deadline. */
 	async #ask<T>(lua: string, args: unknown[], deadline: number, signal?: AbortSignal): Promise<T | undefined> {
 		const connection = this.#connection ?? (await abortable(this.#running(deadline), signal, "request"));

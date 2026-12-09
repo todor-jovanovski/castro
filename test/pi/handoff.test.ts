@@ -5,12 +5,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
+import { ASK_GUIDELINE } from "../../src/agent/ask-before-editing.ts";
 import { settingsFile } from "../../src/settings.ts";
 import { ideasDir } from "../../src/tasks/ideas.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
+
+/** Ctrl+Option+Shift+U as the Kitty keyboard protocol reports it, as WezTerm sends it with Castro's keys. */
+const TOGGLE_UNFOCUSED = "\x1b[117;8u";
 
 const HANDOFF = [
 	"## What I was doing",
@@ -116,6 +120,11 @@ describe("handoffs", () => {
 			await agent.waitForScreen(/\/96k/, 10_000);
 			agent.write("Build the login form\r");
 			await agent.waitForScreen("Wrote the form.", 30_000);
+			// Switches the continued session keeps, as it goes on with the same work.
+			agent.write("/ask on\r");
+			await agent.waitForScreen("Ask before editing is on");
+			agent.write(TOGGLE_UNFOCUSED);
+			await agent.waitForScreen("editor: unfocused");
 			agent.write("/handoff the validation\r");
 			await agent.waitForScreen("handed off as you asked", 30_000);
 			const screen = agent.screen();
@@ -124,6 +133,8 @@ describe("handoffs", () => {
 			expect(screen).not.toContain("Handing off");
 			agent.write("Carry on\r");
 			await agent.waitForScreen("Carrying on with the validation.", 30_000);
+			expect(agent.screen()).toContain("ask before editing");
+			expect(agent.screen()).toContain("editor: unfocused");
 
 			const [first, continued] = sessions(sandbox);
 			expect(first && continued).toBeTruthy();
@@ -148,6 +159,7 @@ describe("handoffs", () => {
 			const prompt = systemPrompts(results).at(-1) ?? "";
 			expect(prompt).toContain("This session's task is login (open, plan 1/2, branch feat/login)");
 			expect(prompt).not.toContain("Briefing on");
+			expect(prompt).toContain(ASK_GUIDELINE);
 			// The handoff is kept in the project's folder.
 			const kept = readdirSync(join(project, "handoffs"));
 			expect(kept).toHaveLength(1);
