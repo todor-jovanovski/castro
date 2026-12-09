@@ -2,9 +2,10 @@
 // The rule on main has CI pass on a branch up to date with main, so each merge leaves the others behind. This brings the
 // oldest of them up to date, one at a time, as Castro's GitHub App, whose push starts CI on it, while none up to date
 // is still being tested; and it runs CI's jobs again that GitHub cancelled, as when it found no runner for them.
-// merge-queue.yml runs it after each push to main and hourly, for merges that start no workflow, such as Dependabot's,
-// which auto-merge makes with a workflow's own token. It uses Node's built-ins alone, and gh with the App's token.
+// merge-queue.yml runs it after each push to main, after each CI run on the repository's own branches, and hourly.
+// It uses Node's built-ins alone, and gh with the App's token.
 import { spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export interface QueuedPullRequest {
 	number: number;
@@ -35,9 +36,39 @@ export interface QueueGithub {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
+export const MERGE_POLL_MS = 15_000;
+export const MERGE_WAIT_MS = 3 * 60_000;
+
+/** What one step of the queue did. */
+export interface QueueStep {
+	said: string;
+	/** The pull request that passed, which the queue waits on to merge itself. */
+	merging?: number;
+}
+
+/**
+ * Moves the queue, and while a pull request that passed holds it, waits for its merge, a few minutes at most, to move
+ * the queue on after it: a merge that auto-merge makes with a workflow's own token, as Dependabot's are, starts no
+ * workflow, and GitHub runs the hourly schedule only now and then.
+ */
+export async function advanceQueueThroughMerges(
+	github: QueueGithub,
+	report: (said: string) => void,
+	sleep: (ms: number) => Promise<void>,
+	clock: () => Date = () => new Date(),
+): Promise<void> {
+	let step = advanceQueue(github, clock());
+	report(step.said);
+	for (let waited = 0; step.merging !== undefined && waited < MERGE_WAIT_MS; waited += MERGE_POLL_MS) {
+		await sleep(MERGE_POLL_MS);
+		const next = advanceQueue(github, clock());
+		if (next.said !== step.said) report(next.said);
+		step = next;
+	}
+}
 
 /** Moves the queue one step, and says what it did. */
-export function advanceQueue(github: QueueGithub, now: Date = new Date()): string {
+export function advanceQueue(github: QueueGithub, now: Date = new Date()): QueueStep {
 	const queued = github.queued().sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 	const behind = new Set(queued.filter((pull) => github.behind(pull)).map((pull) => pull.number));
 	for (const pull of queued.filter((candidate) => !behind.has(candidate.number))) {
@@ -47,38 +78,42 @@ export function advanceQueue(github: QueueGithub, now: Date = new Date()): strin
 	for (const pull of queued.filter((candidate) => behind.has(candidate.number))) {
 		try {
 			github.updateBranch(pull);
-			return `Brought #${pull.number} up to date with main; CI runs on it now.`;
+			return { said: `Brought #${pull.number} up to date with main; CI runs on it now.` };
 		} catch (error) {
 			// As when main changed a workflow since, which the App may not write, or the branch conflicts with main: it
 			// waits for you, or for Dependabot to rebase its own, while the queue goes on with the next.
 			console.error(`Could not bring #${pull.number} up to date with main: ${(error as Error).message}`);
 		}
 	}
-	return "No pull request waits to be brought up to date with main.";
+	return { said: "No pull request waits to be brought up to date with main." };
 }
 
 /**
  * What an up-to-date pull request holds the queue for, if anything: CI about to start or running on it, jobs GitHub
  * cancelled, which run again, or a pass auto-merge acts on; one that failed, or that CI never came to, holds nothing.
  */
-function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): string | undefined {
+function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueStep | undefined {
 	const checks = github.requiredChecks(pull);
 	if (!checks) {
 		if (now.getTime() - github.committedAt(pull.headRefOid).getTime() < HOUR_MS) {
-			return `#${pull.number} waits for CI to start; the queue waits for it.`;
+			return { said: `#${pull.number} waits for CI to start; the queue waits for it.` };
 		}
 		return undefined;
 	}
-	if (checks.some((check) => check.bucket === "pending")) return `#${pull.number} is being tested; the queue waits.`;
+	if (checks.some((check) => check.bucket === "pending")) {
+		return { said: `#${pull.number} is being tested; the queue waits.` };
+	}
 	const cancelled = checks.filter((check) => check.bucket === "cancel");
 	if (cancelled.length > 0) {
 		const runs = [...new Set(cancelled.map((check) => /\/actions\/runs\/(\d+)\//.exec(check.link)?.[1]))];
 		for (const run of runs.filter((id): id is string => id !== undefined)) github.rerunFailedJobs(run);
-		return `Ran #${pull.number}'s cancelled jobs again: ${cancelled.map((check) => check.name).join(", ")}.`;
+		return { said: `Ran #${pull.number}'s cancelled jobs again: ${cancelled.map((check) => check.name).join(", ")}.` };
 	}
 	const passed = checks.every((check) => check.bucket === "pass" || check.bucket === "skipping");
 	const latest = Math.max(...checks.map((check) => Date.parse(check.completedAt) || 0));
-	if (passed && now.getTime() - latest < HOUR_MS) return `#${pull.number} passed and merges itself.`;
+	if (passed && now.getTime() - latest < HOUR_MS) {
+		return { said: `#${pull.number} passed and merges itself.`, merging: pull.number };
+	}
 	return undefined;
 }
 
@@ -144,4 +179,6 @@ function gh<T>(...args: string[]): T {
 	return JSON.parse(ghText(...args)) as T;
 }
 
-if (import.meta.main) console.log(advanceQueue(ghGithub()));
+if (import.meta.main) {
+	await advanceQueueThroughMerges(ghGithub(), console.log, (ms) => sleep(ms));
+}
