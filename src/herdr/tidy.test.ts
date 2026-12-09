@@ -85,12 +85,13 @@ describe("bringBackEditors", () => {
 	});
 
 	it("goes to the folder castro editor ran in when the pane came back elsewhere", async () => {
-		const other = join(home, "it's elsewhere");
+		const other = join(home, "Ann's and Bob's");
 		mkdirSync(other);
 		recordEditorPane(record("w1:p1", false, other), home);
 		const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "shell" } });
 		await bringBackEditors(api, home, "/castro");
-		expect(typed).toEqual([{ pane: "w1:p1", text: `cd '${other.replace("'", `'"'"'`)}' && /castro editor` }]);
+		// Each quote in the folder's name is ended, escaped and started again.
+		expect(typed).toEqual([{ pane: "w1:p1", text: `cd '${home}/Ann'"'"'s and Bob'"'"'s' && /castro editor` }]);
 	});
 
 	it("leaves a pane whose castro editor still runs, as after herdr's live handoff, and keeps its record", async () => {
