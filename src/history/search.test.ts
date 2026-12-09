@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { handoffFile } from "../handoffs/handoff-file.ts";
 import type { HistorySettings } from "../settings.ts";
 import { HANDOFF_MESSAGE } from "./entries.ts";
-import { MAX_MATCHES, resultsText, sessionReading, turnsReading } from "./reading.ts";
+import { MAX_MATCHES, messagesReading, resultsText, sessionReading } from "./reading.ts";
 import { scanSessions } from "./scan.ts";
 import { searchHistory } from "./search.ts";
 import { SessionIndex } from "./session-index.ts";
@@ -189,7 +189,7 @@ describe("what the agent reads of session history", () => {
 		expect(text).toContain("  - entry s0m2 (you, 1h ago): flaky test number 2");
 	});
 
-	it("reads a session's line, facts and handoff, or the turns around an entry", async () => {
+	it("reads a session's line, facts and handoff, or the messages around an entry", async () => {
 		const { home, dir, scan, byId } = setup();
 		const entries = [
 			you("a1", "Make the deploy retry", 3),
@@ -205,16 +205,16 @@ describe("what the agent reads of session history", () => {
 		const plain = await sessionReading(found, context);
 		expect(plain).toContain("Session a in /w/shop, started 3h ago, last active 2h ago.");
 		expect(plain).toContain("It did not hand off. Its last exchange:\nUser: Carry on");
-		expect(plain).toContain("Its entries run from a1 to a4; read the turns around one with entry.");
+		expect(plain).toContain("Its entries run from a1 to a4; read the messages around one with entry.");
 		mkdirSync(join(home, "projects", "shop", "handoffs"), { recursive: true });
 		writeFileSync(
 			handoffFile(join(home, "projects", "shop"), "a"),
 			"---\nsession: a\n---\n## What I was doing\nDeploys",
 		);
 		expect(await sessionReading(found, context)).toContain("Its handoff:\n\n## What I was doing\nDeploys");
-		const around = await turnsReading(found, "a2", context);
+		const around = await messagesReading(found, "a2", context);
 		expect(around).toContain("around entry a2:");
 		expect(around).toContain("→ bash: npm run deploy\n← Error: connection reset by peer");
-		expect(await turnsReading(found, "nope", context)).toBeUndefined();
+		expect(await messagesReading(found, "nope", context)).toBeUndefined();
 	});
 });

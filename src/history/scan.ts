@@ -14,9 +14,9 @@ import { handoffFile } from "../handoffs/handoff-file.ts";
 import { log } from "../log.ts";
 import { openSessions } from "../sessions/open-sessions.ts";
 import { DEFAULT_SETTINGS, type HistorySettings } from "../settings.ts";
+import { searchableText, UNSEARCHED_OUTPUT } from "./messages.ts";
 import { didSomething, emptyDigest, readEntry, type SessionDigest, timeOf } from "./session-facts.ts";
 import { type EntryWords, SessionIndex } from "./session-index.ts";
-import { searchableText, UNSEARCHED_OUTPUT } from "./turns.ts";
 
 const NEWLINE = 0x0a;
 /** Lines longer than this are read only when what they hold may matter, which their start tells. */

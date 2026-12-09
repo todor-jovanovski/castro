@@ -1,7 +1,7 @@
 // What of a session's entries its history searches and shows (the spec's "Session history"): your messages, the agent's
 // text, the names and short arguments of its tool calls, as commands, paths and queries, and the start and end of each
 // tool's output, but not read's, which is the repository's own content, nor thinking. One reader gives the words the
-// history index keeps, the snippets a search shows and the turns a reading of a session shows, so they never disagree.
+// history index keeps, the snippets a search shows and the messages a reading of a session shows, so they never disagree.
 // It imports nothing of pi's, as the scan runs it on a worker thread.
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
@@ -18,12 +18,12 @@ const MESSAGE_END = 8000;
 /** The longest argument of a tool call kept: commands, paths and queries, but not a file's content. */
 const SHORT_ARGUMENT = 300;
 
-export type TurnKind = "you" | "agent" | "call" | "output" | "shell" | "handoff" | "background";
+export type MessageKind = "you" | "agent" | "call" | "output" | "shell" | "handoff" | "background";
 
-export interface Turn {
-	/** The id of the entry it is from, which the turns of one entry share. */
+export interface HistoryMessage {
+	/** The id of the entry it is from, which the messages of one entry share. */
 	entry?: string;
-	kind: TurnKind;
+	kind: MessageKind;
 	text: string;
 	time?: number;
 	/** A tool's output that was an error, or a command that failed. */
@@ -55,22 +55,22 @@ function yourText(content: unknown): string {
 	return ends(location ? text.slice(0, text.lastIndexOf(location)) : text, MESSAGE_END);
 }
 
-function assistantTurns(content: unknown, base: Pick<Turn, "entry" | "time">): Turn[] {
+function assistantMessages(content: unknown, base: Pick<HistoryMessage, "entry" | "time">): HistoryMessage[] {
 	if (!Array.isArray(content)) return [];
-	const turns: Turn[] = [];
+	const messages: HistoryMessage[] = [];
 	for (const part of content) {
 		if (!isObject(part)) continue;
 		if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
-			turns.push({ ...base, kind: "agent", text: ends(part.text, MESSAGE_END) });
+			messages.push({ ...base, kind: "agent", text: ends(part.text, MESSAGE_END) });
 		} else if (part.type === "toolCall" && typeof part.name === "string") {
 			const args = shortArguments(argumentsOf(part));
-			turns.push({ ...base, kind: "call", text: args.length > 0 ? `${part.name}: ${args.join(" · ")}` : part.name });
+			messages.push({ ...base, kind: "call", text: args.length > 0 ? `${part.name}: ${args.join(" · ")}` : part.name });
 		}
 	}
-	return turns;
+	return messages;
 }
 
-function messageTurns(message: unknown, base: Pick<Turn, "entry" | "time">): Turn[] {
+function fromMessage(message: unknown, base: Pick<HistoryMessage, "entry" | "time">): HistoryMessage[] {
 	if (!isObject(message)) return [];
 	switch (message.role) {
 		case "user": {
@@ -78,7 +78,7 @@ function messageTurns(message: unknown, base: Pick<Turn, "entry" | "time">): Tur
 			return text ? [{ ...base, kind: "you", text }] : [];
 		}
 		case "assistant":
-			return assistantTurns(message.content, base);
+			return assistantMessages(message.content, base);
 		case "toolResult": {
 			if (typeof message.toolName === "string" && UNSEARCHED_OUTPUT.has(message.toolName)) return [];
 			const text = ends(textOf(message.content), OUTPUT_END);
@@ -102,7 +102,7 @@ function messageTurns(message: unknown, base: Pick<Turn, "entry" | "time">): Tur
 	return [];
 }
 
-function backgroundTurn(details: unknown, base: Pick<Turn, "entry" | "time">): Turn[] {
+function backgroundMessage(details: unknown, base: Pick<HistoryMessage, "entry" | "time">): HistoryMessage[] {
 	if (!isObject(details)) return [];
 	const { command, said, state, tail } = details as Partial<BackgroundEndDetails>;
 	if (typeof command !== "string" || typeof said !== "string") return [];
@@ -118,33 +118,33 @@ function backgroundTurn(details: unknown, base: Pick<Turn, "entry" | "time">): T
 	];
 }
 
-/** What one entry of a session holds that its history searches and shows; most entries give one turn, or none. */
-export function turnsOf(entry: unknown): Turn[] {
+/** What one entry of a session holds that its history searches and shows; most entries give one message, or none. */
+export function messagesOf(entry: unknown): HistoryMessage[] {
 	if (!isObject(entry)) return [];
 	const base = {
 		...(typeof entry.id === "string" ? { entry: entry.id } : {}),
 		...(timeOf(entry.timestamp) === undefined ? {} : { time: timeOf(entry.timestamp) }),
 	};
-	if (entry.type === "message") return messageTurns(entry.message, base);
+	if (entry.type === "message") return fromMessage(entry.message, base);
 	if (entry.type !== "custom_message") return [];
 	if (entry.customType === HANDOFF_MESSAGE) {
 		const text = ends(textOf(entry.content), MESSAGE_END);
 		return text ? [{ ...base, kind: "handoff", text }] : [];
 	}
-	if (entry.customType === BACKGROUND_MESSAGE) return backgroundTurn(entry.details, base);
+	if (entry.customType === BACKGROUND_MESSAGE) return backgroundMessage(entry.details, base);
 	return [];
 }
 
 /** The words of an entry the history index keeps, or nothing. */
 export function searchableText(entry: unknown): string {
-	return turnsOf(entry)
-		.map((turn) => turn.text)
+	return messagesOf(entry)
+		.map((message) => message.text)
 		.join("\n");
 }
 
-/** Every turn of a session file, in the order they were written; a line that is not whole JSON is passed over. */
-export async function readTurns(file: string): Promise<Turn[]> {
-	const turns: Turn[] = [];
+/** Every message of a session file, in the order they were written; a line that is not whole JSON is passed over. */
+export async function readMessages(file: string): Promise<HistoryMessage[]> {
+	const messages: HistoryMessage[] = [];
 	const lines = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
 	for await (const line of lines) {
 		if (!line) continue;
@@ -154,16 +154,16 @@ export async function readTurns(file: string): Promise<Turn[]> {
 		} catch {
 			continue;
 		}
-		turns.push(...turnsOf(entry));
+		messages.push(...messagesOf(entry));
 	}
-	return turns;
+	return messages;
 }
 
-/** How a turn reads for the agent, its kind first. */
-export function turnLine(turn: Turn, keep: number): string {
-	const failed = turn.failed ? " (failed)" : "";
-	const text = ends(turn.text, keep);
-	switch (turn.kind) {
+/** How a message reads for the agent, its kind first. */
+export function messageLine(message: HistoryMessage, keep: number): string {
+	const failed = message.failed ? " (failed)" : "";
+	const text = ends(message.text, keep);
+	switch (message.kind) {
 		case "you":
 			return `User: ${text}`;
 		case "agent":
@@ -181,40 +181,42 @@ export function turnLine(turn: Turn, keep: number): string {
 	}
 }
 
-export interface TurnsWindow {
-	turns: Turn[];
+export interface MessagesWindow {
+	messages: HistoryMessage[];
 	/** The entry just before the window and just after it, from which reading goes on. */
 	before?: string;
 	after?: string;
 }
 
 /**
- * The turns around an entry's, within about so many characters as the agent reads them: a third before, the rest
+ * The messages around an entry's, within about so many characters as the agent reads them: a third before, the rest
  * after, as what follows a match says how it went. Undefined when the session has no such entry.
  */
-export function turnsAround(
-	turns: readonly Turn[],
+export function messagesAround(
+	messages: readonly HistoryMessage[],
 	entry: string,
 	budget: number,
 	keep: number,
-): TurnsWindow | undefined {
-	const at = turns.findIndex((turn) => turn.entry === entry);
+): MessagesWindow | undefined {
+	const at = messages.findIndex((message) => message.entry === entry);
 	if (at === -1) return undefined;
-	const size = (turn: Turn | undefined) => (turn ? turnLine(turn, keep).length + 1 : 0);
+	const size = (message: HistoryMessage | undefined) => (message ? messageLine(message, keep).length + 1 : 0);
 	let start = at;
 	let end = at + 1;
-	let used = size(turns[at]);
-	while (start > 0 && used + size(turns[start - 1]) <= budget / 3) used += size(turns[--start]);
-	while (end < turns.length && used + size(turns[end]) <= budget) used += size(turns[end++]);
-	while (start > 0 && used + size(turns[start - 1]) <= budget) used += size(turns[--start]);
-	const before = turns
+	let used = size(messages[at]);
+	while (start > 0 && used + size(messages[start - 1]) <= budget / 3) used += size(messages[--start]);
+	while (end < messages.length && used + size(messages[end]) <= budget) used += size(messages[end++]);
+	while (start > 0 && used + size(messages[start - 1]) <= budget) used += size(messages[--start]);
+	const before = messages
 		.slice(0, start)
 		.reverse()
-		.find((turn) => turn.entry && turn.entry !== turns[start]?.entry)?.entry;
-	const after = turns.slice(end).find((turn) => turn.entry && turn.entry !== turns[end - 1]?.entry)?.entry;
+		.find((message) => message.entry && message.entry !== messages[start]?.entry)?.entry;
+	const after = messages
+		.slice(end)
+		.find((message) => message.entry && message.entry !== messages[end - 1]?.entry)?.entry;
 	return {
-		turns: turns.slice(start, end),
+		messages: messages.slice(start, end),
 		...(before && start > 0 ? { before } : {}),
-		...(after && end < turns.length ? { after } : {}),
+		...(after && end < messages.length ? { after } : {}),
 	};
 }

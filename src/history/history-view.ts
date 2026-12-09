@@ -1,5 +1,5 @@
 // /history in the agent (the spec's "Session history"): searches the project's sessions, or with tab every project's,
-// as you type, and lists the matches, the latest first, under their session's when, task and line, with the turns
+// as you type, and lists the matches, the latest first, under their session's when, task and line, with the messages
 // around the selected match in a pane below. Enter resumes the match's session, as /resume does.
 import {
 	type Color,
@@ -16,19 +16,19 @@ import { Frames } from "../tui/motion.ts";
 import { Notes, scrolled } from "../tui/overlay-parts.ts";
 import type { Paint } from "../tui/palette.ts";
 import { ago } from "./briefing.ts";
+import type { HistoryMessage, MessageKind } from "./messages.ts";
 import { termRanges } from "./query.ts";
 import type { HistoryResults, MatchHit, SessionHit } from "./search.ts";
 import { sessionLine } from "./session-facts.ts";
 import type { SessionMatches } from "./session-index.ts";
-import type { Turn, TurnKind } from "./turns.ts";
 
 export interface HistorySource {
 	/** Brings the index up to date with the session files, which a search waits for. */
 	ready(): Promise<void>;
 	/** The matches of what you typed, with snippets about so wide. */
 	search(words: string, all: boolean, width: number): HistoryResults | undefined;
-	/** Every turn of a session file. */
-	turns(file: string): Promise<Turn[]>;
+	/** Every message of a session file. */
+	messages(file: string): Promise<HistoryMessage[]>;
 	taskName(project: string, id: string): string | undefined;
 	projectName(project: string): string;
 }
@@ -54,13 +54,13 @@ type Row = { kind: "session"; hit: SessionHit } | { kind: "match"; hit: SessionH
 const SEARCH_DELAY_MS = 120;
 /** The share of the overlay the pane of the selected match takes. */
 const PREVIEW_SHARE = 0.45;
-/** How many sessions keep their turns read, for going back and forth between matches. */
+/** How many sessions keep their messages read, for going back and forth between matches. */
 const KEPT_SESSIONS = 6;
-/** At most how many lines one turn takes in the pane, and the selected match's. */
-const TURN_LINES = 4;
+/** At most how many lines one message takes in the pane, and the selected match's. */
+const MESSAGE_LINES = 4;
 const MATCH_LINES = 10;
 
-const LABELS: Record<TurnKind, string> = {
+const LABELS: Record<MessageKind, string> = {
 	you: "you",
 	agent: "agent",
 	call: "call",
@@ -81,7 +81,7 @@ export class HistoryView implements Component {
 	readonly #frames: Frames;
 	readonly #notes: Notes;
 	readonly #input = new Input({ prompt: "", placeholder: "" });
-	readonly #turns = new Map<string, Turn[] | "loading" | "failed">();
+	readonly #messages = new Map<string, HistoryMessage[] | "loading" | "failed">();
 	#all: boolean;
 	#ready = false;
 	#results: HistoryResults | undefined;
@@ -331,56 +331,56 @@ export class HistoryView implements Component {
 		return out + paint.fg(color, plain.slice(at));
 	}
 
-	#turnsOf(file: string): Turn[] | "loading" | "failed" {
-		const known = this.#turns.get(file);
+	#messagesOf(file: string): HistoryMessage[] | "loading" | "failed" {
+		const known = this.#messages.get(file);
 		if (known) return known;
-		this.#turns.set(file, "loading");
+		this.#messages.set(file, "loading");
 		// The oldest read goes first.
-		while (this.#turns.size > KEPT_SESSIONS) this.#turns.delete(this.#turns.keys().next().value as string);
-		this.#options.source.turns(file).then(
-			(turns) => {
-				if (this.#turns.get(file) === "loading") this.#turns.set(file, turns);
+		while (this.#messages.size > KEPT_SESSIONS) this.#messages.delete(this.#messages.keys().next().value as string);
+		this.#options.source.messages(file).then(
+			(messages) => {
+				if (this.#messages.get(file) === "loading") this.#messages.set(file, messages);
 				this.#options.requestRender();
 			},
 			() => {
-				this.#turns.set(file, "failed");
+				this.#messages.set(file, "failed");
 				this.#options.requestRender();
 			},
 		);
 		return "loading";
 	}
 
-	/** The selected match's turn and those around it, the match a third of the way down. */
+	/** The selected match's message and those around it, the match a third of the way down. */
 	#preview(paint: Paint, width: number, rows: number): string[] {
 		const selected = this.selected;
 		if (!selected) return [];
 		const { subtle, muted } = paint.colors;
-		const turns = this.#turnsOf(selected.hit.session.file);
-		if (turns === "loading") return [`  ${paint.fg(muted, "…")}`];
-		if (turns === "failed") return [`  ${paint.fg(subtle, "The session file could not be read.")}`];
-		const at = turns.findIndex((turn) => turn.entry === selected.match.entry);
+		const messages = this.#messagesOf(selected.hit.session.file);
+		if (messages === "loading") return [`  ${paint.fg(muted, "…")}`];
+		if (messages === "failed") return [`  ${paint.fg(subtle, "The session file could not be read.")}`];
+		const at = messages.findIndex((message) => message.entry === selected.match.entry);
 		if (at === -1) return [`  ${paint.fg(subtle, "The session file has changed since it was indexed.")}`];
 		const terms = this.#results?.query.terms ?? [];
 		const before: string[] = [];
 		for (let index = at - 1; index >= 0 && before.length < rows; index--) {
-			before.unshift(...this.#turnLines(paint, turns[index] as Turn, width, terms, TURN_LINES));
+			before.unshift(...this.#turnLines(paint, messages[index] as HistoryMessage, width, terms, MESSAGE_LINES));
 		}
 		const after: string[] = [];
-		for (let index = at; index < turns.length && after.length < rows; index++) {
-			const turn = turns[index] as Turn;
-			const match = turn.entry === selected.match.entry;
-			after.push(...this.#turnLines(paint, turn, width, terms, match ? MATCH_LINES : TURN_LINES));
+		for (let index = at; index < messages.length && after.length < rows; index++) {
+			const message = messages[index] as HistoryMessage;
+			const match = message.entry === selected.match.entry;
+			after.push(...this.#turnLines(paint, message, width, terms, match ? MATCH_LINES : MESSAGE_LINES));
 		}
 		const above = Math.min(before.length, Math.max(Math.floor(rows / 3), rows - after.length));
 		return [...before.slice(before.length - above), ...after].slice(0, rows);
 	}
 
-	#turnLines(paint: Paint, turn: Turn, width: number, terms: readonly string[], most: number): string[] {
+	#turnLines(paint: Paint, message: HistoryMessage, width: number, terms: readonly string[], most: number): string[] {
 		const { text, subtle, muted, love, foam } = paint.colors;
 		const color: Color =
-			turn.failed === true ? love : turn.kind === "you" ? foam : turn.kind === "agent" ? text : subtle;
+			message.failed === true ? love : message.kind === "you" ? foam : message.kind === "agent" ? text : subtle;
 		const inner = Math.max(10, width - LABEL_WIDTH - 3);
-		const wrapped = turn.text
+		const wrapped = message.text
 			.split("\n")
 			.flatMap((line) => wrapTextWithAnsi(line, inner))
 			.filter((line, index, all) => line.trim() !== "" || (index > 0 && index < all.length - 1));
@@ -388,7 +388,7 @@ export class HistoryView implements Component {
 		return shown.map((line, index) => {
 			const label =
 				index === 0
-					? paint.fg(turn.kind === "you" ? foam : muted, LABELS[turn.kind].padEnd(LABEL_WIDTH))
+					? paint.fg(message.kind === "you" ? foam : muted, LABELS[message.kind].padEnd(LABEL_WIDTH))
 					: " ".repeat(LABEL_WIDTH);
 			return `  ${label} ${this.#marked(paint, line, terms, color)}`;
 		});
