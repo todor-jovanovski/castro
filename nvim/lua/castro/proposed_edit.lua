@@ -1,0 +1,164 @@
+-- A proposed edit of the agent's in the editor (docs/phase-3-plan.md step 6), which the agent's dialog opens here:
+-- diffview's view of two files, your file on the left and the proposed edit on the right, which you change there; what
+-- you leave on the right is what you accept in the agent's dialog. The proposed edit is a file in the agent's temporary
+-- folder, whose buffer Castro makes before diffview loads it, as one written only by Castro: no language server starts
+-- for it, autosave, set-aside changes and the agent's file requests leave it alone, and each change is written to its
+-- file, so the agent reads what you leave there, even once the editor server stops.
+local log = require("castro.log")
+local tell = require("castro.tell")
+
+local M = {}
+
+---@class castro.ProposedEdit
+---@field path string your file, absolute
+---@field buffer integer the proposed edit's buffer
+---@field tab? integer the tab page its view is open in
+
+---@type table<string, castro.ProposedEdit> the proposed edits the agent opened here, by their file
+local opened = {}
+
+--- Writes a proposed edit's buffer to its file, as Neovim writes a file, with its encoding, line endings and the end
+--- of its last line, and without the autocommands of a save, as a formatter's; returns why not.
+---@param buffer integer
+---@return string? why
+local function write(buffer)
+  local why
+  vim.api.nvim_buf_call(buffer, function()
+    local ignored = vim.o.eventignore
+    vim.o.eventignore = "all"
+    vim.bo[buffer].buftype = ""
+    local ok, err = pcall(vim.cmd, "silent noautocmd keepalt write!")
+    vim.bo[buffer].buftype = "acwrite"
+    vim.o.eventignore = ignored
+    if not ok then why = tostring(err):match("(E%d+:[^\n]*)") or tostring(err) end
+  end)
+  return why
+end
+
+--- The buffer of a proposed edit's file, made before diffview loads it: one Castro writes, which no language server
+--- attaches to and autosave leaves alone, written to its file as it changes.
+---@param file string
+---@param path string your file, whose type the proposed edit is
+---@return integer
+local function edit_buffer(file, path)
+  local buffer = vim.fn.bufadd(file)
+  vim.bo[buffer].buftype = "acwrite"
+  vim.bo[buffer].bufhidden = "hide"
+  vim.bo[buffer].swapfile = false
+  vim.fn.bufload(buffer)
+  -- Written as it was read, so an edit you leave as it is stays the agent's to the byte.
+  vim.bo[buffer].fixendofline = false
+  local filetype = vim.filetype.match({ filename = path, buf = buffer })
+  if filetype and filetype ~= vim.bo[buffer].filetype then vim.bo[buffer].filetype = filetype end
+  local group = vim.api.nvim_create_augroup("castro.proposed_edit." .. buffer, {})
+  vim.api.nvim_create_autocmd({ "BufWriteCmd", "TextChanged", "InsertLeave" }, {
+    group = group,
+    buffer = buffer,
+    callback = function(event)
+      local why = write(buffer)
+      if why and event.event == "BufWriteCmd" then
+        tell("Could not keep your change to the proposed edit: " .. why, vim.log.levels.WARN)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    buffer = buffer,
+    callback = function()
+      for key, edit in pairs(opened) do
+        if edit.buffer == buffer then opened[key] = nil end
+      end
+    end,
+  })
+  return buffer
+end
+
+--- Closes a proposed edit's view, if it is open.
+---@param edit castro.ProposedEdit
+local function close_view(edit)
+  local tab = edit.tab
+  edit.tab = nil
+  if not tab or not vim.api.nvim_tabpage_is_valid(tab) then return end
+  local view = require("diffview.lib").tabpage_to_view(tab)
+  if view then view:close() end
+end
+
+---@class castro.ProposedEditSpec
+---@field path string your file, absolute
+---@field file string the proposed edit's file, absolute
+---@field left string the file on the left: yours, or an empty one where yours is not there yet
+---@field shown string your file as the agent names it, such as src/app.ts
+
+--- Opens a proposed edit in a tab page of its own, your file on the left and the edit on the right, keeping what you
+--- changed in it when it was open before; another proposed edit's view open closes first.
+---@param spec castro.ProposedEditSpec
+function M.open(spec)
+  for file, edit in pairs(opened) do
+    if file ~= spec.file then close_view(edit) end
+  end
+  local edit = opened[spec.file]
+  if edit and not vim.api.nvim_buf_is_valid(edit.buffer) then edit = nil end
+  if edit then
+    close_view(edit)
+  else
+    edit = { path = spec.path, buffer = edit_buffer(spec.file, spec.path) }
+    opened[spec.file] = edit
+  end
+  if spec.left ~= spec.path then
+    -- The empty file in place of yours, which is not there yet, for the view only.
+    local empty = vim.fn.bufadd(spec.left)
+    vim.bo[empty].swapfile = false
+    vim.fn.bufload(empty)
+    vim.bo[empty].modifiable = false
+    vim.bo[empty].readonly = true
+  end
+  local NullAdapter = require("diffview.vcs.adapters.null").NullAdapter
+  local FileDiffView = require("diffview.scene.views.diff.file_diff_view").FileDiffView
+  local view = FileDiffView({
+    adapter = NullAdapter.create({ toplevel = vim.fs.dirname(spec.left) }),
+    left_path = spec.left,
+    right_path = spec.file,
+  })
+  if not view:is_valid() then error("diffview did not open the proposed edit") end
+  require("diffview.lib").add_view(view)
+  view:open()
+  edit.tab = view.tabpage
+  tell(
+    string.format("The agent proposes this edit to %s: change it on the right, then accept or reject it in the agent", spec.shown),
+    vim.log.levels.INFO
+  )
+  log.write(string.format("opened the agent's proposed edit to %s", spec.path))
+end
+
+--- Writes a proposed edit's buffer to its file once more, for the agent to read what you left there; true when its
+--- file holds it, or it has no buffer here, and why not otherwise.
+---@param file string
+---@return true|{ error: string }
+function M.take(file)
+  local edit = opened[file]
+  if not edit or not vim.api.nvim_buf_is_valid(edit.buffer) then return true end
+  local why = write(edit.buffer)
+  if why then return { error = why } end
+  return true
+end
+
+--- Closes a proposed edit's view and forgets its buffer, once you answered it in the agent.
+---@param file string
+function M.close(file)
+  local edit = opened[file]
+  if not edit then return true end
+  opened[file] = nil
+  close_view(edit)
+  if vim.api.nvim_buf_is_valid(edit.buffer) then vim.api.nvim_buf_delete(edit.buffer, { force = true }) end
+  return true
+end
+
+--- The proposed edit open in the current tab page, for tests.
+function M.current()
+  local tab = vim.api.nvim_get_current_tabpage()
+  for file, edit in pairs(opened) do
+    if edit.tab == tab then return { file = file, path = edit.path, buffer = edit.buffer } end
+  end
+end
+
+return M

@@ -242,6 +242,62 @@ describe("the agent and the editor", () => {
 		}
 	});
 
+	test("a proposed edit you change in the editor is made as you leave it, and the agent is told so", async ({
+		sandbox,
+	}) => {
+		const env = await install(sandbox);
+		const app = join(sandbox.cwd, "app.txt");
+		writeFileSync(app, "first line\nsecond line\n");
+		const model = scriptedModel(sandbox, [
+			{ toolCalls: [{ name: "edit", arguments: { path: "app.txt", edits: [{ oldText: "first", newText: "1st" }] } }] },
+			{ text: "Took yours." },
+		]);
+		const castro = join(sandbox.home, ".local", "bin", "castro");
+		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
+		let editor: EditorConnection | undefined;
+		try {
+			await agent.waitForScreen("ctx", 30_000);
+			agent.write("/ask on\r");
+			await agent.waitForScreen("Ask before editing is on");
+			agent.write("Shorten it\r");
+			await agent.waitForScreen("Edit app.txt?", 30_000);
+			agent.write("e");
+			await agent.waitForScreen("Opened it in this workspace's editor", 60_000);
+			const [server] = liveEditorServers(sandbox.home);
+			if (!server) throw new Error("No editor server runs");
+			editor = await EditorConnection.connect(server.socket);
+			const connected = editor;
+			const opened = await eventually(
+				() =>
+					connected.request<{ path: string; buffer: number } | null>("nvim_exec_lua", [
+						"return require('castro.proposed_edit').current()",
+						[],
+					]),
+				(edit) => edit !== null,
+			);
+			expect(opened?.path).toBe(app);
+			// What you leave on the right is what you accept.
+			await editor.request("nvim_exec_lua", [
+				"vim.api.nvim_buf_set_lines(..., 0, 1, true, { 'the first line' })",
+				[opened?.buffer],
+			]);
+			agent.write("\r");
+			await agent.waitForScreen("Took yours.", 30_000);
+			expect(readFileSync(app, "utf8")).toBe("the first line\nsecond line\n");
+			const [file] = globSync("sessions/**/*.jsonl", { cwd: sandbox.agentDir });
+			const told = readFileSync(join(sandbox.agentDir, file ?? ""), "utf8");
+			expect(told).toContain("The user changed this edit before accepting it, so app.txt changed as follows instead:");
+			expect(told).toContain("+the first line");
+			// Answered, the edit is gone from the editor.
+			expect(
+				await editor.request("nvim_exec_lua", ["return require('castro.proposed_edit').current() == nil", []]),
+			).toBe(true);
+		} finally {
+			await editor?.close();
+			agent.dispose();
+		}
+	});
+
 	test("file references are castro: links, in the agent's text, tool headers and tool output", async ({ sandbox }) => {
 		// pi's grep runs Castro's ripgrep, which an offline castro links only when it is installed.
 		await seedSearchTools(sandbox.home, castroPackage);

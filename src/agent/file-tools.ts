@@ -3,12 +3,14 @@
 // and how its calls are drawn stay as they are. A file the session's workspace's editor server has loaded is edited
 // through that loaded copy, which saves it, and read from it while it holds unsaved changes
 // (nvim/lua/castro/files.lua); every other file, and every file while no editor server runs or one does not answer
-// within EDITOR_FILE_MS, straight on disk. The agent never sees which way a call went.
+// within EDITOR_FILE_MS, straight on disk. The agent never sees which way a call went. While ask before editing is on,
+// an edit or write is a proposed edit, made only once you accept it, as you leave it (docs/phase-3-plan.md step 6).
 import { constants } from "node:fs";
 import { access, mkdir, open, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+	type AgentToolResult,
 	createEditToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
@@ -16,9 +18,12 @@ import {
 	type EditOperations,
 	type ExtensionAPI,
 	type ExtensionContext,
+	generateDiffString,
+	generateUnifiedPatch,
 	type ReadOperations,
 	type WriteOperations,
 } from "@earendil-works/pi-coding-agent";
+import { mergeInto } from "../checkpoints/checkpoints.ts";
 import { log } from "../log.ts";
 import type { EditorLink } from "./editor-link.ts";
 
@@ -310,34 +315,259 @@ export function changeFile(
 	});
 }
 
+/** An edit or write the agent proposes while ask before editing is on, for you to accept, adjust or reject. */
+export interface ProposedEdit {
+	tool: "edit" | "write";
+	/** Absolute. */
+	path: string;
+	/** As the agent works with it: relative to its folder, when it is in it. */
+	shown: string;
+	/** The file's bytes the edit was made to, or undefined for a file not there yet. */
+	before: Buffer | undefined;
+	/** The file's bytes as the edit makes them. */
+	after: Buffer;
+}
+
+/** Your answer to a proposed edit: the bytes you accept, the agent's or as you changed them, or why you rejected it. */
+export type EditAnswer = { accepted: Buffer } | { rejected: string };
+
+/** What asks you about the agent's proposed edits. */
+export interface EditAsker {
+	/** Asks you about a proposed edit; fails once the call stops, as with Esc. */
+	propose(edit: ProposedEdit, signal: AbortSignal | undefined): Promise<EditAnswer>;
+	/** Tells you why an edit you accepted was not made. */
+	tell(message: string): void;
+}
+
+/** What the agent is told of an edit you rejected, with what you said. */
+function rejection(shown: string, reason: string): string {
+	const said = reason.trim();
+	return said
+		? `The user rejected this edit, so ${shown} is unchanged. They said: ${said}`
+		: `The user rejected this edit, so ${shown} is unchanged.`;
+}
+
+/** A proposed edit you accepted, as it was made. */
+interface Accepted {
+	edit: ProposedEdit;
+	/** What you accepted, which differs from the agent's edit where you changed it. */
+	accepted: Buffer;
+	/** Whether the file changed while you looked, so your accepted edit was merged into it. */
+	merged: boolean;
+}
+
+/** One proposed call at a time, in the order the agent made them, so you answer them one by one. */
+let proposing: Promise<unknown> = Promise.resolve();
+
+function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+	const turn = proposing.then(run, run);
+	proposing = turn.catch(() => undefined);
+	return turn;
+}
+
+/** A file's text as a diff shows it: without a byte order mark, with lines ending in a line feed. */
+export const diffText = (bytes: Buffer | undefined) =>
+	(bytes?.toString("utf8") ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+/**
+ * Makes an edit you accepted: the bytes you accepted where the file is still as the edit found it, or else your accepted
+ * change merged into the file as it is now, as git merge-file does; it fails where the two changed the same lines.
+ * Returns whether it merged.
+ */
+async function makeAccepted(
+	link: EditorLink | undefined,
+	edit: ProposedEdit,
+	accepted: Buffer,
+	asker: EditAsker,
+): Promise<boolean> {
+	let merged = false;
+	let conflict = false;
+	try {
+		await changeFile(link, edit.path, async (current) => {
+			merged = false;
+			conflict = false;
+			const unchanged = current && edit.before ? current.equals(edit.before) : current === edit.before;
+			if (unchanged) return accepted;
+			const into = current && edit.before && (await mergeInto(current, edit.before, accepted));
+			if (into) {
+				merged = true;
+				return into.equals(current) ? undefined : into;
+			}
+			conflict = true;
+			return undefined;
+		});
+	} catch (error) {
+		if (error instanceof RefusedChange) asker.tell(`Did not make the edit you accepted: ${error.yours}`);
+		throw error;
+	}
+	if (conflict) {
+		asker.tell(`Did not make the edit you accepted to ${edit.shown}: it changed meanwhile where the edit changes it`);
+		throw new Error(
+			`${edit.shown} changed while the user looked at this edit, where the edit changes it, so it was not changed; read it again before editing it`,
+		);
+	}
+	return merged;
+}
+
+/** The file operations of one call while ask before editing is on, whose write waits for your answer. */
+class ProposedCall {
+	readonly #link: EditorLink | undefined;
+	readonly #reading: FileCall;
+	readonly #asker: EditAsker;
+	readonly #cwd: string;
+	readonly #signal: AbortSignal | undefined;
+	/** Each file's bytes as read, which an edit is made to. */
+	readonly #original = new Map<string, Buffer>();
+	/** The edit you accepted, once it is made. */
+	accepted: Accepted | undefined;
+
+	constructor(link: EditorLink | undefined, asker: EditAsker, cwd: string, signal: AbortSignal | undefined) {
+		this.#link = link;
+		this.#reading = new FileCall(link, false, signal);
+		this.#asker = asker;
+		this.#cwd = cwd;
+		this.#signal = signal;
+	}
+
+	async #read(path: string): Promise<Buffer> {
+		const bytes = await this.#reading.readForEdit(path);
+		this.#original.set(path, bytes);
+		return bytes;
+	}
+
+	/** Asks you about the edit, and makes it as you accept it, or fails with why you rejected it. */
+	async #propose(tool: ProposedEdit["tool"], path: string, before: Buffer | undefined, after: Buffer) {
+		const within = relative(this.#cwd, path);
+		const shown = within && !within.startsWith("..") && !isAbsolute(within) ? within : path;
+		const edit: ProposedEdit = { tool, path, shown, before, after };
+		const answer = await this.#asker.propose(edit, this.#signal);
+		if ("rejected" in answer) throw new Error(rejection(shown, answer.rejected));
+		const merged = await makeAccepted(this.#link, edit, answer.accepted, this.#asker);
+		this.accepted = { edit, accepted: answer.accepted, merged };
+		log("agent", `made the edit to ${path} you accepted${merged ? ", merged into the file as it is now" : ""}`);
+	}
+
+	editOperations(): EditOperations {
+		return {
+			readFile: (path) => this.#read(path),
+			writeFile: (path, content) => {
+				const before = this.#original.get(path);
+				return this.#propose("edit", path, before, withOriginalBytes(before, content));
+			},
+			access: (path) => access(path, constants.R_OK | constants.W_OK),
+		};
+	}
+
+	writeOperations(): WriteOperations {
+		return {
+			writeFile: async (path, content) => {
+				const before = await this.#read(path).catch((error: NodeJS.ErrnoException) => {
+					if (error.code === "ENOENT") return undefined;
+					throw error;
+				});
+				await this.#propose("write", path, before, Buffer.from(content, "utf8"));
+			},
+			// Made with the file, once you accept it.
+			mkdir: async () => {},
+		};
+	}
+
+	/** The call's result, telling the agent how you changed its edit, or that it was merged into a file changed since. */
+	result<T>(result: AgentToolResult<T>): AgentToolResult<T> {
+		const made = this.accepted;
+		if (!made) return result;
+		const { edit, accepted, merged } = made;
+		const yours = !accepted.equals(edit.after);
+		if (!yours && !merged) return result;
+		const before = diffText(edit.before);
+		const after = diffText(accepted);
+		const said: string[] = [];
+		let details = result.details;
+		if (yours) {
+			const patch = generateUnifiedPatch(edit.shown, before, after);
+			said.push(
+				`The user changed this edit before accepting it, so ${edit.shown} changed as follows instead:\n\n${patch.trimEnd()}`,
+			);
+			if (edit.tool === "edit") details = { ...generateDiffString(before, after), patch } as T;
+		} else {
+			said.push(...result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])));
+		}
+		if (merged) {
+			said.push(
+				`${edit.shown} changed while the user looked at the edit, and the edit was merged into it; read it again before editing it further.`,
+			);
+		}
+		return { ...result, content: [{ type: "text", text: said.join("\n\n") }], details };
+	}
+}
+
 export interface FileToolsOptions {
 	/** The editor server of the session's workspace, which edits go through while it runs. */
 	link: (ctx: ExtensionContext) => EditorLink | undefined;
 	/** Whether read makes images smaller, as pi's setting has it. */
 	autoResizeImages: () => boolean;
+	/** What asks you about each edit and write while ask before editing is on. */
+	asker?: (ctx: ExtensionContext) => EditAsker | undefined;
 }
 
 /** Castro's edit, write and read, with the editor server of the session's workspace, if one runs. */
-export function fileTools(cwd: string, { link, autoResizeImages }: FileToolsOptions) {
+export function fileTools(cwd: string, { link, autoResizeImages, asker }: FileToolsOptions) {
 	const edit = createEditToolDefinition(cwd);
 	const write = createWriteToolDefinition(cwd);
 	const read = createReadToolDefinition(cwd);
+	/** Runs a call as a proposed edit, while ask before editing is on. */
+	const proposed = <T>(
+		ctx: ExtensionContext,
+		asking: EditAsker,
+		signal: AbortSignal | undefined,
+		run: (call: ProposedCall) => Promise<AgentToolResult<T>>,
+	) =>
+		oneAtATime(async () => {
+			const call = new ProposedCall(link(ctx), asking, ctx.cwd, signal);
+			return call.result(await run(call));
+		});
 	return {
 		edit: {
 			...edit,
-			execute: (id, params, signal, onUpdate, ctx) =>
-				tries((onDisk) =>
+			execute: (id, params, signal, onUpdate, ctx) => {
+				const asking = asker?.(ctx);
+				if (asking) {
+					return proposed(ctx, asking, signal, (call) =>
+						createEditToolDefinition(ctx.cwd, { operations: call.editOperations() }).execute(
+							id,
+							params,
+							signal,
+							onUpdate,
+							ctx,
+						),
+					);
+				}
+				return tries((onDisk) =>
 					createEditToolDefinition(ctx.cwd, {
 						operations: new FileCall(link(ctx), onDisk, signal).editOperations(),
 					}).execute(id, params, signal, onUpdate, ctx),
-				),
+				);
+			},
 		} satisfies typeof edit,
 		write: {
 			...write,
-			execute: (id, params, signal, onUpdate, ctx) =>
-				createWriteToolDefinition(ctx.cwd, {
+			execute: (id, params, signal, onUpdate, ctx) => {
+				const asking = asker?.(ctx);
+				if (asking) {
+					return proposed(ctx, asking, signal, (call) =>
+						createWriteToolDefinition(ctx.cwd, { operations: call.writeOperations() }).execute(
+							id,
+							params,
+							signal,
+							onUpdate,
+							ctx,
+						),
+					);
+				}
+				return createWriteToolDefinition(ctx.cwd, {
 					operations: new FileCall(link(ctx), false, signal).writeOperations(),
-				}).execute(id, params, signal, onUpdate, ctx),
+				}).execute(id, params, signal, onUpdate, ctx);
+			},
 		} satisfies typeof write,
 		read: {
 			...read,
@@ -350,10 +580,15 @@ export function fileTools(cwd: string, { link, autoResizeImages }: FileToolsOpti
 	};
 }
 
-export function registerFileTools(pi: ExtensionAPI, link: (ctx: ExtensionContext) => EditorLink | undefined): void {
+export function registerFileTools(
+	pi: ExtensionAPI,
+	link: (ctx: ExtensionContext) => EditorLink | undefined,
+	asker: (ctx: ExtensionContext) => EditAsker | undefined,
+): void {
 	const tools = fileTools(process.cwd(), {
 		link,
 		autoResizeImages: () => pi.getSettings().images?.autoResize ?? true,
+		asker,
 	});
 	pi.registerTool(tools.edit);
 	pi.registerTool(tools.write);

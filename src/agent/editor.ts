@@ -14,6 +14,8 @@ import { HerdrApi } from "../herdr/api.ts";
 import { recordLastAgent } from "../herdr/last-agents.ts";
 import { log } from "../log.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
+import { editAsker } from "./ask-before-editing.ts";
+import { carrySwitch } from "./carried-switches.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
 import { registerEditorTools } from "./editor-tools.ts";
 import { registerFileTools } from "./file-tools.ts";
@@ -136,7 +138,11 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 	};
 
 	registerEditorTools(pi, (ctx) => linkFor(ctx.cwd, false));
-	registerFileTools(pi, (ctx) => linkFor(ctx.cwd, false));
+	registerFileTools(
+		pi,
+		(ctx) => linkFor(ctx.cwd, false),
+		(ctx) => editAsker(ctx, linkFor(ctx.cwd, false)),
+	);
 	const resolver = new PathResolver();
 	registerMarkdown(
 		pi,
@@ -154,6 +160,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 			refreshStatus();
 		},
 	});
+	carrySwitch(UNFOCUSED_ENTRY, () => (unfocused ? { unfocused: true } : undefined));
 
 	pi.registerMessageRenderer(
 		LOCATION_MESSAGE,

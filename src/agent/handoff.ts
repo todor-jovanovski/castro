@@ -43,6 +43,7 @@ import { digestOf, factsText, textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, settingsFile } from "../settings.ts";
 import { backgroundCommands } from "./background-tools.ts";
+import { carriedSwitches } from "./carried-switches.ts";
 import { limitsModel, type Model } from "./routed-model.ts";
 import { taskSession } from "./task-session.ts";
 
@@ -433,6 +434,8 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 		log("handoff", `${source.id} hands off (${reason}${tokens === undefined ? "" : `, ${tokensText(tokens)} tokens`})`);
 
 		shared.phase = "switching";
+		// Taken now, from this session's runtime, which pi replaces with the continued session's.
+		const switches = carriedSwitches();
 		const result = await ctx.newSession({
 			parentSession: source.file,
 			setup: async (sessionManager) => {
@@ -440,6 +443,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 				backgroundCommands().handOver(source.id, sessionManager.getSessionId());
 				if (title) sessionManager.appendSessionInfo(title);
 				if (task) sessionManager.appendCustomEntry(TASK_ENTRY, { id: task.id, project: task.project, name: task.name });
+				for (const { customType, data } of switches) sessionManager.appendCustomEntry(customType, data);
 				sessionManager.appendCustomMessageEntry<HandoffMessageDetails>(
 					HANDOFF_MESSAGE,
 					continuedMessage(source, handoff, facts, exchange),

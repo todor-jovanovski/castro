@@ -109,6 +109,12 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Toggle unfocused, which leaves the location line out of your messages",
 			keys: ["ctrl+alt+shift+u"],
 		},
+		// P for proposed edits: while it is on, each edit of the agent's waits for your answer.
+		{
+			name: "toggle-ask",
+			description: "Toggle ask before editing, which has each edit of the agent's wait for you to accept it",
+			keys: ["ctrl+alt+shift+p"],
+		},
 		// B for background; Claude Code's Ctrl+B is herdr's prefix.
 		{
 			name: "move-to-background",

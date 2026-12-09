@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isOwnOverlay } from "../agent/own-overlays.ts";
+import { isOwnOverlay, promptQuestion } from "../agent/own-overlays.ts";
 import { log } from "../log.ts";
 
 export type AgentState = "idle" | "working" | "blocked";
@@ -251,7 +251,7 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 	pi.on("agent_settled", () => report("idle"));
 	pi.on("ui_prompt_start", (event) => {
 		if (isOwnOverlay(event.kind)) return;
-		question = { title: event.title };
+		question = { title: promptQuestion(event.kind, event.title) };
 		report("blocked");
 	});
 	pi.on("ui_prompt_end", (event, ctx) => {

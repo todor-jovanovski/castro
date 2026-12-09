@@ -96,6 +96,11 @@ describe("writeKeys", SPAWNS, () => {
 					keys: ["ctrl+shift+alt+u"],
 				},
 				{
+					name: "toggle-ask",
+					description: "Toggle ask before editing, which has each edit of the agent's wait for you to accept it",
+					keys: ["ctrl+shift+alt+p"],
+				},
+				{
 					name: "move-to-background",
 					description: "Move the command the agent runs to the background, where it runs on while the agent goes on",
 					keys: ["ctrl+alt+b"],

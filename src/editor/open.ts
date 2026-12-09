@@ -156,6 +156,37 @@ export async function openReviewInEditorServer(socket: string, review: ReviewSpe
 	}
 }
 
+/** A proposed edit of the agent's, as nvim/lua/castro/proposed_edit.lua opens it. */
+export interface ProposedEditSpec {
+	/** Your file, absolute. */
+	path: string;
+	/** The proposed edit's file, in the agent's temporary folder, which you change in the editor. */
+	file: string;
+	/** The file on the left: yours, or an empty one where yours is not there yet. */
+	left: string;
+	/** Your file as the agent names it. */
+	shown: string;
+}
+
+/** Opens a proposed edit in the editor server at a socket, in a tab page of its own. */
+export async function openProposedEditInEditorServer(socket: string, edit: ProposedEditSpec): Promise<void> {
+	const connection = await EditorConnection.connect(socket);
+	try {
+		await leaveToNormalMode(connection);
+		const opened = await connection.request("nvim_exec_lua", [
+			"local ok, edits = pcall(require, 'castro.proposed_edit') if not ok then return false end edits.open(...) return true",
+			[{ path: edit.path, file: edit.file, left: edit.left, shown: edit.shown }],
+		]);
+		if (opened !== true) {
+			throw new Error(
+				"This workspace's editor server runs a version of Castro without proposed edits; :CastroStop in the editor, and the next one runs the current version",
+			);
+		}
+	} finally {
+		await connection.close();
+	}
+}
+
 /**
  * Runs one of Castro's actions in the editor server at a socket, as a global shortcut's search opens its picker there,
  * leaving the mode it is in as the action needs to.
