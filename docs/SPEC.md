@@ -765,7 +765,8 @@ The second milestone, the build and the test harnesses, found more ([build](../b
 - A Ctrl+click sent as an SGR mouse report to a herdr client running in a pseudo-terminal reaches a plugin's link handler with the `castro:` address intact, and a plain click does not, so end-to-end tests click without a person.
 - herdr keeps its sockets in the session's folder, and macOS limits socket paths to 104 bytes, so a throwaway home must sit at a short path such as one under `/tmp`.
 - `castro --version` answers in about 40 ms without loading pi, and `castro --help`, which loads pi, in about 330 ms.
-- Castro's RPC client decodes Neovim's strings as UTF-8. Neovim converts what it reads to UTF-8, but a line it could not convert, as in a binary file, loses its other bytes on the way, so edits through the editor server (Phase 3) must not write such a line back.
+- Castro's RPC client decodes Neovim's strings as UTF-8. Neovim converts what it reads to UTF-8, but a line it could not convert, as in a binary file, loses its other bytes on the way, so edits through the editor server carry files' text in base64.
+  pi's edit tool reads a file as UTF-8 too, so Castro's puts back the bytes of each line that reading changed and the edit left as it was, on disk as through the editor server.
 
 The third milestone, Castro as the daily agent, found more, on pi 1.6.1, herdr 0.9.4 and Node 24.16.0.
 

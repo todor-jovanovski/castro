@@ -51,6 +51,11 @@ function M.conflict(buffer)
   return now == "gone" and "gone" or "changed"
 end
 
+--- Records that a buffer's text is its file on disk as it is now, as one read again without :edit is
+--- (castro.files).
+---@param buffer integer
+function M.read(buffer) based_on[buffer] = M.state(vim.api.nvim_buf_get_name(buffer)) end
+
 --- Marks a buffer's text as based on an older file than the one on disk, until it is saved or its file read again.
 ---@param buffer integer
 function M.based_on_older(buffer) based_on[buffer] = OLDER end

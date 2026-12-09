@@ -254,6 +254,38 @@ export class EditorLink {
 		});
 	}
 
+	/**
+	 * One of the agent's file requests (nvim/lua/castro/files.lua), answered at once by the workspace's editor server if
+	 * one runs, which it never starts: undefined when none runs, or it runs a version of Castro without agents. It fails
+	 * once the deadline passes, which the editor server checks too, so a request it takes late is dropped there, and
+	 * when signal aborts.
+	 */
+	async fileRequest<T>(
+		name: "read" | "write",
+		args: unknown[],
+		deadline: number,
+		signal?: AbortSignal,
+	): Promise<T | undefined> {
+		const connection = this.#connection ?? (await abortable(this.#running(deadline), signal, name));
+		if (!connection) return undefined;
+		const left = deadline - Date.now();
+		if (left <= 0) throw new EditorToolError(`The editor server for ${this.workspace.root} did not answer in time`);
+		const timeout = AbortSignal.timeout(left);
+		return connection.request<T>(
+			"nvim_exec_lua",
+			[`return require('castro.files').${name}(...)`, [...args, deadline]],
+			{ signal: signal ? AbortSignal.any([timeout, signal]) : timeout },
+		);
+	}
+
+	/** A connection to the workspace's editor server if one runs, made by the deadline. */
+	async #running(deadline: number): Promise<EditorConnection | undefined> {
+		const record = readRecord(this.#recordPath);
+		if (!record || record.workspace !== this.workspace.root || !isRecordedServerLive(record)) return undefined;
+		const busy = `The editor server for ${this.workspace.root} did not take the connection in time`;
+		return withTimeout(this.#connectTo(record), Math.max(deadline - Date.now(), 0), busy);
+	}
+
 	/** The connection to the editor server the agent's requests use, starting one and claiming it for them. */
 	async #forRequests(): Promise<EditorConnection> {
 		const record = await ensureEditorServer(this.workspace, this.#options.runtime(), await this.#options.herdrUse());

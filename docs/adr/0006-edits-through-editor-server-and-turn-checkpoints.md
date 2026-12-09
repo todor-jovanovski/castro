@@ -11,5 +11,5 @@ At the start and end of every turn, Castro snapshots the workspace into git obje
 
 ## Consequences
 
-- Castro replaces pi's built-in edit and write tools.
+- Castro replaces pi's built-in edit, write and read tools with pi's own, the file operations they use replaced, so models keep the tools they know, and read sees the editor's unsaved changes an edit is matched against.
 - Changes made by commands, such as formatters and code generators, are covered by the same checkpoints.
