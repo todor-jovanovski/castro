@@ -143,7 +143,8 @@ These are defaults chosen while writing the build plan; they are easy to change 
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
   A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
-- Checkpoints are git objects in the project's own repository, under refs that no branch or stash uses.
+- Checkpoints are git objects in the project's own repository, under `refs/castro/`, which no branch or stash uses and `git push` never sends.
+  A task's are kept while it is open and for 30 days after it finishes, and those of a session without a task for 30 days after its last turn.
 
 ## Memory
 
@@ -160,9 +161,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ### Session history
 
-- The agent searches it with its `history` tool, across the project's sessions in all its worktrees, and reads part of one: its handoff, its line, or the turns around a match; the session a continued session carries on from comes first, and the tool's instructions point the agent to it when something seems known but is not in its context, such as an earlier error or a dead end.
+- The agent searches it with its `history` tool, across the project's sessions in all its worktrees, and reads part of one: its handoff, its line, or the messages and tool calls around a match; the session a continued session carries on from comes first, and the tool's instructions point the agent to it when something seems known but is not in its context, such as an earlier error or a dead end.
   A search returns at most about 10 matches with short snippets, some 1,500 tokens, and reading part of a session is capped the same way, with a pointer to read more.
-- `/history <words>` lists the matches with when, the task and a snippet, newest first, under their session's line, searching again as you type, with the turns around the selected match in a pane below; Enter resumes that session, as `/resume` does, or goes to its pane when another agent has it open, and tab switches to every project's sessions.
+- `/history <words>` lists the matches with when, the task and a snippet, newest first, under their session's line, searching again as you type, with the messages and tool calls around the selected match in a pane below; Enter resumes that session, as `/resume` does, or goes to its pane when another agent has it open, and tab switches to every project's sessions.
   `castro history <words>` prints them in any shell, with the command that resumes each session, and `--all` searches every project's sessions, imported pi sessions included.
 - What is searched: your messages, the agent's text, the commands and paths of its tool calls, and the start and end of each tool's output, so an exact error message is found, but not `read`'s output, which is the repository's own content, nor thinking.
   Every word must match, a "quoted phrase" matches its words in a row, and words are stemmed, so restart finds restarted.
@@ -341,12 +342,13 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 ## Edits and review
 
-- When a file is open in the editor server, agent edits change the open copy and save it ([ADR-0006](adr/0006-edits-through-editor-server-and-turn-checkpoints.md)).
-  Your unsaved changes are kept, and `u` undoes an agent edit like one of your own.
+- When a file is open in the editor server, loaded there whether or not a window shows it, agent edits change the open copy and save it ([ADR-0006](adr/0006-edits-through-editor-server-and-turn-checkpoints.md)).
+  Your unsaved changes are kept, `u` undoes an agent edit like one of your own, and your cursor and view never move.
+  The agent reads the open copy while it holds unsaved changes, and never edits one whose file changed on disk while it held them, which `:w!` or `:e!` settles.
 - Files that are not open are written straight to disk, so the agent is never limited to, or slowed by, what you have open.
-- At the start of every turn, Castro takes a checkpoint of the workspace, which also covers changes made by commands such as formatters and code generators.
-- Review shows what a turn, a session or the whole task changed, in diffview, and any hunk can be reverted to its checkpoint.
-- "Ask before editing" is a per-session switch that turns every edit into a proposal you accept or reject.
+- At the start and end of every turn, Castro takes a checkpoint of the workspace's checkout, which also covers changes made by commands such as formatters and code generators; a folder outside git has none.
+- Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
+- "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
 
 ## Running and debugging
 
@@ -470,7 +472,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ## Keybindings
 
 - The keymap has three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, open the orchestrator and switch account.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, open the orchestrator, switch account and open review.
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
@@ -958,8 +960,10 @@ The order of work is in the [Phase 3 plan](phase-3-plan.md).
 
 - Per-project accounts, brought forward from Phase 5: account lists, several accounts per provider, `/login` naming an account and choosing its list, `/account`, `/model` listing the models under each listed account, the handoff rule on switching, the account and its limit windows in the status line, and the limit prompt without wait-and-resume.
 - Edit and write tools that go through the editor server for open files and straight to disk otherwise.
-- A checkpoint every turn, review by turn, session or task in diffview, and reverting hunks to a checkpoint.
+- A checkpoint at the start and end of every turn, review by turn, session or task in diffview, and reverting hunks, files and whole turns to a checkpoint.
 - The "ask before editing" switch.
+
+Done when an agent's edits never fight your editor, and you review and undo its work in Castro rather than with git.
 
 ### Phase 4: running and debugging
 

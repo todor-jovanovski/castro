@@ -1,20 +1,20 @@
 # Phase 3 plan
 
-Status: steps 1 to 3, accounts and account lists, switching, and the limit prompt, are built; steps 4 to 6, edits and review, are planned in a grilling session of their own, which comes next.
+Status: steps 1 to 3, accounts and account lists, switching, and the limit prompt, are built; steps 4 to 6, edits through the editor, checkpoints and review, and ask before editing, are planned below and come next.
 
 Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
 
 ## Steps
 
-Each step is implemented whole, released, and used daily before the next, as [AGENTS.md](../AGENTS.md) describes.
+Each step is implemented whole and merged before the next, as [AGENTS.md](../AGENTS.md) describes; at your request, the whole phase is reviewed once step 6 is done, and steps 1 to 6 are released together.
 Accounts come first, so that work code reaches only work's accounts from the start of daily use.
 
 1. Accounts and account lists: several accounts per provider, the default account list and the lists of folders in `config.toml`, `/login` naming an account and choosing its list, `/account`, and keys from the environment and `models.json` as accounts.
 2. Switching: `/model` listing the models under each listed account, a switch taking effect at once, at the end of the turn or through a handoff, the account in the status line, and usage per account.
 3. The limit prompt: the `/model` picker opened for you when the session's account hits a limit.
 4. Edit and write tools that go through the editor server for open files and straight to disk otherwise.
-5. A checkpoint every turn, review by turn, session or task in diffview, and reverting hunks to a checkpoint.
+5. A checkpoint at the start and end of every turn, review by turn, session or task in diffview, and reverting hunks, files and whole turns to a checkpoint.
 6. The "ask before editing" switch.
 
 ## 1. Accounts and account lists
@@ -115,6 +115,57 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 - A model you pick moves the session, and a message saying where it moved and why starts its next run, which carries the work on from where it stopped; pi leaves the failed answer out of what it sends.
   Under the handoff rule, a model under another account with the context past the size a switch hands off at hands off instead: the session moves first, so the handoff is written by the new account, and the continued session starts with the same message.
 - A model you chose while the run worked answers the limit without the picker, as the switch it waited for; a limit that the handoff's own turn hits fails the handoff, which says what ran out, and the session goes on as it was.
+
+## 4. Edits through the editor
+
+- Castro's `edit`, `write` and `read` are pi's own, as the model knows them, with the file operations they use replaced, as pi lets a tool's be for a remote machine, so pi's matching, its diffs and how its calls are drawn stay as they are.
+  Tools of Castro's own were the alternative, but models know pi's, and nothing an edit through the editor does needs others.
+- A file is open when the session's workspace's editor server has it loaded: one you opened, one you closed while Neovim kept it, as `:q` in a split or quitting the editor's last window does, and one the agent's own editor tools loaded.
+  An edit to it goes through that loaded copy and saves it; every other file, and every file while no editor server runs, is written straight to disk.
+  Only files shown in an editor's window was the alternative, but a closed file Neovim still holds would go stale under your next keystroke and its language server; the agent never sees which way an edit went.
+- Before an edit goes through a loaded copy, the copy reads its file again if the file changed on disk, as a `git checkout` or a formatter changes it, and the copy holds no unsaved changes, so an edit always applies to what the agent read and saving never writes over a newer file.
+- `read` reads the loaded copy while it holds unsaved changes, in the second before autosave saves them, so what the agent reads and what its edit matches agree.
+- A copy holding unsaved changes while its file changed on disk, which autosave does not save and the editor tells you of, is not edited: the edit says so, the agent tells you, and `:w!` or `:e!` settles it.
+  Editing the copy was the alternative, but saving it would write over what changed the file; editing the disk was another, but it would widen the conflict.
+- One `edit` or `write` is one undo step in its file, and your cursor and view never move, even in the file you look at.
+- An editor server that does not answer within 5 seconds leaves the edit to the disk, where Neovim's own rules take the file once it answers again: a copy without unsaved changes reads it again, which `u` undoes, and one with them is a conflict the editor tells you of.
+  Each request carries a deadline, past which the editor server drops it, so a late edit never lands twice.
+  Waiting 30 seconds and failing, as the editor tools do, was the alternative, but every edit would wait while the editor server is unwell.
+- Only the session's workspace's editor server is asked; another workspace's that has the file loaded takes the change from disk, as today.
+
+## 5. Checkpoints and review
+
+- A turn is the agent working, from when it starts until it stops and waits, whoever started it: one of your messages, a background command's end, a limit's carry-on or a continued session's start; steering and queued messages belong to the turn they join.
+  pi's turns, one for each request to the model, were the alternative, but a review of one would show a single step of an answer.
+- Castro takes a checkpoint at the start and at the end of every turn, so the changes you make between turns stay out of a turn's review; those you make while the agent works are in it, since nothing tells them apart.
+  A checkpoint hashes only the files that changed since the last one, and one where nothing changed is the last one again.
+  Only at the start was the alternative, but each turn would take in what you changed before the next.
+- A checkpoint covers the session's checkout: the files git tracks and the untracked ones it does not ignore, leaving out untracked files over 10 MB, which review names; files the agent changes outside the checkout are not covered.
+  A folder outside git has no checkpoints, and review says so.
+  A repository of Castro's own for such folders was the alternative, but a session in the home folder or Downloads would snapshot whatever is there, with no `.gitignore` to leave out what is large or private; `git init` gives a folder checkpoints.
+- Checkpoints are commits under `refs/castro/`, which `git push`, `--all` and `--tags` never send.
+  A task's are kept while it is open and for 30 days after it finishes, and those of a session without a task for 30 days after its last turn; Castro deletes only its own refs, and git's housekeeping clears what nothing else refers to.
+  Keeping them forever was the alternative, and a fixed age another, but a task can run for weeks and its review needs all of them.
+- `/review` in the agent, and the global shortcut Ctrl+Option+0, as Rider's Commit window, open a picker: the last turn, selected, then the session, the task, and the task's earlier turns, newest first, each by the first line of what started it, its time and how many files it changed, grouped by session when the task spans several.
+  From the editor, it reviews the agent that Ctrl+Option+A switches to.
+- Review opens diffview in the workspace's editor pane, opening one if there is none, and focuses it; closing it leaves you in the editor.
+  The last turn, the session and the task compare where they started with your files now, which you edit on the right, and diffview reverts a hunk or a file to the checkpoint.
+  An earlier turn shows exactly what it changed, from its start to its end, and reverting a hunk there applies its reverse to your file when it still fits, or says the lines changed since.
+  Each against your files was the alternative, but an earlier turn's would mix in everything after it; each exactly was another, but the reviews used most would lose diffview's own reverts.
+  A window of the agent's own, as `/task` has, was another, but it would need a diff viewer of its own and could not edit.
+- A key on a turn's row in the picker undoes the whole turn, once you confirm: every file it changed goes back to how the turn found it and those it created are deleted, while a file changed since, by a later turn or by you, goes back only where the turn's own change still fits, and is named otherwise, for you to settle in review.
+- Your next message carries a line saying what you reverted since your last, such as `Reverted in review: the turn "Add the login form"; src/auth/login.ts, 2 hunks`, so the agent never redoes what you undid; it rides on the message as the location line does.
+  Telling the agent at once was the alternative, but it would start a turn you did not ask for.
+
+## 6. Ask before editing
+
+- Ask before editing is a switch of each session, `/ask` or Ctrl+Option+Shift+P in the agent, shown in the status line and kept in the session, as unfocused is; it is off in every new session.
+  A folder's setting to start it on was the alternative, but checkpoints and review already catch every edit, and one can come once you turn it on every time in a folder.
+- While it is on, each `edit` and `write` is a proposed edit: a dialog in the agent shows its diff, and you accept it, or reject it with a reason, which goes back to the agent as the tool's answer while the turn goes on; Esc stops the turn, as it does today.
+- A key in the dialog opens the proposed edit in the editor's diffview, your file on the left and the proposal on the right, and what you accept is what you leave on the right; the agent is told you changed it, with the diff it ended as.
+  diffview alone was the alternative, but most answers are a quick yes or no in the agent; the dialog alone was another, but adjusting an edit needs the editor.
+- The orchestrator and herdr show a session with a proposed edit as waiting on you, with its file as the question.
+- Only `edit` and `write` ask; `bash` can still change files, so while the switch is on the system prompt has the agent change files only with them.
 
 ## Settings
 

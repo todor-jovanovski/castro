@@ -58,6 +58,11 @@ _Avoid_: config, profile, environment
 One continuous conversation with the agent harness, recorded as it happens.
 _Avoid_: conversation, chat, thread, herdr session (herdr's persistent server, a different thing)
 
+**Turn**:
+The agent working, from when it starts until it stops and waits, whether one of your messages started it or something else, such as a background command's end.
+Castro takes a checkpoint at each end of it.
+_Avoid_: run (a started run configuration), pi's turn (one request to the model)
+
 **Task**:
 One piece of work with a goal and an end, such as a ticket, a feature, a bugfix or an investigation.
 A task belongs to a project and carries its task state across any number of sessions.
@@ -200,8 +205,16 @@ The unsaved changes an editor server held when it stopped, kept by Castro and re
 _Avoid_: backup, stash, hot exit, recovery
 
 **Checkpoint**:
-A snapshot of a workspace's files that Castro takes at the start of every turn, so any turn, session or task can be reviewed and undone.
+A snapshot of a workspace's files that Castro takes at the start and end of every turn, so any turn, session or task can be reviewed and undone.
 _Avoid_: commit, stash, backup
+
+**Ask before editing**:
+A switch of each session that makes every edit of the agent a proposed edit.
+_Avoid_: plan mode, approval mode
+
+**Proposed edit**:
+An edit or write of the agent's while ask before editing is on, waiting for you to accept, adjust or reject it; the agent waits for your answer.
+_Avoid_: proposal (a lesson or preference waiting for review), suggestion
 
 **Location line**:
 The one line added to a message you send, saying where you are in the editor: the file and line, the selection and the error count.

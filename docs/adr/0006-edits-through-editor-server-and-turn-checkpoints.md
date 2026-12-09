@@ -2,7 +2,7 @@
 
 When a file is open in the editor server, Castro's edit tools change the open copy and save it, so the user's unsaved changes are never overwritten and an agent edit can be undone in the editor like any other.
 Files that are not open are written straight to disk, so the agent is never limited to, or slowed by, what the user has open.
-At the start of every turn, Castro snapshots the workspace into git objects kept apart from the user's branches and stash, so any turn, session or task can be reviewed and reverted.
+At the start and end of every turn, Castro snapshots the workspace into git objects kept apart from the user's branches and stash, so any turn, session or task can be reviewed and reverted.
 
 ## Considered Options
 
