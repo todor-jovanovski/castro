@@ -2,7 +2,7 @@
 // from an attached editor, unfocused by its key, and the editor tools, answered through an editor server the agent
 // starts when none runs.
 import { execFileSync } from "node:child_process";
-import { globSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test as base, describe, expect, inject } from "vitest";
@@ -292,6 +292,12 @@ describe("the agent and the editor", () => {
 			expect(
 				await editor.request("nvim_exec_lua", ["return require('castro.proposed_edit').current() == nil", []]),
 			).toBe(true);
+			// And its folder of the agent's own goes as the agent quits.
+			const edits = join(sandbox.env.TMPDIR ?? "", "castro-proposed-edits");
+			expect(existsSync(edits)).toBe(true);
+			agent.write("\x04");
+			await agent.waitForExit();
+			expect(readdirSync(edits)).toEqual([]);
 		} finally {
 			await editor?.close();
 			agent.dispose();

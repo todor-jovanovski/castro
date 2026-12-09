@@ -5,11 +5,10 @@
 // turn's review. A folder outside git has none. Checkpoints a session no longer needs are deleted as a later session
 // starts: a task's while it is open and for 30 days after it finishes, and a session's without a task for 30 days
 // after its last turn. It lives at module level, since pi rebuilds the extension runtime on /reload.
-import { readdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { alive } from "../background/commands.ts";
 import {
 	checkpointedSessions,
 	deleteSessionCheckpoints,
@@ -20,6 +19,7 @@ import {
 import { folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
 import { textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
+import { processFolder } from "../processes.ts";
 import { findTask } from "../tasks/tasks.ts";
 import { taskSession } from "./task-session.ts";
 
@@ -153,17 +153,7 @@ function workspaceOfCwd(cwd: string): Workspace {
 
 /** The index a session's snapshots are made in, in a folder of the process's own, removing those of processes gone. */
 function indexFile(session: string): string {
-	try {
-		for (const name of readdirSync(INDEX_ROOT)) {
-			const pid = Number(name);
-			if (Number.isInteger(pid) && pid !== process.pid && !alive(pid)) {
-				rmSync(join(INDEX_ROOT, name), { recursive: true, force: true });
-			}
-		}
-	} catch {
-		// None yet.
-	}
-	return join(INDEX_ROOT, String(process.pid), `${session}.index`);
+	return join(processFolder(INDEX_ROOT), `${session}.index`);
 }
 
 export const sessionTurns = new SessionTurns();

@@ -36,9 +36,9 @@ const ATTEMPTS = 3;
 
 /** What the editor server answers in place of a result: try again shortly, too late, or it is stopping. */
 type Unavailable = { later: true } | { late: true } | { stopping: true };
-/** A loaded copy's text is in base64, so a line that is not UTF-8 keeps its bytes on the way. */
 /** Why the editor server refused a change, for the agent and, when a conflict stopped it, for you. */
 type Refused = { refused: string; yours?: string };
+/** A loaded copy's text is in base64, so a line that is not UTF-8 keeps its bytes on the way. */
 type ReadAnswer = { disk: true } | { bytes: string; tick: number } | Refused | Unavailable;
 type WriteAnswer = { disk: true } | { written: true } | { changed: true } | Refused | Unavailable;
 
