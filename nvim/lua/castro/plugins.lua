@@ -15,6 +15,9 @@ M.specs = {
   { src = github("nvim-treesitter/nvim-treesitter"), version = "main" },
   { src = github("folke/snacks.nvim"), version = vim.version.range("2") },
   { src = github("lewis6991/gitsigns.nvim"), version = vim.version.range("2") },
+  -- The maintained fork of sindrets/diffview.nvim, which has had no change since June 2024; its module is diffview.
+  -- Its tags, such as v0.39, are not versions vim.pack reads, so the lockfile pins its main branch.
+  { src = github("dlyongemallo/diffview-plus.nvim"), version = "main" },
   { src = github("stevearc/conform.nvim"), version = vim.version.range("9") },
   { src = github("folke/which-key.nvim"), version = vim.version.range("3") },
   { src = github("rose-pine/neovim"), name = "rose-pine", version = vim.version.range("3") },

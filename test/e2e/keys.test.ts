@@ -157,6 +157,13 @@ describe("Castro's keys through herdr", () => {
 					? true
 					: undefined,
 			);
+			// And Ctrl+Option+0, a herdr binding with a digit, opens the review picker of the workspace's agent.
+			client.write(kitty(48, { ctrl: true, alt: true }));
+			await waitFor("The review shortcut's log line", async () =>
+				/herdr: review from \S+, by keybinding: opened the review picker of the agent in /.test(log())
+					? true
+					: undefined,
+			);
 			expect(log()).toMatch(/herdr: go-to-file from \S+, by keybinding: opened its picker in the editor/);
 			expect(log()).toMatch(/editor: mapped \d+ keys of the keymap's editor section/);
 		} finally {

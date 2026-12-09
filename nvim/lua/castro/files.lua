@@ -180,20 +180,38 @@ end
 ---@param err string
 local function not_now(err) return err:match("E523:") or err:match("E565:") or err:match("E11:") end
 
+--- Why the agent's edit was not made, by the conflict that stopped it.
 local CONFLICTS = {
   changed = "%s holds unsaved changes in the editor, and the file changed on disk since, so it was not changed. Tell the user, who settles it in the editor: :w! saves the editor's copy over the file, :e! loads the one on disk.",
   gone = "%s holds unsaved changes in the editor, and the file is gone from disk since, so it was not changed. Tell the user, who settles it in the editor: :w writes the editor's copy again.",
   older = "%s holds changes in the editor that were set aside over an older version of the file, so it was not changed. Tell the user, who settles it in the editor: :w! saves the editor's copy over the file, :e! loads the one on disk.",
 }
 
---- Makes a buffer ready for an edit: why it is not edited, if it holds changes to a file that changed on disk, or
---- else the buffer read again if its file changed on disk.
+--- Why you cannot change a file in the editor now, by the conflict that stops it.
+local YOURS = {
+  changed = "%s holds unsaved changes, and the file changed on disk since: :w! saves yours over it, :e! loads the one on disk",
+  gone = "%s holds unsaved changes, and the file is gone from disk since: :w writes it again",
+  older = "%s holds changes set aside over an older version of the file: :w! saves them over it, :e! loads the one on disk",
+}
+
+--- The answer that refuses a change for a conflict: why, for the agent, and for you, as when you undo a turn.
 ---@param buffer integer
----@return string? refused
+---@param conflict "changed"|"gone"|"older"
+local function refusal(buffer, conflict)
+  return {
+    refused = string.format(CONFLICTS[conflict], shown(buffer)),
+    yours = string.format(YOURS[conflict], shown(buffer)),
+  }
+end
+
+--- Makes a buffer ready for a change: the conflict that stops it, if it holds changes to a file that changed on
+--- disk, or else the buffer read again if its file changed on disk.
+---@param buffer integer
+---@return "changed"|"gone"|"older"|nil conflict
 local function prepare(buffer)
   if vim.bo[buffer].modified then
     local conflict = disk.conflict(buffer)
-    return conflict and string.format(CONFLICTS[conflict], shown(buffer))
+    if conflict then return conflict end
   end
   -- Saving over a file Neovim did not read would ask whether to.
   if disk.changed(buffer) and vim.uv.fs_stat(vim.api.nvim_buf_get_name(buffer)) then M.reload(buffer) end
@@ -239,8 +257,8 @@ function M.read(path, purpose, deadline)
       return { bytes = vim.base64.encode(text_of(buffer)), tick = vim.api.nvim_buf_get_changedtick(buffer) }
     end
     if not editable(buffer) then return { disk = true } end
-    local refused = prepare(buffer)
-    if refused then return { refused = refused } end
+    local conflict = prepare(buffer)
+    if conflict then return refusal(buffer, conflict) end
     return { bytes = vim.base64.encode(text_of(buffer)), tick = vim.api.nvim_buf_get_changedtick(buffer) }
   end)
 end
@@ -273,10 +291,27 @@ local function undo(buffer)
   end
 end
 
+--- Makes a buffer a file's new text, as one undo step, and saves it; undoes it and says why if it cannot be saved.
+---@param buffer integer
+---@param text string
+---@return string? failed
+local function put(buffer, text)
+  local lines, bom, eol = lines_of(buffer, text)
+  as_one_undo_step(buffer, function()
+    replace_lines(buffer, lines)
+    if #lines > 0 then vim.bo[buffer].endofline = eol end
+    if utf8(buffer) then vim.bo[buffer].bomb = bom end
+  end)
+  local failed = save(buffer)
+  if failed then undo(buffer) end
+  return failed
+end
+
 --- Writes a file's new text, in base64, through its loaded copy, as one undo step, and saves it. base is what the
 --- text was made from: the changedtick the copy had when the agent read it, "disk" when the agent read the file on
---- disk, or nil when the text is new, as the write tool's. Answers "changed" when the copy changed since, or was loaded since the
---- agent read the disk, for the agent to make its edit again; "disk" when the agent writes the file on disk.
+--- disk, or nil when the text is new, as the write tool's. Answers "changed" when the copy changed since, or was
+--- loaded since the agent read the disk, for the agent to make its edit again; "disk" when the agent writes the file
+--- on disk.
 ---@param path string absolute
 ---@param bytes string base64
 ---@param base integer|"disk"|nil
@@ -294,23 +329,72 @@ function M.write(path, bytes, base, deadline)
     if base == "disk" then return { changed = true } end
     if not editable(buffer) then return { disk = true } end
     if base and vim.api.nvim_buf_get_changedtick(buffer) ~= base then return { changed = true } end
-    local refused = prepare(buffer)
-    if refused then return { refused = refused } end
+    local conflict = prepare(buffer)
+    if conflict then return refusal(buffer, conflict) end
     -- A file Neovim may not write is left to the disk, whose error says why.
     if vim.uv.fs_stat(path) and not vim.uv.fs_access(path, "W") then return { disk = true } end
-    local lines, bom, eol = lines_of(buffer, vim.base64.decode(bytes))
-    as_one_undo_step(buffer, function()
-      replace_lines(buffer, lines)
-      if #lines > 0 then vim.bo[buffer].endofline = eol end
-      if utf8(buffer) then vim.bo[buffer].bomb = bom end
-    end)
-    local failed = save(buffer)
+    local failed = put(buffer, vim.base64.decode(bytes))
     if failed then
-      undo(buffer)
       return { refused = string.format("Could not save %s in the editor, so it was not changed: %s", shown(buffer), failed) }
     end
     return { written = true }
   end)
+end
+
+--- Makes a file a text, through its loaded copy when the editor server has one, as one undo step that keeps your
+--- unsaved changes from being lost to u, and on disk otherwise, as restoring a file in review does. Returns why the
+--- file was not changed, if it was not.
+---@param path string absolute
+---@param text string
+---@return string? why
+function M.put(path, text)
+  local buffer = M.buffer(path)
+  if not buffer then
+    vim.fn.mkdir(vim.fs.dirname(path), "p")
+    local file, err = io.open(path, "wb")
+    if not file then return string.format("Could not write %s: %s", vim.fn.fnamemodify(path, ":~:."), err) end
+    file:write(text)
+    file:close()
+    return nil
+  end
+  if not editable(buffer) then return shown(buffer) .. " cannot be changed" end
+  local conflict = prepare(buffer)
+  if conflict then return string.format(YOURS[conflict], shown(buffer)) end
+  local failed = put(buffer, text)
+  if failed then return string.format("Could not save %s: %s", shown(buffer), failed) end
+end
+
+--- Changes lines of a file through its loaded copy, loading the file if the editor server has not, as one undo step,
+--- and saves it, as a revert in review does. change gets the copy's lines and answers the first line to replace, from
+--- 0, the line after the last, and the new lines, or nil and why it makes no change. Returns why the file was not
+--- changed, if it was not.
+---@param path string absolute
+---@param change fun(lines: string[]): integer?, integer|string?, string[]?
+---@return string? why
+function M.change(path, change)
+  local buffer = M.buffer(path)
+  if not buffer then
+    if not vim.uv.fs_stat(path) then return vim.fn.fnamemodify(path, ":~:.") .. " is gone" end
+    buffer = vim.fn.bufadd(path)
+    vim.bo[buffer].swapfile = false
+    vim.fn.bufload(buffer)
+  end
+  if not editable(buffer) then return shown(buffer) .. " cannot be changed" end
+  local conflict = prepare(buffer)
+  if conflict then return string.format(YOURS[conflict], shown(buffer)) end
+  local lines = empty(buffer) and {} or vim.api.nvim_buf_get_lines(buffer, 0, -1, true)
+  local first, last, new = change(lines)
+  if not first then return last --[[@as string]] end
+  -- An empty file's buffer holds one empty line, which the new lines take the place of.
+  if #lines == 0 then last = -1 end
+  as_one_undo_step(buffer, function()
+    vim.api.nvim_buf_set_lines(buffer, first, last --[[@as integer]], true, new --[[@as string[] ]])
+  end)
+  local failed = save(buffer)
+  if failed then
+    undo(buffer)
+    return string.format("Could not save %s: %s", shown(buffer), failed)
+  end
 end
 
 return M

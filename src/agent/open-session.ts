@@ -27,6 +27,7 @@ import { pickModelInThisAgent } from "./accounts/accounts-extension.ts";
 import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { isOwnOverlay, promptQuestion } from "./own-overlays.ts";
+import { reviewFromShortcut } from "./review.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
 /** How long the agent gathers changes before it writes its record, so a burst of events costs one write. */
@@ -202,6 +203,10 @@ async function answerCommand(command: SessionCommand): Promise<SessionAnswer> {
 		case "pick-model": {
 			const why = pickModelInThisAgent();
 			return why ? { ok: false, error: why } : { ok: true, said: "Opened its model picker" };
+		}
+		case "review": {
+			const why = reviewFromShortcut();
+			return why ? { ok: false, error: why } : { ok: true, said: "Opened its review picker" };
 		}
 		case "stop":
 			return await stopRun(ctx, record);

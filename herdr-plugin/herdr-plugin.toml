@@ -58,6 +58,12 @@ contexts = ["pane"]
 command = ["./castro", "__herdr", "switch-account"]
 
 [[actions]]
+id = "review"
+title = "Review the agent's work: open the agent's review picker"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "review"]
+
+[[actions]]
 id = "open-link"
 title = "Open a clicked file link in the editor"
 contexts = ["pane"]

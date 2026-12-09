@@ -47,6 +47,12 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Switch account: the agent's model picker, with the models under each account this folder lists",
 			keys: ["ctrl+alt+shift+m"],
 		},
+		// 0 as Rider's Commit window, Cmd+0: the agent's review picker.
+		{
+			name: "review",
+			description: "Review the agent's work: its last turn, its session, its task or an earlier turn, in the editor",
+			keys: ["ctrl+alt+0"],
+		},
 	],
 	// IDE actions in Neovim, in every mode (nvim/lua/castro/actions.lua).
 	editor: [
@@ -82,6 +88,12 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 		{ name: "file-explorer", description: "File explorer", keys: ["ctrl+alt+1"] },
 		{ name: "problems", description: "Problems", keys: ["ctrl+alt+6"] },
 		{ name: "git", description: "Git changes", keys: ["ctrl+alt+9"] },
+		// Rider's Rollback, Cmd+Option+Z: in review, the change under the cursor goes back to the checkpoint.
+		{
+			name: "revert-change",
+			description: "Revert the change under the cursor: in review to its checkpoint, elsewhere to git's index",
+			keys: ["ctrl+alt+z"],
+		},
 		{ name: "switch-solution", description: "Switch C# solution", keys: ["ctrl+alt+shift+s"] },
 		// K as Claude Code's IDE plugins share a selection, with Cmd+Option+K.
 		{

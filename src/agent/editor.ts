@@ -64,7 +64,7 @@ interface Runtime {
 const shared: { link?: EditorLink; runtime?: Runtime; state?: EditorState } = {};
 
 /** The agent's connection to the editor server of a folder's workspace, replacing one to another workspace's. */
-function linkFor(cwd: string, watch: boolean): EditorLink {
+export function linkFor(cwd: string, watch = false): EditorLink {
 	let workspace: Workspace;
 	try {
 		workspace = workspaceOf(cwd);

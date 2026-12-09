@@ -7,6 +7,7 @@ import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { backgroundInterface } from "./background.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
+import { checkpointTurns } from "./checkpoint-turns.ts";
 import { agentAndEditor } from "./editor.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffs } from "./handoff.ts";
@@ -17,6 +18,7 @@ import { sessionMemory } from "./memory.ts";
 import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
 import { restartCommands } from "./restart.ts";
+import { reviewInterface } from "./review.ts";
 import { secondWriter } from "./second-writer.ts";
 import { sessionsCommand } from "./sessions-command.ts";
 import { tasksInterface } from "./tasks.ts";
@@ -33,6 +35,8 @@ export function castroExtension(pi: ExtensionAPI): void {
 	historyInterface(pi);
 	sessionMemory(pi);
 	openSession(pi);
+	// After the task's handlers, as the session starts, since a turn's checkpoints record its task.
+	checkpointTurns(pi);
 	secondWriter(pi);
 	trackUsage(pi);
 	castroLook(pi);
@@ -41,6 +45,8 @@ export function castroExtension(pi: ExtensionAPI): void {
 	restartCommands(pi);
 	backgroundInterface(pi);
 	agentAndEditor(pi);
+	// After the location line's, which its line goes before.
+	reviewInterface(pi);
 	// After the other handlers of a run's end, as the finishing dialog's, which asks you something first, and of your
 	// messages, as the location line's, which a message held for the continued session keeps.
 	handoffs(pi);

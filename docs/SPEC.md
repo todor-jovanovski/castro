@@ -537,7 +537,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   - mason.nvim for the language servers you add beyond those Castro configures
   - completion and syntax: blink.cmp and Tree-sitter
   - files and search: snacks.nvim's picker and explorer
-  - git and review: gitsigns and diffview
+  - git and review: gitsigns and diffview, as its maintained fork diffview-plus.nvim
   - debugging: nvim-dap with nvim-dap-view
   - formatting: conform.nvim
   - key hints: which-key
