@@ -86,7 +86,7 @@ export class ReviewView implements Component {
 		const keys: [string, string][] = [["enter", "review in the editor"]];
 		if (target && undoable(target)) keys.push(["u", "undo the turn"]);
 		keys.push(["q", "close"]);
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), keyHints(paint, keys)];
+		const footer = [paint.fg(highlightMed, "─".repeat(width)), ...keyHints(paint, width, keys)];
 		const room = Math.max(1, rows - header.length - footer.length);
 		const selected = target;
 		const lines = this.#options.rows.map((row) =>

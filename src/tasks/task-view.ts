@@ -185,14 +185,14 @@ export class TaskView implements Component {
 			paint.fg(subtle, `${this.#options.project} · ${open} open`),
 		);
 		const keys = this.#finished
-			? keyHints(paint, [
+			? keyHints(paint, width, [
 					["o", "reopen"],
 					["e", "edit"],
 					["d", "delete"],
 					["a", "open ones"],
 					["q", "close"],
 				])
-			: keyHints(paint, [
+			: keyHints(paint, width, [
 					["enter", "work on"],
 					["n", "new"],
 					["r", "rename"],
@@ -204,7 +204,7 @@ export class TaskView implements Component {
 				]);
 		const footer = [
 			paint.fg(highlightMed, "─".repeat(width)),
-			...(this.#asker.render(paint, width) ?? [this.#notes.render(paint), keys]),
+			...(this.#asker.render(paint, width) ?? [...this.#notes.render(paint, width), ...keys]),
 		];
 		const room = Math.max(2, rows - header.length - footer.length);
 		let body: string[];

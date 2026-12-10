@@ -15,6 +15,7 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { joinedLines } from "../../tui/frame.ts";
 import { resetText } from "../../tui/meters.ts";
 import {
 	isLimited,
@@ -312,13 +313,23 @@ export class ModelPicker implements Component, Focusable {
 		const selected = this.#shown[this.#selected];
 		if (count === 0) lines.push(theme.fg("muted", "  No matching models"));
 		else if (selected) lines.push("", ...this.#detail(selected));
-		if (this.#status) lines.push("", theme.fg(this.#status.kind, `  ${this.#status.text}`));
+		const status = this.#status;
+		if (status) {
+			lines.push(
+				"",
+				...wrapTextWithAnsi(status.text, Math.max(10, width - 2)).map((line) => theme.fg(status.kind, `  ${line}`)),
+			);
+		}
 		const keys = [
 			keyHint("tui.select.confirm", "to select"),
 			keyHint("app.models.save", "to set as default"),
 			keyHint("tui.select.cancel", this.#options.cancel ?? "to cancel"),
 		];
-		lines.push("", `  ${keys.join(theme.fg("muted", " · "))}`, ...this.#border.render(width));
+		lines.push(
+			"",
+			...joinedLines(keys, theme.fg("muted", " · "), width, { lead: "  " }),
+			...this.#border.render(width),
+		);
 		return lines.map((line) => truncateToWidth(line, width, ""));
 	}
 }

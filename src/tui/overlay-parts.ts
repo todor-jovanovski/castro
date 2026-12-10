@@ -1,6 +1,7 @@
 // Parts Castro's list overlays share: a line along the foot that asks for some text or a yes, a note that fades, and a
 // window onto a list that keeps the selected row in view.
 import { decodePrintableKey, Input, matchesKey, visibleWidth } from "@earendil-works/pi-tui";
+import { noteLines } from "./frame.ts";
 import { type Frames, fadeAt } from "./motion.ts";
 import type { Paint } from "./palette.ts";
 
@@ -93,13 +94,14 @@ export class Notes {
 		this.#frames.until(now + NOTE_MS);
 	}
 
-	render(paint: Paint): string {
+	/** The note's lines, as many as the width needs, or one empty line, which keeps its place, while there is none. */
+	render(paint: Paint, width: number): string[] {
 		const note = this.#note;
 		const now = this.#now();
-		if (!note || now - note.at >= NOTE_MS) return "";
+		if (!note || now - note.at >= NOTE_MS) return [""];
 		const { highlightMed, love, gold } = paint.colors;
 		const left = 1 - fadeAt(note.at + NOTE_MS - 1200, 1200, now);
-		return ` ${paint.fg(paint.mix(highlightMed, note.error ? love : gold, left), note.text)}`;
+		return noteLines(paint, paint.mix(highlightMed, note.error ? love : gold, left), note.text, width);
 	}
 }
 

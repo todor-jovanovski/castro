@@ -6,7 +6,7 @@ import { type EditChoice, ProposedEditView } from "./proposed-edit-view.ts";
 const paint = new Paint(palette("dark"), "truecolor");
 
 /** A dialog whose diff is one line per line of the edited text, as plain text, with what it was answered. */
-function dialog(edited: () => string, height = 20) {
+function dialog(edited: () => string, height = 20, width = 100) {
 	const choices: EditChoice[] = [];
 	let opened = 0;
 	const view = new ProposedEditView({
@@ -23,7 +23,7 @@ function dialog(edited: () => string, height = 20) {
 		openInEditor: () => opened++,
 		done: (choice) => choices.push(choice),
 	});
-	const screen = () => view.render(100).map(stripTerminalSequences).join("\n");
+	const screen = () => view.render(width).map(stripTerminalSequences).join("\n");
 	return { view, choices, screen, opened: () => opened };
 }
 
@@ -77,6 +77,20 @@ describe("the proposed edit's dialog", () => {
 		view.handleInput("G");
 		expect(screen()).toContain("+line 40");
 		expect(screen()).not.toMatch(/\+line 1 /);
+	});
+
+	test("keeps where the diff is scrolled to beside a note, and every key in a narrow pane, within its height", () => {
+		const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n");
+		const { view, screen } = dialog(() => lines, 16, 44);
+		view.say("Changed in the editor: accepting takes it as it is there", true);
+		const shown = screen().split("\n");
+		expect(shown.length).toBeLessThanOrEqual(16);
+		expect(screen()).toMatch(/1-\d of 40/);
+		expect(screen()).toContain("Changed in the editor: accepting takes it");
+		expect(screen()).toContain("as it is there");
+		for (const key of ["enter accept", "n reject", "e adjust in the editor", "esc stop the turn", "↑↓ scroll"]) {
+			expect(screen()).toContain(key);
+		}
 	});
 
 	test("says when the edit changes nothing", () => {
