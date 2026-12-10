@@ -94,6 +94,17 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Revert the change under the cursor: in review to its checkpoint, elsewhere to git's index",
 			keys: ["ctrl+alt+z"],
 		},
+		// Y for yes, as the proposed edit's dialog in the agent takes y, and with Shift the other answer, as with errors.
+		{
+			name: "accept-edit",
+			description: "Accept the agent's proposed edit open in the editor, as you left it",
+			keys: ["ctrl+alt+y"],
+		},
+		{
+			name: "reject-edit",
+			description: "Reject the agent's proposed edit open in the editor, saying what it should do instead",
+			keys: ["ctrl+alt+shift+y"],
+		},
 		{ name: "switch-solution", description: "Switch C# solution", keys: ["ctrl+alt+shift+s"] },
 		// K as Claude Code's IDE plugins share a selection, with Cmd+Option+K.
 		{

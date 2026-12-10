@@ -1,9 +1,12 @@
 -- A proposed edit of the agent's in the editor (docs/phase-3-plan.md step 6), which the agent's dialog opens here:
 -- diffview's view of two files, your file on the left and the proposed edit on the right, which you change there; what
--- you leave on the right is what you accept in the agent's dialog. The proposed edit is a file in the agent's temporary
--- folder, whose buffer Castro makes before diffview loads it, as one written only by Castro: no language server starts
--- for it, autosave, set-aside changes and the agent's file requests leave it alone, and each change is written to its
--- file, so the agent reads what you leave there, even once the editor server stops.
+-- you leave on the right is what you accept, in the agent's dialog or here, with the accept-edit and reject-edit
+-- actions or :CastroAccept and :CastroReject, which give the agent your answer over its connection (ADR-0020). The
+-- proposed edit is a file in the agent's temporary folder, whose buffer Castro makes before diffview loads it, as one
+-- written only by Castro: no language server starts for it, autosave, set-aside changes and the agent's file requests
+-- leave it alone, and each change is written to its file, so the agent reads what you leave there, even once the
+-- editor server stops. Saving it, as :w does, only writes it once more, since you may save out of habit mid-change.
+local agents = require("castro.agents")
 local log = require("castro.log")
 local tell = require("castro.tell")
 
@@ -14,6 +17,7 @@ local M = {}
 ---@field buffer integer the proposed edit's buffer
 ---@field empty? integer the buffer of the empty file shown in place of yours, which is not there yet
 ---@field tab? integer the tab page its view is open in
+---@field agent? integer the pid of the agent that proposed it, which takes your answer here; none from older agents
 
 ---@type table<string, castro.ProposedEdit> the proposed edits the agent opened here, by their file
 local opened = {}
@@ -96,11 +100,23 @@ local function empty_buffer(file)
   return buffer
 end
 
+--- How you run an action here: its first key, if your keymap gives it one, or its command.
+---@param action string
+---@param command string
+---@return string
+local function how(action, command)
+  for _, each in ipairs(require("castro.keymap").actions()) do
+    if each.name == action and each.shortcuts[1] then return string.format("%s, :%s", each.shortcuts[1], command) end
+  end
+  return ":" .. command
+end
+
 ---@class castro.ProposedEditSpec
 ---@field path string your file, absolute
 ---@field file string the proposed edit's file, absolute
 ---@field left string the file on the left: yours, or an empty one where yours is not there yet
 ---@field shown string your file as the agent names it, such as src/app.ts
+---@field agent? integer the pid of the agent that proposes it
 
 --- Opens a proposed edit in a tab page of its own, your file on the left and the edit on the right, keeping what you
 --- changed in it when it was open before; another proposed edit's view open closes first.
@@ -118,6 +134,7 @@ function M.open(spec)
     opened[spec.file] = edit
   end
   if spec.left ~= spec.path then edit.empty = empty_buffer(spec.left) end
+  edit.agent = spec.agent ~= vim.NIL and spec.agent or nil
   local NullAdapter = require("diffview.vcs.adapters.null").NullAdapter
   local FileDiffView = require("diffview.scene.views.diff.file_diff_view").FileDiffView
   local view = FileDiffView({
@@ -130,7 +147,12 @@ function M.open(spec)
   view:open()
   edit.tab = view.tabpage
   tell(
-    string.format("The agent proposes this edit to %s: change it on the right, then accept or reject it in the agent", spec.shown),
+    string.format(
+      "The agent proposes this edit to %s: change it on the right, then accept it (%s) or reject it (%s) here, or answer it in the agent",
+      spec.shown,
+      how("accept-edit", "CastroAccept"),
+      how("reject-edit", "CastroReject")
+    ),
     vim.log.levels.INFO
   )
   log.write(string.format("opened the agent's proposed edit to %s", spec.path))
@@ -161,12 +183,63 @@ function M.close(file)
   return true
 end
 
---- The proposed edit open in the current tab page, for tests.
-function M.current()
+--- The proposed edit open in the current tab page, and its file.
+---@return string?, castro.ProposedEdit?
+local function in_this_tab()
   local tab = vim.api.nvim_get_current_tabpage()
   for file, edit in pairs(opened) do
-    if edit.tab == tab then return { file = file, path = edit.path, buffer = edit.buffer } end
+    if edit.tab == tab then return file, edit end
   end
+end
+
+--- The proposed edit open in the current tab page, for tests.
+function M.current()
+  local file, edit = in_this_tab()
+  if file and edit then return { file = file, path = edit.path, buffer = edit.buffer } end
+end
+
+local NONE_HERE = "No proposed edit of the agent's is open in this tab"
+
+--- Gives the agent that proposed the edit open in this tab page your answer, as its dialog would take it; accepting
+--- takes what you left on the right, which is written to its file first. Says why not, where it can not.
+---@param choice { accept: true }|{ reject: string }
+local function answer(choice)
+  local file, edit = in_this_tab()
+  if not file or not edit then return tell(NONE_HERE, vim.log.levels.WARN) end
+  if not edit.agent then
+    return tell("The agent that proposed this edit runs an older version of Castro; answer it in the agent", vim.log.levels.WARN)
+  end
+  local why = write(edit.buffer)
+  if why then return tell("Could not keep your change to the proposed edit: " .. why, vim.log.levels.WARN) end
+  if not agents.notify_pid(edit.agent, "castro_proposed_edit", vim.tbl_extend("error", { file = file }, choice)) then
+    return tell("The agent that proposed this edit is not connected to this editor; answer it in the agent", vim.log.levels.WARN)
+  end
+  log.write(string.format("%s the agent's proposed edit to %s here", choice.accept and "accepted" or "rejected", edit.path))
+end
+
+--- Accepts the proposed edit open in this tab page, as you left it.
+function M.accept() answer({ accept = true }) end
+
+--- Rejects the proposed edit open in this tab page, with what the agent should do instead: the reason given, or one
+--- asked for, which may be empty.
+---@param reason string?
+function M.reject(reason)
+  if reason then return answer({ reject = reason }) end
+  if not in_this_tab() then return tell(NONE_HERE, vim.log.levels.WARN) end
+  vim.ui.input({ prompt = "What should the agent do instead? (optional)" }, function(text)
+    if text ~= nil then answer({ reject = vim.trim(text) }) end
+  end)
+end
+
+function M.setup()
+  vim.api.nvim_create_user_command("CastroAccept", function() M.accept() end, {
+    desc = "Accept the agent's proposed edit open in this tab, as you left it",
+  })
+  vim.api.nvim_create_user_command(
+    "CastroReject",
+    function(command) M.reject(command.args ~= "" and command.args or nil) end,
+    { nargs = "*", desc = "Reject the agent's proposed edit open in this tab, saying what it should do instead" }
+  )
 end
 
 return M

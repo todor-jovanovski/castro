@@ -1,6 +1,6 @@
 // The dialog of a proposed edit in the agent (docs/phase-3-plan.md step 6): what the edit changes, and your answer to
 // it. Enter accepts it, n rejects it with what you say to the agent, e opens it in the editor's diffview, where you
-// change it on the right before accepting it here, and Esc stops the turn, as it does while the agent works.
+// change it on the right before accepting it, here or there, and Esc stops the turn, as it does while the agent works.
 import { type Component, decodePrintableKey, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
 import { Asker } from "../tui/overlay-parts.ts";
@@ -48,6 +48,12 @@ export class ProposedEditView implements Component {
 	say(text: string, warning = false): void {
 		this.#note = { text, warning };
 		this.#options.requestRender();
+	}
+
+	/** Takes your answer given elsewhere, as in the editor, leaving what you were typing here. */
+	answer(choice: EditChoice): void {
+		this.#asker.cancel();
+		this.#done(choice);
 	}
 
 	#done(choice: EditChoice): void {
