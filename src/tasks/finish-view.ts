@@ -224,7 +224,9 @@ export class FinishView implements Component {
 		keys.push(["esc", this.#options.finished ? "skip" : "cancel"]);
 		// The body scrolls between the header and the keys, which always show, keeping the selected item in view.
 		const [title = ""] = overlayHeader(paint, width, `finish ${this.#options.task}`);
-		const room = Math.max(3, this.#options.height() - 2 - 4);
+		const hints = keyHints(paint, width, keys);
+		// The frame, the title and the two rules besides the keys.
+		const room = Math.max(3, this.#options.height() - 2 - 3 - hints.length);
 		const first = body.findIndex((each) => each.item === this.#selected);
 		const last = body.findLastIndex((each) => each.item === this.#selected);
 		if (first !== -1 && first < this.#scroll) this.#scroll = first;
@@ -241,7 +243,7 @@ export class FinishView implements Component {
 			rule(above > 0 ? `↑ ${above} more` : ""),
 			...body.slice(above, above + room).map((each) => each.text),
 			rule(below > 0 ? `↓ ${below} more` : ""),
-			keyHints(paint, keys),
+			...hints,
 		].map((each) => truncateToWidth(each, width, ""));
 	}
 }

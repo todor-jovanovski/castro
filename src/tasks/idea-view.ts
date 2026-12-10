@@ -171,7 +171,7 @@ export class IdeaView implements Component {
 			paint.fg(subtle, `${this.#options.project ? `${this.#options.project} · ` : ""}${count} open`),
 		);
 		const keys = this.#closed
-			? keyHints(paint, [
+			? keyHints(paint, width, [
 					["o", "open again"],
 					["e", "edit"],
 					["x", "done"],
@@ -179,7 +179,7 @@ export class IdeaView implements Component {
 					["a", "open ones"],
 					["q", "close"],
 				])
-			: keyHints(paint, [
+			: keyHints(paint, width, [
 					["enter", "take up"],
 					["n", "new"],
 					["e", "edit"],
@@ -190,7 +190,7 @@ export class IdeaView implements Component {
 				]);
 		const footer = [
 			paint.fg(highlightMed, "─".repeat(width)),
-			...(this.#asker.render(paint, width) ?? [this.#notes.render(paint), keys]),
+			...(this.#asker.render(paint, width) ?? [...this.#notes.render(paint, width), ...keys]),
 		];
 		const room = Math.max(2, rows - header.length - footer.length);
 		let body: string[];

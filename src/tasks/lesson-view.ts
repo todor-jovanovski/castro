@@ -210,7 +210,11 @@ export class LessonView implements Component {
 			tokens > INDEX_TOKEN_CAP ? paint.fg(gold, `${budget}: merge or retire some`) : paint.fg(subtle, budget),
 		].join("");
 		const header = overlayHeader(paint, width, this.#retired ? "retired lessons" : "lessons", right);
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), this.#notes.render(paint), this.#keys(paint)];
+		const footer = [
+			paint.fg(highlightMed, "─".repeat(width)),
+			...this.#notes.render(paint, width),
+			...this.#keys(paint, width),
+		];
 		const room = Math.max(4, rows - header.length - footer.length);
 		const detailRoom = Math.max(3, Math.floor(room * DETAIL_SHARE));
 		const listRoom = Math.max(1, room - detailRoom - 1);
@@ -240,17 +244,17 @@ export class LessonView implements Component {
 		);
 	}
 
-	#keys(paint: Paint): string {
+	#keys(paint: Paint, width: number): string[] {
 		const lesson = this.selected;
 		if (this.#retired)
-			return keyHints(paint, [
+			return keyHints(paint, width, [
 				...(lesson ? ([["o", "restore"]] as const) : []),
 				...(lesson ? ([["e", "edit"]] as const) : []),
 				["a", "lessons"],
 				["q", "close"],
 			]);
 		if (lesson?.status === "proposed")
-			return keyHints(paint, [
+			return keyHints(paint, width, [
 				["enter", "accept"],
 				["e", "edit"],
 				["r", "reject"],
@@ -258,7 +262,7 @@ export class LessonView implements Component {
 				["q", "close"],
 			]);
 		if (lesson)
-			return keyHints(paint, [
+			return keyHints(paint, width, [
 				["e", "edit"],
 				["x", "retire"],
 				["space", "mark"],
@@ -266,7 +270,7 @@ export class LessonView implements Component {
 				["a", "retired"],
 				["q", "close"],
 			]);
-		return keyHints(paint, [
+		return keyHints(paint, width, [
 			["a", "retired"],
 			["q", "close"],
 		]);

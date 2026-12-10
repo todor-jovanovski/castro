@@ -67,6 +67,7 @@ The tag runs [release.yml](../.github/workflows/release.yml):
 
 `castro update` verifies that provenance against Sigstore's trust root before it installs a release, and `install.sh` checks the package and Node against the hashes written into it.
 When the suite fails on a tag, nothing is published: fix it on `main`, delete the tag (`git push --delete origin v<version>` and `git tag --delete v<version>`) and cut the release again; a run that failed after the suite can be run again from GitHub.
+A run whose jobs no runner took runs them again by itself, through the merge queue (below), and publishes once a runner is found.
 
 ## Upgrades
 
@@ -85,8 +86,10 @@ Proposing also closes the pull request of a component found at its newest versio
 
 `npm run upgrade -- <component>` does the same in your checkout, leaving the change for you to commit.
 
-[merge-queue.yml](../.github/workflows/merge-queue.yml) runs [merge-queue.ts](merge-queue.ts) after each push to `main`, after each CI run on the repository's own branches, and hourly, as the App too.
-`main` takes a pull request only once CI passed on a branch up to date with it, so each merge leaves the others behind: while none up to date is still being tested, the queue brings the oldest one behind `main` up to date, Dependabot's included, which starts CI on it, and it runs again CI's jobs that GitHub cancelled, as when it found no runner for them.
+[merge-queue.yml](../.github/workflows/merge-queue.yml) runs [merge-queue.ts](merge-queue.ts) after each push to `main`, after each CI run on the repository's own branches, after each release run, and hourly, as the App too.
+`main` takes a pull request only once CI passed on a branch up to date with it, so each merge leaves the others behind: while none up to date is still being tested, the queue brings the oldest one behind `main` up to date, Dependabot's included, which starts CI on it.
+It also runs again the jobs GitHub cancelled because no runner took them, a pull request's, `main`'s last CI run's and the last release's, up to 10 attempts of a run: GitHub says so in the job's annotations, and no runner and no step ran it.
+A job that failed, timed out or that someone cancelled leaves its run failed, for you.
 Once one has passed, the queue waits for it to merge itself, a few minutes at most, and moves on after it, since a merge that auto-merge makes with a workflow's own token, as Dependabot's are, starts no workflow.
 The hourly run is a fallback: GitHub runs scheduled workflows only now and then.
 One GitHub refuses to bring up to date, as when `main` changed a workflow since, which the App may not write, waits for you, or for Dependabot to rebase its own.

@@ -3,6 +3,7 @@
 // when you press Down in an empty message editor, or with /background.
 
 import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { keyHints } from "../tui/frame.ts";
 import { Frames, spinnerFrame } from "../tui/motion.ts";
 import type { Paint } from "../tui/palette.ts";
 import type { BackgroundCommand } from "./commands.ts";
@@ -131,7 +132,7 @@ export class BackgroundView implements Component {
 
 	#content(paint: Paint, width: number, rows: number): string[] {
 		const now = this.#now();
-		const { iris, subtle, muted, text, highlightMed, gold } = paint.colors;
+		const { iris, subtle, muted, highlightMed, gold } = paint.colors;
 		const running = this.#commands.filter((command) => command.state === "running").length;
 		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "background")}`;
 		const counted = paint.fg(subtle, `${running} running · ${this.#commands.length - running} ended`);
@@ -140,14 +141,17 @@ export class BackgroundView implements Component {
 			paint.fg(highlightMed, "─".repeat(width)),
 		];
 		const note = this.#note && now - this.#note.at < NOTE_MS ? this.#note.text : "";
-		const keys = [
-			["↑↓", "select"],
-			["s", "stop"],
-			["q", "close"],
-		]
-			.map(([key, what]) => `${paint.fg(text, key as string)} ${paint.fg(muted, what as string)}`)
-			.join(paint.fg(muted, " · "));
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), ` ${keys}${note ? `   ${paint.fg(gold, note)}` : ""}`];
+		const keys = keyHints(
+			paint,
+			width,
+			[
+				["↑↓", "select"],
+				["s", "stop"],
+				["q", "close"],
+			],
+			note ? paint.fg(gold, note) : "",
+		);
+		const footer = [paint.fg(highlightMed, "─".repeat(width)), ...keys];
 		const room = Math.max(3, Math.max(6, rows) - header.length - footer.length);
 		if (this.#commands.length === 0) {
 			const empty = [
