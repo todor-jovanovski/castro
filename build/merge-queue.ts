@@ -1,8 +1,10 @@
 // node build/merge-queue.ts: moves the queue of pull requests that merge themselves once CI passes (ADR-0021).
 // The rule on main has CI pass on a branch up to date with main, so each merge leaves the others behind. This brings the
 // oldest of them up to date, one at a time, as Castro's GitHub App, whose push starts CI on it, while none up to date
-// is still being tested; and it runs CI's jobs again that GitHub cancelled, as when it found no runner for them.
-// merge-queue.yml runs it after each push to main, after each CI run on the repository's own branches, and hourly.
+// is still being tested. It also runs again the jobs GitHub cancelled because no runner took them, a pull request's,
+// main's last CI run's and the last release's, so a release publishes and main passes once a runner is found; a job
+// that failed, timed out or that someone cancelled leaves its run failed.
+// merge-queue.yml runs it after each push to main, after each CI and release run, and hourly.
 // It uses Node's built-ins alone, and gh with the App's token.
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -30,10 +32,38 @@ export interface QueueGithub {
 	/** Its required checks, or undefined while none is reported. */
 	requiredChecks(pull: QueuedPullRequest): Check[] | undefined;
 	committedAt(commit: string): Date;
+	/** The last run of CI for a push to main, and the last run of the Release workflow. */
+	watchedRuns(): WatchedRun[];
+	/** The jobs of a run's latest attempt. */
+	jobs(run: string): Job[];
+	/** What a job's annotations say. */
+	annotations(job: number): string[];
 	rerunFailedJobs(run: string): void;
 	/** Merges main into its branch; throws why GitHub refused. */
 	updateBranch(pull: QueuedPullRequest): void;
 }
+
+export interface WatchedRun {
+	id: string;
+	/** What it is, as "CI on main" or "the release of v0.4.0". */
+	name: string;
+	completed: boolean;
+}
+
+export interface Job {
+	id: number;
+	name: string;
+	/** As GitHub gives it: success, failure, cancelled, skipped and the like, or null while it is to run. */
+	conclusion: string | null;
+	/** The runner that took it, empty if none did. */
+	runnerName: string;
+	steps: number;
+	/** The attempt of its run it belongs to. */
+	attempt: number;
+}
+
+/** The attempts a run gets at most, a job that finds no runner taking about 15 minutes to be cancelled. */
+export const MAX_ATTEMPTS = 10;
 
 const HOUR_MS = 60 * 60 * 1000;
 export const MERGE_POLL_MS = 15_000;
@@ -57,6 +87,7 @@ export async function advanceQueueThroughMerges(
 	sleep: (ms: number) => Promise<void>,
 	clock: () => Date = () => new Date(),
 ): Promise<void> {
+	for (const said of rerunWatchedRuns(github)) report(said);
 	let step = advanceQueue(github, clock());
 	report(step.said);
 	for (let waited = 0; step.merging !== undefined && waited < MERGE_WAIT_MS; waited += MERGE_POLL_MS) {
@@ -88,9 +119,65 @@ export function advanceQueue(github: QueueGithub, now: Date = new Date()): Queue
 	return { said: "No pull request waits to be brought up to date with main." };
 }
 
+/** Runs again the jobs of main's last CI run and of the last release that GitHub cancelled because no runner took them. */
+export function rerunWatchedRuns(github: QueueGithub): string[] {
+	const said: string[] = [];
+	for (const run of github.watchedRuns().filter((watched) => watched.completed)) {
+		try {
+			const outcome = outcomeOf(github, run.id);
+			if (outcome.kind !== "runnerless") continue;
+			if (outcome.attempt >= MAX_ATTEMPTS) {
+				said.push(`No runner took ${run.name}'s jobs in ${outcome.attempt} attempts; running them again is yours.`);
+				continue;
+			}
+			github.rerunFailedJobs(run.id);
+			said.push(`Ran ${run.name}'s jobs again that no runner took: ${outcome.jobs.join(", ")}.`);
+		} catch (error) {
+			// As when GitHub refuses to run it again: the next watched run and the queue of pull requests go on.
+			console.error(`Could not run ${run.name}'s jobs again: ${(error as Error).message}`);
+		}
+	}
+	return said;
+}
+
 /**
- * What an up-to-date pull request holds the queue for, if anything: CI about to start or running on it, jobs GitHub
- * cancelled, which run again, or a pass auto-merge acts on; one that failed, or that CI never came to, holds nothing.
+ * What became of a run's latest attempt: jobs still to run, none that did not pass, some GitHub cancelled because no
+ * runner took them and none else, or ones that failed, timed out or that someone cancelled.
+ */
+type Outcome =
+	| { kind: "unfinished" }
+	| { kind: "passed" }
+	| { kind: "runnerless"; jobs: string[]; attempt: number }
+	| { kind: "failed" };
+
+const PASSED = new Set(["success", "skipped", "neutral"]);
+
+function outcomeOf(github: QueueGithub, run: string): Outcome {
+	const jobs = github.jobs(run);
+	if (jobs.some((job) => job.conclusion === null)) return { kind: "unfinished" };
+	const notPassed = jobs.filter((job) => !PASSED.has(job.conclusion as string));
+	if (notPassed.length === 0) return { kind: "passed" };
+	if (!notPassed.every((job) => foundNoRunner(github, job))) return { kind: "failed" };
+	return {
+		kind: "runnerless",
+		jobs: notPassed.map((job) => job.name),
+		attempt: Math.max(...jobs.map((job) => job.attempt)),
+	};
+}
+
+/** Whether GitHub cancelled a job because no runner took it: none did, it ran no step, and GitHub says so. */
+function foundNoRunner(github: QueueGithub, job: Job): boolean {
+	return (
+		job.conclusion === "cancelled" &&
+		job.runnerName === "" &&
+		job.steps === 0 &&
+		github.annotations(job.id).some((message) => /\bnot acquired by Runner\b/i.test(message))
+	);
+}
+
+/**
+ * What an up-to-date pull request holds the queue for, if anything: CI about to start or running on it, jobs no runner
+ * took, which run again, or a pass auto-merge acts on; one that failed, or that CI never came to, holds nothing.
  */
 function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueStep | undefined {
 	const checks = github.requiredChecks(pull);
@@ -106,8 +193,16 @@ function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueSt
 	const cancelled = checks.filter((check) => check.bucket === "cancel");
 	if (cancelled.length > 0) {
 		const runs = [...new Set(cancelled.map((check) => /\/actions\/runs\/(\d+)\//.exec(check.link)?.[1]))];
-		for (const run of runs.filter((id): id is string => id !== undefined)) github.rerunFailedJobs(run);
-		return { said: `Ran #${pull.number}'s cancelled jobs again: ${cancelled.map((check) => check.name).join(", ")}.` };
+		const ranAgain: string[] = [];
+		for (const run of runs.filter((id): id is string => id !== undefined)) {
+			const outcome = outcomeOf(github, run);
+			if (outcome.kind === "unfinished") return { said: `#${pull.number} is being tested; the queue waits.` };
+			if (outcome.kind !== "runnerless" || outcome.attempt >= MAX_ATTEMPTS) continue;
+			github.rerunFailedJobs(run);
+			ranAgain.push(...outcome.jobs);
+		}
+		if (ranAgain.length === 0) return undefined;
+		return { said: `Ran #${pull.number}'s jobs again that no runner took: ${ranAgain.join(", ")}.` };
 	}
 	const passed = checks.every((check) => check.bucket === "pass" || check.bucket === "skipping");
 	const latest = Math.max(...checks.map((check) => Date.parse(check.completedAt) || 0));
@@ -154,6 +249,25 @@ function ghGithub(): QueueGithub {
 				gh<{ commit: { committer: { date: string } } }>("api", `repos/{owner}/{repo}/commits/${commit}`).commit
 					.committer.date,
 			),
+		watchedRuns: () => [
+			...lastRun("ci.yml", "--branch", "main", "--event", "push").map((run) => ({ ...run, name: "CI on main" })),
+			...lastRun("release.yml").map((run) => ({ ...run, name: `the release of ${run.headBranch}` })),
+		],
+		jobs: (run) =>
+			gh<{ jobs: GithubJob[] }>("api", `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`).jobs.map(
+				(job) => ({
+					id: job.id,
+					name: job.name,
+					conclusion: job.conclusion,
+					runnerName: job.runner_name ?? "",
+					steps: job.steps?.length ?? 0,
+					attempt: job.run_attempt,
+				}),
+			),
+		annotations: (job) =>
+			gh<{ message: string }[]>("api", `repos/{owner}/{repo}/check-runs/${job}/annotations`).map(
+				(annotation) => annotation.message,
+			),
 		rerunFailedJobs: (id) => {
 			ghText("run", "rerun", id, "--failed");
 		},
@@ -161,6 +275,30 @@ function ghGithub(): QueueGithub {
 			ghText("pr", "update-branch", String(pull.number));
 		},
 	};
+}
+
+interface GithubJob {
+	id: number;
+	name: string;
+	conclusion: string | null;
+	runner_name: string | null;
+	steps?: unknown[];
+	run_attempt: number;
+}
+
+/** A workflow's last run, of those the filters pick, if it has one. */
+function lastRun(workflow: string, ...filters: string[]): { id: string; completed: boolean; headBranch: string }[] {
+	return gh<{ databaseId: number; status: string; headBranch: string }[]>(
+		"run",
+		"list",
+		"--workflow",
+		workflow,
+		...filters,
+		"--limit",
+		"1",
+		"--json",
+		"databaseId,status,headBranch",
+	).map((run) => ({ id: String(run.databaseId), completed: run.status === "completed", headBranch: run.headBranch }));
 }
 
 function run(command: string, args: string[]) {
