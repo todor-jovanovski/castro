@@ -1,18 +1,19 @@
 # The queue of pull requests that merge themselves once CI passes (ADR-0021): the rule on main has CI pass on a branch
 # up to date with it, so build/merge-queue.ts brings the oldest one behind main up to date, one at a time, as Castro's
-# GitHub App, whose push starts CI on it, and runs CI's jobs again that GitHub cancelled. It runs after each push to
-# main, which the App's merges start, and after each CI run on the repository's own branches, which ends the test a
-# pull request held the queue for, and from which it waits for a pull request that passed to merge, since merges that
-# auto-merge makes with a workflow's own token, as Dependabot's are, start nothing. The hourly run is a fallback, as
-# GitHub runs scheduled workflows only now and then.
+# GitHub App, whose push starts CI on it, and runs again the jobs GitHub cancelled because no runner took them, a pull
+# request's, main's last CI run's and the last release's. It runs after each push to main, which the App's merges
+# start, after each CI run on the repository's own branches, which ends the test a pull request held the queue for, and
+# from which it waits for a pull request that passed to merge, since merges that auto-merge makes with a workflow's own
+# token, as Dependabot's are, start nothing, and after each release run. The hourly run is a fallback, as GitHub runs
+# scheduled workflows only now and then.
 name: Merge queue
 
 on:
   push:
     branches: [main]
-  # Runs main's merge-queue.ts, which reads nothing of the CI run that started it.
+  # Runs main's merge-queue.ts, which reads nothing of the run that started it.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI]
+    workflows: [CI, Release]
     types: [completed]
   schedule:
     - cron: "41 * * * *"
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   advance:
     name: advance
-    # CI on forks' pull requests leaves the queue alone, which holds only the repository's own branches.
+    # CI on forks' pull requests leaves the queue alone, which holds only the repository's own branches and runs.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,8 +45,8 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: write # brings a pull request's branch up to date with main
           permission-pull-requests: write
-          permission-actions: write # runs cancelled jobs again
-          permission-checks: read # reads the pull request's checks
+          permission-actions: write # runs again the jobs no runner took
+          permission-checks: read # reads the pull request's checks, and the annotations that say no runner took a job
           permission-statuses: read
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
