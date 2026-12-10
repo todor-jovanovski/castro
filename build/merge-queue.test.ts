@@ -3,10 +3,14 @@ import {
 	advanceQueue,
 	advanceQueueThroughMerges,
 	type Check,
+	type Job,
+	MAX_ATTEMPTS,
 	MERGE_POLL_MS,
 	MERGE_WAIT_MS,
 	type QueuedPullRequest,
 	type QueueGithub,
+	rerunWatchedRuns,
+	type WatchedRun,
 } from "./merge-queue.ts";
 
 const NOW = new Date("2026-12-03T12:00:00Z");
@@ -27,17 +31,54 @@ const check = (bucket: string, completedMinutesAgo = 5, run = "100"): Check => (
 	completedAt: bucket === "pending" ? "0001-01-01T00:00:00Z" : minutesAgo(completedMinutesAgo),
 });
 
-/** GitHub with these pull requests in the queue, recording what the queue does. */
-function github(pulls: Pull[]): QueueGithub & { did: string[] } {
+const NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts";
+
+/** A job of a run's attempt, as it ended. */
+const job = (
+	name: string,
+	conclusion: string | null,
+	rest: Partial<Job> & { annotations?: string[] } = {},
+): Job & { annotations?: string[] } => ({
+	id: 0,
+	name,
+	conclusion,
+	runnerName: conclusion === "skipped" ? "" : "GitHub Actions 1000002071",
+	steps: conclusion === "skipped" ? 0 : 9,
+	attempt: 1,
+	...rest,
+});
+
+/** A job GitHub cancelled because no runner took it. */
+const runnerless = (name: string, attempt = 1) =>
+	job(name, "cancelled", { runnerName: "", steps: 0, attempt, annotations: [NOT_ACQUIRED] });
+
+interface Runs {
+	/** The jobs of each run's latest attempt, by its id. */
+	jobs?: Record<string, (Job & { annotations?: string[] })[]>;
+	watched?: WatchedRun[];
+	/** The runs GitHub refuses to run again, with why. */
+	refusesRerun?: Record<string, string>;
+}
+
+/** GitHub with these pull requests in the queue and these runs, recording what the queue does. */
+function github(pulls: Pull[], runs: Runs = {}): QueueGithub & { did: string[] } {
 	const did: string[] = [];
 	const find = (pull: QueuedPullRequest) => pulls.find((candidate) => candidate.number === pull.number) as Pull;
+	const jobs = Object.values(runs.jobs ?? {})
+		.flat()
+		.map((each, index) => Object.assign(each, { id: index + 1 }));
 	return {
 		did,
 		queued: () => pulls.map(({ number, createdAt, headRefOid }) => ({ number, createdAt, headRefOid })),
 		behind: (pull) => find(pull).behind ?? false,
 		requiredChecks: (pull) => find(pull).checks,
 		committedAt: (commit) => new Date(pulls.find((pull) => pull.headRefOid === commit)?.committedAt ?? minutesAgo(600)),
+		watchedRuns: () => runs.watched ?? [],
+		jobs: (run) => runs.jobs?.[run] ?? [],
+		annotations: (id) => jobs.find((each) => each.id === id)?.annotations ?? [],
 		rerunFailedJobs: (run) => {
+			const refusal = runs.refusesRerun?.[run];
+			if (refusal) throw new Error(refusal);
 			did.push(`rerun ${run}`);
 		},
 		updateBranch: (pull) => {
@@ -78,13 +119,116 @@ describe("the merge queue", () => {
 		}
 	});
 
-	it("runs the jobs GitHub cancelled again, once per run", () => {
-		const queue = github([
-			pull(5, 10, { checks: [check("cancel", 5, "7"), check("cancel", 5, "7"), check("pass", 5, "8")] }),
-			pull(1, 60, { behind: true }),
-		]);
-		expect(advanceQueue(queue, NOW).said).toBe("Ran #5's cancelled jobs again: check (cancel), check (cancel).");
+	it("runs the jobs again that no runner took, once per run", () => {
+		const queue = github(
+			[
+				pull(5, 10, { checks: [check("cancel", 5, "7"), check("cancel", 5, "7"), check("pass", 5, "8")] }),
+				pull(1, 60, { behind: true }),
+			],
+			{
+				jobs: {
+					"7": [runnerless("end-to-end", 2), runnerless("check (macos-15)", 2), job("check (intel)", "success")],
+				},
+			},
+		);
+		expect(advanceQueue(queue, NOW).said).toBe(
+			"Ran #5's jobs again that no runner took: end-to-end, check (macos-15).",
+		);
 		expect(queue.did).toEqual(["rerun 7"]);
+	});
+
+	it("waits for a run whose jobs no runner took while others in it still run", () => {
+		const queue = github([pull(5, 10, { checks: [check("cancel", 5, "7")] }), pull(1, 60, { behind: true })], {
+			jobs: { "7": [runnerless("end-to-end"), job("lint", null)] },
+		});
+		expect(advanceQueue(queue, NOW).said).toBe("#5 is being tested; the queue waits.");
+		expect(queue.did).toEqual([]);
+	});
+
+	it("takes a job cancelled otherwise for a failure, running nothing again", () => {
+		for (const jobs of [
+			// Cancelled by someone, or timed out, on a runner that took it.
+			[job("end-to-end", "cancelled")],
+			// Cancelled by someone while it waited for a runner.
+			[job("end-to-end", "cancelled", { runnerName: "", steps: 0, annotations: ["The operation was canceled."] })],
+			// No runner took one, but another failed.
+			[runnerless("end-to-end"), job("check (macos-15)", "failure")],
+			// No runner took it in any of its attempts.
+			[runnerless("end-to-end", MAX_ATTEMPTS)],
+		]) {
+			const queue = github([pull(5, 10, { checks: [check("cancel", 5, "7")] }), pull(1, 60, { behind: true })], {
+				jobs: { "7": jobs },
+			});
+			expect(advanceQueue(queue, NOW).said).toBe("Brought #1 up to date with main; CI runs on it now.");
+			expect(queue.did).toEqual(["update #1"]);
+		}
+	});
+
+	it("runs main's last CI run's and the last release's jobs again that no runner took", () => {
+		const queue = github([], {
+			watched: [
+				{ id: "20", name: "CI on main", completed: true },
+				{ id: "21", name: "the release of v0.4.0", completed: true },
+			],
+			jobs: {
+				"20": [runnerless("end-to-end"), job("check (macos-15)", "success")],
+				"21": [
+					runnerless("check / end-to-end", 3),
+					job("check / check (macos-15)", "success", { attempt: 3 }),
+					job("write the release's files", "skipped", { attempt: 3 }),
+					job("attest and publish", "skipped", { attempt: 3 }),
+				],
+			},
+		});
+		expect(rerunWatchedRuns(queue)).toEqual([
+			"Ran CI on main's jobs again that no runner took: end-to-end.",
+			"Ran the release of v0.4.0's jobs again that no runner took: check / end-to-end.",
+		]);
+		expect(queue.did).toEqual(["rerun 20", "rerun 21"]);
+	});
+
+	it("leaves main's and the release's runs that run, passed, failed or found no runner in every attempt", () => {
+		const queue = github([], {
+			watched: [
+				{ id: "20", name: "CI on main", completed: false },
+				{ id: "21", name: "the release of v0.4.0", completed: true },
+				{ id: "22", name: "the release of v0.4.1", completed: true },
+				{ id: "23", name: "the release of v0.4.2", completed: true },
+			],
+			jobs: {
+				"20": [runnerless("end-to-end"), job("check (macos-15)", null)],
+				"21": [job("check", "success"), job("attest and publish", "success")],
+				"22": [runnerless("end-to-end"), job("check", "failure"), job("attest and publish", "skipped")],
+				"23": [runnerless("end-to-end", MAX_ATTEMPTS), job("check", "success", { attempt: MAX_ATTEMPTS })],
+			},
+		});
+		expect(rerunWatchedRuns(queue)).toEqual([
+			`No runner took the release of v0.4.2's jobs in ${MAX_ATTEMPTS} attempts; running them again is yours.`,
+		]);
+		expect(queue.did).toEqual([]);
+	});
+
+	it("runs main's and the release's jobs again before it moves the queue, which goes on if GitHub refuses one", async () => {
+		const queue = github([pull(1, 60, { behind: true })], {
+			watched: [
+				{ id: "20", name: "CI on main", completed: true },
+				{ id: "21", name: "the release of v0.4.0", completed: true },
+			],
+			jobs: { "20": [runnerless("end-to-end")], "21": [runnerless("check / end-to-end")] },
+			refusesRerun: { "20": "run 20 cannot be rerun; its workflow file may be broken" },
+		});
+		const said: string[] = [];
+		await advanceQueueThroughMerges(
+			queue,
+			(line) => said.push(line),
+			async () => {},
+			() => NOW,
+		);
+		expect(said).toEqual([
+			"Ran the release of v0.4.0's jobs again that no runner took: check / end-to-end.",
+			"Brought #1 up to date with main; CI runs on it now.",
+		]);
+		expect(queue.did).toEqual(["rerun 21", "update #1"]);
 	});
 
 	it("passes over one that failed, one CI never came to and one that passed long ago without merging", () => {
