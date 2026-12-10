@@ -242,7 +242,7 @@ describe("the agent and the editor", () => {
 		}
 	});
 
-	test("a proposed edit you change in the editor is made as you leave it, and the agent is told so", async ({
+	test("a proposed edit you change in the editor is made as you leave it, and one you reject there is not", async ({
 		sandbox,
 	}) => {
 		const env = await install(sandbox);
@@ -250,6 +250,7 @@ describe("the agent and the editor", () => {
 		writeFileSync(app, "first line\nsecond line\n");
 		const model = scriptedModel(sandbox, [
 			{ toolCalls: [{ name: "edit", arguments: { path: "app.txt", edits: [{ oldText: "first", newText: "1st" }] } }] },
+			{ toolCalls: [{ name: "edit", arguments: { path: "app.txt", edits: [{ oldText: "second", newText: "2nd" }] } }] },
 			{ text: "Took yours." },
 		]);
 		const castro = join(sandbox.home, ".local", "bin", "castro");
@@ -282,13 +283,29 @@ describe("the agent and the editor", () => {
 				[opened?.buffer],
 			]);
 			agent.write("\r");
+			// Answered, the edit is gone from the editor.
+			await eventually(
+				() => connected.request("nvim_exec_lua", ["return require('castro.proposed_edit').current() == nil", []]),
+				(gone) => gone === true,
+			);
+			expect(readFileSync(app, "utf8")).toBe("the first line\nsecond line\n");
+
+			// The next one is answered in the editor, which gives the agent what you say there.
+			await agent.waitForScreen("2nd", 30_000);
+			agent.write("e");
+			await eventually(
+				() => connected.request<unknown>("nvim_exec_lua", ["return require('castro.proposed_edit').current()", []]),
+				(edit) => edit !== null,
+				60_000,
+			);
+			await editor.request("nvim_command", ["CastroReject Leave the second line"]);
 			await agent.waitForScreen("Took yours.", 30_000);
 			expect(readFileSync(app, "utf8")).toBe("the first line\nsecond line\n");
 			const [file] = globSync("sessions/**/*.jsonl", { cwd: sandbox.agentDir });
 			const told = readFileSync(join(sandbox.agentDir, file ?? ""), "utf8");
 			expect(told).toContain("The user changed this edit before accepting it, so app.txt changed as follows instead:");
 			expect(told).toContain("+the first line");
-			// Answered, the edit is gone from the editor.
+			expect(told).toContain("The user rejected this edit, so app.txt is unchanged. They said: Leave the second line");
 			expect(
 				await editor.request("nvim_exec_lua", ["return require('castro.proposed_edit').current() == nil", []]),
 			).toBe(true);

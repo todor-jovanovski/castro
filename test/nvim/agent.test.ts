@@ -1,10 +1,10 @@
 // The agent's connection to its workspace's editor server (ADR-0020), driven through Castro's own EditorLink against a
-// real editor server: where you are, pushed as it changes; what you send from the editor; and the editor tools,
-// answered by a real vtsls.
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+// real editor server: where you are, pushed as it changes; what you send from the editor; your answers to proposed
+// edits given there; and the editor tools, answered by a real vtsls.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { EditorLink, type SentFromEditor } from "../../src/agent/editor-link.ts";
+import { type EditAnswerFromEditor, EditorLink, type SentFromEditor } from "../../src/agent/editor-link.ts";
 import type { FileDiagnostics, FoundLocations } from "../../src/agent/editor-tools.ts";
 import type { EditorState } from "../../src/agent/location-line.ts";
 import { type EditorConnection, EditorRequestAbandonedError } from "../../src/editor/rpc.ts";
@@ -18,6 +18,7 @@ interface Agent {
 	link: EditorLink;
 	states: (EditorState | undefined)[];
 	sent: SentFromEditor[];
+	answers: EditAnswerFromEditor[];
 	/** Waits until a state satisfies done, and returns it. */
 	state(done: (state: EditorState | undefined) => boolean): Promise<EditorState | undefined>;
 }
@@ -38,6 +39,7 @@ const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
 		editorServer.recordAsWorkspaceEditorServer();
 		const states: (EditorState | undefined)[] = [];
 		const sent: SentFromEditor[] = [];
+		const answers: EditAnswerFromEditor[] = [];
 		const link = new EditorLink({
 			workspace: editorServer.workspace,
 			home: editorServer.home,
@@ -46,6 +48,7 @@ const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
 			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
 			onState: (state) => states.push(state),
 			onSend: (what) => sent.push(what),
+			onEditAnswer: (answer) => answers.push(answer),
 		});
 		link.start();
 		await eventually(
@@ -56,6 +59,7 @@ const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
 			link,
 			states,
 			sent,
+			answers,
 			state: (done) =>
 				eventually(
 					() => states.at(-1),
@@ -86,6 +90,7 @@ describe("the agent's connection", () => {
 			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
 			onState: () => {},
 			onSend: () => {},
+			onEditAnswer: () => {},
 		});
 		try {
 			link.start();
@@ -203,6 +208,66 @@ describe("sending from the editor", () => {
 				text: "const b: number = 'x';",
 			},
 		]);
+	});
+});
+
+describe("answering a proposed edit in the editor", () => {
+	test("gives the agent that proposed it your answer, after what you left on the right is written", async ({
+		editorServer,
+		agent,
+		screen,
+	}) => {
+		await screen.request("nvim_exec_lua", [
+			"_G.said = {} vim.notify = function(message) table.insert(_G.said, message) end",
+			[],
+		]);
+		const notes = join(editorServer.home, "notes.txt");
+		writeFileSync(notes, "one\ntwo\n");
+		mkdirSync(join(editorServer.home, "edits"));
+		const file = join(editorServer.home, "edits", "notes.txt");
+		writeFileSync(file, "one\nTWO\n");
+		const open = (pid: number) =>
+			screen.request("nvim_exec_lua", [
+				"require('castro.proposed_edit').open(...)",
+				[{ path: notes, file, left: notes, shown: "notes.txt", agent: pid }],
+			]);
+		const said = () => screen.request<string[]>("nvim_exec_lua", ["return _G.said", []]);
+		const answered = (count: number) =>
+			eventually(
+				() => agent.answers,
+				(answers) => answers.length >= count,
+			);
+
+		await open(process.pid);
+		const right = await screen.request<number>("nvim_exec_lua", [
+			"return require('castro.proposed_edit').current().buffer",
+			[],
+		]);
+		await screen.request("nvim_buf_set_lines", [right, 1, 2, true, ["Two"]]);
+		await screen.request("nvim_exec_lua", ["require('castro.actions').run('accept-edit')", []]);
+		expect((await answered(1))[0]).toEqual({ file, accept: true });
+		expect(readFileSync(file, "utf8")).toBe("one\nTwo\n");
+
+		await screen.request("nvim_command", ["CastroReject Keep it in capitals"]);
+		expect((await answered(2))[1]).toEqual({ file, reject: "Keep it in capitals" });
+		// Asked what the agent should do instead, where the command says nothing; nothing goes when you cancel.
+		await screen.request("nvim_exec_lua", ["vim.ui.input = function(_, done) done('  Shorter  ') end", []]);
+		await screen.request("nvim_exec_lua", ["require('castro.actions').run('reject-edit')", []]);
+		expect((await answered(3))[2]).toEqual({ file, reject: "Shorter" });
+		await screen.request("nvim_exec_lua", ["vim.ui.input = function(_, done) done(nil) end", []]);
+		await screen.request("nvim_command", ["CastroReject"]);
+
+		// Outside its tab, and from an agent that is not connected, it says so and gives nothing.
+		await screen.request("nvim_command", ["tabnew"]);
+		await screen.request("nvim_command", ["CastroAccept"]);
+		expect(await said()).toContain("No proposed edit of the agent's is open in this tab");
+		await open(1);
+		await screen.request("nvim_command", ["CastroAccept"]);
+		expect(await said()).toContain(
+			"The agent that proposed this edit is not connected to this editor; answer it in the agent",
+		);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(agent.answers).toHaveLength(3);
 	});
 });
 

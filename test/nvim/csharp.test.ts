@@ -147,6 +147,7 @@ function agentOf(server: TestEditorServer): EditorLink {
 		runtime: () => ({ home: server.home }) as EditorServerRuntime,
 		onState: () => {},
 		onSend: () => {},
+		onEditAnswer: () => {},
 	});
 }
 

@@ -50,6 +50,17 @@ describe("the proposed edit's dialog", () => {
 		expect(choices).toEqual([{ reject: "Use b" }]);
 	});
 
+	test("takes your answer given in the editor, once, leaving what you were typing", () => {
+		const { view, choices, screen } = dialog(() => "x\n");
+		view.handleInput("n");
+		for (const key of "Use") view.handleInput(key);
+		view.answer({ accept: true });
+		expect(screen()).not.toContain("What should the agent do instead?");
+		view.answer({ reject: "late" });
+		view.handleInput("\r");
+		expect(choices).toEqual([{ accept: true }]);
+	});
+
 	test("stops the turn on esc", () => {
 		const { view, choices } = dialog(() => "x\n");
 		view.handleInput("\x1b");

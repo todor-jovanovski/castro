@@ -1,8 +1,9 @@
 // Each agent's one connection to its workspace's editor server (ADR-0020): the editor server of the workspace its
 // session's folder is in, as castro editor run in that folder would use. The agent connects whenever that editor
 // server runs, watching for one to start and never starting one for that alone, and registers there, with its herdr
-// pane. Over the connection the editor server pushes your location and delivers what you send from the editor, and
-// the agent's editor tools make their requests, starting the editor server when there is none.
+// pane. Over the connection the editor server pushes your location, delivers what you send from the editor and your
+// answers to proposed edits given there, and the agent's editor tools make their requests, starting the editor server
+// when there is none.
 import { unwatchFile, watchFile } from "node:fs";
 import { EditorConnection, EditorRequestAbandonedError } from "../editor/rpc.ts";
 import {
@@ -42,6 +43,9 @@ export interface SentDiagnostic {
 	/** The text of its line. */
 	text: string;
 }
+
+/** Your answer to one of the agent's proposed edits, given in the editor (nvim/lua/castro/proposed_edit.lua). */
+export type EditAnswerFromEditor = { file: string } & ({ accept: true } | { reject: string });
 
 /** The C# solutions the editor server asks the agent to choose from. */
 export interface SolutionQuestion {
@@ -90,6 +94,8 @@ export interface EditorLinkOptions {
 	/** Where you are, as the editor server pushes it, or undefined while no editor server is connected. */
 	onState: (state: EditorState | undefined) => void;
 	onSend: (sent: SentFromEditor) => void;
+	/** Your answer to a proposed edit open in the editor, given there. */
+	onEditAnswer: (answer: EditAnswerFromEditor) => void;
 }
 
 /** How long an editor server may take to answer before the agent says it may be busy, as a claim allows. */
@@ -395,6 +401,9 @@ export class EditorLink {
 			if (this.#connection === connection) this.#options.onState(state as EditorState);
 		});
 		connection.onNotification("castro_send", ([sent]) => this.#options.onSend(sent as SentFromEditor));
+		connection.onNotification("castro_proposed_edit", ([answer]) =>
+			this.#options.onEditAnswer(answer as EditAnswerFromEditor),
+		);
 		connection.onNotification("castro_request", ([id, message]) =>
 			this.#requests.get(id as number)?.answer(message as RequestMessage),
 		);

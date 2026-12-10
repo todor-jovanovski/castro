@@ -350,6 +350,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
 - "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
   A dialog in the agent shows its diff; one key opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
+  You answer it in the dialog or in the editor, with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
   The status line shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
 
 ## Running and debugging

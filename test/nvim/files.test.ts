@@ -25,6 +25,7 @@ const test = base.extend<{ tools: Tools; screen: EditorConnection }>({
 			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
 			onState: () => undefined,
 			onSend: () => undefined,
+			onEditAnswer: () => {},
 		});
 		await use(fileTools(editorServer.home, { link: () => link, autoResizeImages: () => true }));
 		await link.stop();
