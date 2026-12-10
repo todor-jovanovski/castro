@@ -1,5 +1,6 @@
 // What accounts are called: a key from the environment or models.json after where it comes from, and a new login by
 // what its provider says of it, such as the domain of its email and its plan, so the usual login takes one Enter.
+// What the provider says also tells which of its accounts a login is, so a second login to one is never a new account.
 import type { Credential } from "@earendil-works/pi-ai";
 
 /** pi's label of a key models.json configures for a provider. */
@@ -34,10 +35,18 @@ const PERSONAL_DOMAINS = new Set([
 	"yandex.com",
 ]);
 
-/** What a provider says of a login: the email it is for and its plan, when it says. */
+/** What a provider says of a login: the email it is for, its plan, and which of its accounts it is, when it says. */
 export interface LoginFacts {
 	email?: string;
 	plan?: string;
+	/** The same for every login to one account and plan, and different for any other, such as a team's plan. */
+	identity?: string;
+}
+
+/** Joins the ids a provider gives a login's user and its plan's organization, either of which may be missing. */
+function identityOf(user: unknown, organization: unknown): string | undefined {
+	if (typeof user !== "string" || !user) return undefined;
+	return typeof organization === "string" && organization ? `${user}/${organization}` : user;
 }
 
 /** A name for a new login: the email's domain, or "personal", and the plan, as company-max; else the provider's id. */
@@ -74,14 +83,15 @@ async function anthropicFacts(token: string, userAgent: string, fetcher: typeof 
 	});
 	if (!response.ok) return {};
 	const body = (await response.json()) as {
-		account?: { email_address?: unknown; email?: unknown };
-		organization?: { organization_type?: unknown };
+		account?: { uuid?: unknown; email_address?: unknown; email?: unknown };
+		organization?: { uuid?: unknown; organization_type?: unknown };
 	};
 	const email = body.account?.email_address ?? body.account?.email;
 	const plan = body.organization?.organization_type;
 	return {
 		email: typeof email === "string" ? email : undefined,
 		plan: typeof plan === "string" ? plan : undefined,
+		identity: identityOf(body.account?.uuid, body.organization?.uuid),
 	};
 }
 
@@ -89,14 +99,17 @@ async function anthropicFacts(token: string, userAgent: string, fetcher: typeof 
 function codexFacts(token: string): LoginFacts {
 	const claims = jwtClaims(token);
 	const profile = claims?.["https://api.openai.com/profile"] as { email?: unknown } | undefined;
-	const auth = claims?.["https://api.openai.com/auth"] as { chatgpt_plan_type?: unknown } | undefined;
+	const auth = claims?.["https://api.openai.com/auth"] as
+		| { chatgpt_plan_type?: unknown; chatgpt_user_id?: unknown; user_id?: unknown; chatgpt_account_id?: unknown }
+		| undefined;
 	return {
 		email: typeof profile?.email === "string" ? profile.email : undefined,
 		plan: typeof auth?.chatgpt_plan_type === "string" ? auth.chatgpt_plan_type : undefined,
+		identity: identityOf(auth?.chatgpt_user_id ?? auth?.user_id, auth?.chatgpt_account_id),
 	};
 }
 
-/** What the provider says of a new login, for its suggested name; nothing when it says nothing, or cannot be asked. */
+/** What the provider says of a login, for a new one's name and to tell which account it is; nothing when it says nothing, or cannot be asked. */
 export async function loginFacts(
 	provider: string,
 	credential: Credential,

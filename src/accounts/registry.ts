@@ -1,8 +1,9 @@
 // The accounts Castro manages (ADR-0024), in ~/.castro/accounts.json: each login's id, which never changes and which
 // sessions record as their model's provider, the provider it logs in to, and the name you chose, which the account
-// lists use. A login's credential lives in pi's auth.json under its id. Ids of accounts you logged out of are retired,
-// never given again, since old sessions name them. Keys from the environment or models.json are accounts too, which
-// Castro finds afresh in each process rather than keeps here.
+// lists use, and for a subscription login, which account at the provider it is, so logging in to it a second time
+// renews it rather than adding it again. A login's credential lives in pi's auth.json under its id. Ids of accounts you
+// logged out of are retired, never given again, since old sessions name them. Keys from the environment or models.json
+// are accounts too, which Castro finds afresh in each process rather than keeps here.
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,6 +16,11 @@ export interface LoginAccount {
 	/** The provider it logs in to, as anthropic. */
 	provider: string;
 	name: string;
+	/**
+	 * Which of the provider's accounts a subscription login is, as its provider said at login (LoginFacts), unknown
+	 * for one Castro could not ask about yet; a key is told by the key itself, which is never kept here.
+	 */
+	identity?: string;
 }
 
 export interface Registry {
@@ -30,10 +36,13 @@ export function registryFile(home: string = homedir()): string {
 	return join(home, ".castro", "accounts.json");
 }
 
-function isLoginAccount(value: unknown): value is LoginAccount {
-	if (typeof value !== "object" || value === null) return false;
-	const { id, provider, name } = value as Record<string, unknown>;
-	return typeof id === "string" && typeof provider === "string" && typeof name === "string" && !!id && !!name;
+function loginAccount(value: unknown): LoginAccount | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const { id, provider, name, identity } = value as Record<string, unknown>;
+	if (typeof id !== "string" || typeof provider !== "string" || typeof name !== "string" || !id || !name) {
+		return undefined;
+	}
+	return typeof identity === "string" && identity ? { id, provider, name, identity } : { id, provider, name };
 }
 
 /** The registry, or undefined before Castro first wrote it, as before account lists existed. */
@@ -47,7 +56,9 @@ export function readRegistry(home: string = homedir()): Registry | undefined {
 	}
 	const value = JSON.parse(text) as Partial<Record<keyof Registry, unknown>>;
 	return {
-		accounts: Array.isArray(value.accounts) ? value.accounts.filter(isLoginAccount) : [],
+		accounts: Array.isArray(value.accounts)
+			? value.accounts.map(loginAccount).filter((account) => account !== undefined)
+			: [],
 		retired: Array.isArray(value.retired) ? value.retired.filter((id) => typeof id === "string") : [],
 	};
 }

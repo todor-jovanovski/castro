@@ -101,6 +101,31 @@ describe("accounts", () => {
 		]);
 	});
 
+	test("/login says another account can be added, and a login to one you have adds none", async ({ sandbox }) => {
+		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
+		const agent = sandbox.startTerminal([...model.args], { env: model.env });
+		try {
+			await agent.waitForScreen("ctx", 30_000);
+			agent.write("/login\r");
+			await agent.waitForScreen("Where you have an account");
+			agent.write("castro-test");
+			await agent.waitForScreen("→ Castro test");
+			agent.write("\r");
+			await agent.waitForScreen("You have an account at Castro test");
+			agent.write("\x1b[B\r");
+			await agent.waitForScreen("Enter the Castro test key");
+			// The key the scripted model's account has already.
+			agent.write("scripted\r");
+			await agent.waitForScreen("That key is castro-test's", 15_000);
+		} finally {
+			agent.dispose();
+		}
+		const registry = JSON.parse(readFileSync(join(sandbox.home, ".castro", "accounts.json"), "utf8")) as {
+			accounts: unknown[];
+		};
+		expect(registry.accounts).toEqual([{ id: "castro-test", provider: "castro-test", name: "castro-test" }]);
+	});
+
 	test("/account renames an account in every list, and edits the list this folder uses", async ({ sandbox }) => {
 		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
