@@ -430,6 +430,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   A process makes only its folder's listed accounts usable, so the models of any other are offered nowhere; while `config.toml` cannot be read, no account is usable, since which are listed is unknown.
 - Castro manages several accounts at the same provider, each a provider of its own in pi, since pi keeps one login per provider name ([ADR-0024](adr/0024-each-account-is-a-provider-of-its-own.md)).
   Each has a name you choose at `/login`, which also asks which list it goes in, and `/account` renames accounts, logs them out and edits the current folder's list; `/logout` logs one out.
+  Which account a login is comes from what its provider says of it, or from the key itself, so a login to an account you have, as when the browser is still signed in to it, renews that account rather than adding it again.
   A provider's first login keeps pi's id of the provider, such as `anthropic`, and the others are numbered, such as `anthropic-2`, never reusing an id an account had.
   A login Castro did not make, as one `castro import` brings, joins the default list as you had it before lists existed.
 - A key from an environment variable or `models.json` is an account too, named after where it comes from, such as `ANTHROPIC_API_KEY` or `models.json: openrouter`, usable only where a list names it and never through pi's own provider for the service; a key no list names is told once as an agent starts.

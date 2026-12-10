@@ -38,6 +38,8 @@ Accounts come first, so that work code reaches only work's accounts from the sta
   A folder getting its first list holds only the new account, so choosing `~/projects/work` also keeps your personal account from work code; an existing list gets the account at its end.
   Always the default list was the alternative, but every project could use a work account until you listed it elsewhere; always the project's own folder was another, but each work repository would need its own list.
 - `/login` for a provider where you have an account asks whether to log in to that account again, as when its login expired, or to add another.
+  Which account a login is comes from what the provider says of it, its user and organization, or from the key itself: a login to an account you have renews it rather than adding it again, whichever you chose, and a subscription login to another account than the one you log in to again asks whether to add it instead.
+  The provider picker says so under its list, since pi's picker reads as configuring the one login a provider has.
 - `/account` manages accounts: every account with its provider, its kind (subscription or API key) and the lists that name it, where you rename one, log out, add it to or remove it from the current folder's list, and reorder that list.
   Renaming updates the lists that name it.
   No command, with lists edited by hand, was the alternative, but nothing would rename an account safely; `/login` doing it all was another, but logging in and managing are different things.

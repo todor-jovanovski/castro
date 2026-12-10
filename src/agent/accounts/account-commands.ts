@@ -1,11 +1,14 @@
 // /login, /logout and /account (docs/phase-3-plan.md step 1). /login asks which provider, then, where you have an
 // account there, whether to log in to it again or add another; it logs in with pi's own dialog, names a new account
-// after what the provider says of it, and asks which list it goes in. /account shows every account, with its provider,
-// its kind and the lists that name it, where you rename one, log it out, and edit the list this folder uses.
+// after what the provider says of it, and asks which list it goes in. A login to an account you have already renews
+// that account instead, whichever you chose, since the browser signs in to whichever account it is signed in to.
+// /account shows every account, with its provider, its kind and the lists that name it, where you rename one, log it
+// out, and edit the list this folder uses.
 import { homedir } from "node:os";
 import type { Credential, Provider, ProviderAuthInteraction } from "@earendil-works/pi-ai";
 import { type ExtensionContext, OAuthSelectorComponent } from "@earendil-works/pi-coding-agent";
-import { removeCredential, storeCredential } from "../../accounts/credentials.ts";
+import { Spacer, Text } from "@earendil-works/pi-tui";
+import { removeCredential, storeCredential, storedCredential } from "../../accounts/credentials.ts";
 import {
 	folderKey,
 	folderPath,
@@ -16,13 +19,23 @@ import {
 	withList,
 	withoutInLists,
 } from "../../accounts/lists.ts";
-import { freeName, nameIsFree, newAccountId, withAccountsLock, writeRegistry } from "../../accounts/registry.ts";
+import {
+	freeName,
+	type LoginAccount,
+	nameIsFree,
+	newAccountId,
+	withAccountsLock,
+	writeRegistry,
+} from "../../accounts/registry.ts";
 import { thisBuild } from "../../cli/version.ts";
 import { log } from "../../log.ts";
 import type { AccountsRuntime } from "./accounts-extension.ts";
 import type { AccountEntry } from "./accounts-state.ts";
 import { loginInDialog } from "./login-dialog.ts";
-import { loginFacts, suggestedName } from "./names.ts";
+import { type LoginFacts, loginFacts, suggestedName } from "./names.ts";
+
+/** Said under the providers, where you have an account, since pi's picker reads as configuring a provider's one login. */
+const LOGIN_HINT = "Where you have an account, you choose next whether to log in to it again or add another.";
 
 type LoginOption = ConstructorParameters<typeof OAuthSelectorComponent>[1][number];
 type AuthType = LoginOption["authType"];
@@ -82,7 +95,7 @@ async function chooseLogin(
 	const named = options.filter((option) => option.id.toLowerCase() === wanted || option.name.toLowerCase() === wanted);
 	const only = named.length === 1 ? named[0] : undefined;
 	if (only) return { provider: only.id, authType: only.authType };
-	return ctx.ui.custom<{ provider: string; authType: AuthType } | undefined>((tui, _theme, _keybindings, done) => {
+	return ctx.ui.custom<{ provider: string; authType: AuthType } | undefined>((tui, theme, _keybindings, done) => {
 		const selector = new OAuthSelectorComponent(
 			"login",
 			options,
@@ -91,6 +104,10 @@ async function chooseLogin(
 			typed || undefined,
 			tui,
 		);
+		// Above the picker's bottom border, its last part.
+		if (options.some((option) => option.status)) {
+			selector.children.splice(-1, 0, new Text(theme.fg("muted", LOGIN_HINT), 1, 0), new Spacer(1));
+		}
 		return selector;
 	});
 }
@@ -241,7 +258,110 @@ export async function loginCommand(runtime: AccountsRuntime, ctx: ExtensionConte
 	await logIn(runtime, ctx, base, chosen.authType, again);
 }
 
-/** Logs in to an account: again to one you have, or to a new one, which is named and given a list. */
+function userAgent(): string {
+	return `castro/${thisBuild()}`;
+}
+
+/** What tells a login's account apart: a key by itself, and a subscription login by what its provider says of it. */
+function identityOf(credential: Credential, facts: LoginFacts): string | undefined {
+	if (credential.type === "api_key") return credential.key ? `key:${credential.key}` : undefined;
+	return facts.identity;
+}
+
+/** The identity the registry keeps of a login: a subscription login's, never a key's, which is the key itself. */
+function keptIdentity(credential: Credential, facts: LoginFacts): string | undefined {
+	return credential.type === "oauth" ? facts.identity : undefined;
+}
+
+function withIdentity(account: LoginAccount, identity: string | undefined): LoginAccount {
+	const { identity: _was, ...rest } = account;
+	return identity ? { ...rest, identity } : rest;
+}
+
+/** Keeps what was learned of which account logins are, by id, or that it is unknown, under the accounts' lock. */
+async function recordIdentities(
+	runtime: AccountsRuntime,
+	identities: ReadonlyMap<string, string | undefined>,
+): Promise<void> {
+	const { state } = runtime;
+	await withAccountsLock(() => {
+		state.reread();
+		const accounts = state.registry.accounts.map((account) =>
+			identities.has(account.id) ? withIdentity(account, identities.get(account.id)) : account,
+		);
+		if (accounts.every((account, index) => account.identity === state.registry.accounts[index]?.identity)) return;
+		state.registry = { ...state.registry, accounts };
+		writeRegistry(state.registry, state.home);
+	}, state.home);
+}
+
+/**
+ * Which account each of your logins at a provider is: a key by itself, and a subscription login as its provider said
+ * when you logged in, or, for one from before Castro asked, as it says now while the stored token is still good, which
+ * is kept, since an expired token cannot be asked.
+ */
+async function knownIdentities(runtime: AccountsRuntime, provider: string): Promise<Map<string, string>> {
+	const { state } = runtime;
+	const known = new Map<string, string>();
+	const learned = new Map<string, string>();
+	const logins = state.registry.accounts.filter((account) => account.provider === provider);
+	await Promise.all(
+		logins.map(async (account) => {
+			const stored = storedCredential(state.agentDir, account.id);
+			if (!stored) return;
+			let identity = stored.type === "api_key" ? identityOf(stored, {}) : account.identity;
+			if (!identity && stored.type === "oauth" && stored.expires > Date.now()) {
+				identity = (await loginFacts(provider, stored, userAgent())).identity;
+				if (identity) learned.set(account.id, identity);
+			}
+			if (identity) known.set(account.id, identity);
+		}),
+	);
+	if (learned.size > 0) await recordIdentities(runtime, learned);
+	return known;
+}
+
+/** Where a login goes: to an account you have, which it is, the one you logged in to again, or a new account. */
+export type LoginPlace = { renew: LoginAccount } | { again: true } | { ask: true } | { add: true };
+
+/**
+ * Places a login by which account it is: an account you have renews, whichever you chose, and a subscription login to
+ * another account than the one you logged in to again is asked about; a key that differs is that account's new key.
+ * A login, or an account, whose identity is unknown is taken to be what you chose.
+ */
+export function placeLogin(
+	logins: readonly LoginAccount[],
+	known: ReadonlyMap<string, string>,
+	login: { kind: Credential["type"]; identity: string | undefined },
+	again: { id: string } | undefined,
+): LoginPlace {
+	const same = login.identity ? logins.find((account) => known.get(account.id) === login.identity) : undefined;
+	if (same && same.id !== again?.id) return { renew: same };
+	if (!again) return { add: true };
+	const was = known.get(again.id);
+	if (login.kind === "oauth" && was && login.identity && was !== login.identity) return { ask: true };
+	return { again: true };
+}
+
+/** Stores a new login of an account you have, and which account it says it is. */
+async function renew(
+	runtime: AccountsRuntime,
+	ctx: ExtensionContext,
+	account: { id: string },
+	credential: Credential,
+	facts: LoginFacts,
+): Promise<void> {
+	storeCredential(runtime.state.agentDir, account.id, credential);
+	await recordIdentities(runtime, new Map([[account.id, keptIdentity(credential, facts)]]));
+	log("accounts", `logged in to ${account.id} again`);
+	await runtime.sync(ctx);
+}
+
+/**
+ * Logs in to an account: again to one you have, or to a new one, which is named and given a list. Which account it is
+ * comes from the login, not from what you chose: a login to an account you have renews that one, and one to another
+ * account than the one you logged in to again asks whether it is a new account.
+ */
 async function logIn(
 	runtime: AccountsRuntime,
 	ctx: ExtensionContext,
@@ -258,14 +378,56 @@ async function logIn(
 		return;
 	}
 	const { credential } = outcome;
+	const facts = await loginFacts(base.id, credential, userAgent());
+	const identity = identityOf(credential, facts);
+	const known = identity ? await knownIdentities(runtime, base.id) : new Map<string, string>();
+	const logins = state.registry.accounts.filter((account) => account.provider === base.id);
+	const place = placeLogin(logins, known, { kind: credential.type, identity }, again);
+	if ("renew" in place) {
+		const same = place.renew;
+		await renew(runtime, ctx, same, credential, facts);
+		const who = facts.email ? ` (${facts.email})` : "";
+		const what = credential.type === "oauth" ? "login" : "key";
+		const told = again
+			? `That ${what} is ${same.name}'s${who}, not ${again.name}'s: ${same.name} is logged in again, and ${again.name} is as it was`
+			: credential.type === "oauth"
+				? `That login is ${same.name}${who}, which you have already: it is logged in again, and no account is added. To add another, sign the browser in to it before /login`
+				: `That key is ${same.name}'s, which you have already: no account is added`;
+		ctx.ui.notify(told, "warning");
+		return;
+	}
+	if (again && "ask" in place) {
+		const add = `Add it as another ${base.name} account`;
+		const choice = await ctx.ui.select(`This login is ${facts.email ?? "another account"}, not ${again.name}'s`, [
+			add,
+			`Make it ${again.name}'s login`,
+		]);
+		if (choice === undefined) {
+			ctx.ui.notify(`${again.name} is as it was`, "info");
+			return;
+		}
+		if (choice === add) {
+			await addAccount(runtime, ctx, base, credential, facts);
+			return;
+		}
+	}
 	if (again) {
-		storeCredential(state.agentDir, again.id, credential);
-		log("accounts", `logged in to ${again.id} again`);
-		await runtime.sync(ctx);
+		await renew(runtime, ctx, again, credential, facts);
 		ctx.ui.notify(`Logged in to ${again.name} again`, "info");
 		return;
 	}
-	const facts = await loginFacts(base.id, credential, `castro/${thisBuild()}`);
+	await addAccount(runtime, ctx, base, credential, facts);
+}
+
+/** Adds a login as a new account at its provider, named and put in the list you choose. */
+async function addAccount(
+	runtime: AccountsRuntime,
+	ctx: ExtensionContext,
+	base: Provider,
+	credential: Credential,
+	facts: LoginFacts,
+): Promise<void> {
+	const { state } = runtime;
 	const account = await withAccountsLock(() => {
 		state.reread();
 		const taken = new Set([
@@ -278,7 +440,7 @@ async function logIn(
 			suggestedName(base.id, facts),
 			state.entries().map((entry) => entry.name),
 		);
-		const added = { id, provider: base.id, name };
+		const added = withIdentity({ id, provider: base.id, name }, keptIdentity(credential, facts));
 		state.registry = { ...state.registry, accounts: [...state.registry.accounts, added] };
 		writeRegistry(state.registry, state.home);
 		storeCredential(state.agentDir, id, credential);
