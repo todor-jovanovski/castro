@@ -14,7 +14,7 @@ import { HerdrApi } from "../herdr/api.ts";
 import { recordLastAgent } from "../herdr/last-agents.ts";
 import { log } from "../log.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
-import { editAsker } from "./ask-before-editing.ts";
+import { answerFromEditor, editAsker } from "./ask-before-editing.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
 import { registerEditorTools } from "./editor-tools.ts";
@@ -87,6 +87,7 @@ export function linkFor(cwd: string, watch = false): EditorLink {
 				shared.runtime?.onState(state);
 			},
 			onSend: (sent) => shared.runtime?.onSend(sent),
+			onEditAnswer: answerFromEditor,
 		});
 	}
 	if (watch) shared.link.start();

@@ -1,6 +1,7 @@
 // A proposed edit in the editor (docs/phase-3-plan.md step 6) against a real editor server with diffview: your file on
 // the left and the edit on the right, which you change there, written to its file for the agent to read; no language
-// server starts for the edit's buffer, and closing it once answered takes its view and buffer away.
+// server starts for the edit's buffer, and closing it once answered takes its view and buffer away. Answering it in the
+// editor is the agent's connection's to test (test/nvim/agent.test.ts).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -97,7 +98,7 @@ describe("a proposed edit in the editor", () => {
 		const view = await opened(screen);
 		expect({ left: view.left, right: view.right }).toEqual({ left: notes, right: file });
 		expect(await lua(screen, "return _G.said")).toContain(
-			"The agent proposes this edit to notes.txt: change it on the right, then accept or reject it in the agent",
+			"The agent proposes this edit to notes.txt: change it on the right, then accept it (:CastroAccept) or reject it (:CastroReject) here, or answer it in the agent",
 		);
 		const right = await lua<number>(screen, "return require('castro.proposed_edit').current().buffer");
 		expect(await lua(screen, "return vim.bo[...].buftype", right)).toBe("acwrite");

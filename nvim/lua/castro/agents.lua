@@ -145,6 +145,19 @@ function M.deliver(payload, pane)
   return target ~= nil and notify(target, "castro_send", payload)
 end
 
+--- Notifies the connected agent with a pid, as with your answer to an edit it proposed here; says whether it is
+--- connected to take it.
+---@param pid integer
+---@param method string
+---@return boolean
+function M.notify_pid(pid, method, ...)
+  prune()
+  for _, agent in pairs(agents) do
+    if agent.pid == pid then return notify(agent, method, ...) end
+  end
+  return false
+end
+
 --- Holds what you sent for the agent opened in a herdr pane, which takes it as it registers.
 ---@param payload table
 ---@param pane string

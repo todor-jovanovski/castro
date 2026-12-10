@@ -166,6 +166,8 @@ export interface ProposedEditSpec {
 	left: string;
 	/** Your file as the agent names it. */
 	shown: string;
+	/** The pid of the agent that proposes it, which takes your answer to it from the editor. */
+	agent: number;
 }
 
 /** Opens a proposed edit in the editor server at a socket, in a tab page of its own. */
@@ -175,7 +177,7 @@ export async function openProposedEditInEditorServer(socket: string, edit: Propo
 		await leaveToNormalMode(connection);
 		const opened = await connection.request("nvim_exec_lua", [
 			"local ok, edits = pcall(require, 'castro.proposed_edit') if not ok then return false end edits.open(...) return true",
-			[{ path: edit.path, file: edit.file, left: edit.left, shown: edit.shown }],
+			[{ path: edit.path, file: edit.file, left: edit.left, shown: edit.shown, agent: edit.agent }],
 		]);
 		if (opened !== true) {
 			throw new Error(

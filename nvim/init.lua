@@ -75,6 +75,7 @@ require("castro.languages").setup()
 require("castro.added_servers").setup(castro)
 require("castro.request").setup()
 require("castro.review").setup()
+require("castro.proposed_edit").setup()
 require("castro.agents").setup()
 require("castro.keymap").setup(castro)
 -- Last, so the buffers it restores get everything above, such as their language servers.

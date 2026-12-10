@@ -2,8 +2,9 @@
 // key in the agent, shown in the status line and kept in the session, as unfocused is, and off in every new session.
 // While it is on, each edit and write of the agent's is a proposed edit: a dialog shows its diff, and you accept it,
 // reject it with what you say to the agent, or open it in the editor's diffview and change it there, where what you
-// leave on the right is what you accept. The orchestrator and herdr show the session waiting on you meanwhile, with the
-// file as the question, and the system prompt has the agent change files only with edit and write.
+// leave on the right is what you accept, in the dialog or in the editor itself. The orchestrator and herdr show the
+// session waiting on you meanwhile, with the file as the question, and the system prompt has the agent change files
+// only with edit and write.
 import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ import { log } from "../log.ts";
 import { processFolder } from "../processes.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { carrySwitch } from "./carried-switches.ts";
-import type { EditorLink } from "./editor-link.ts";
+import type { EditAnswerFromEditor, EditorLink } from "./editor-link.ts";
 import { diffText, EDITOR_FILE_MS, type EditAnswer, type EditAsker, type ProposedEdit } from "./file-tools.ts";
 import { proposedEditInWorkspaceEditor } from "./open-in-editor.ts";
 import { askWithComponent, OVERLAY, overlayHeight, paintOf } from "./own-overlays.ts";
@@ -35,6 +36,19 @@ const EDITS_ROOT = join(tmpdir(), "castro-proposed-edits");
 
 /** This agent's folder for the files of proposed edits, once one was opened in the editor. */
 let editsFolder: string | undefined;
+
+/** The dialogs of the proposed edits open in the editor, by the edit's file there, which take your answer given there. */
+const answersFromEditor = new Map<string, (choice: EditChoice) => void>();
+
+/** Gives your answer to a proposed edit, given in the editor, to its dialog, if it still asks. */
+export function answerFromEditor(answer: EditAnswerFromEditor): void {
+	const take = answersFromEditor.get(answer.file);
+	if (!take) {
+		log("agent", `the editor answered a proposed edit the agent no longer asks about, in ${answer.file}`);
+		return;
+	}
+	take("accept" in answer ? { accept: true } : { reject: answer.reject });
+}
 
 /** The rule that has the model change files only with edit and write while it asks, in the system prompt. */
 export const ASK_GUIDELINE =
@@ -70,27 +84,39 @@ class ProposedEditFiles {
 		return this.#file;
 	}
 
-	/** Opens the edit in the workspace's editor, keeping what you changed there before; says what you should know. */
-	async open(cwd: string): Promise<string | undefined> {
-		const { path, shown, before, after } = this.#edit;
+	/** The edit's own folder in this agent's, made once. */
+	async #ownFolder(): Promise<string> {
 		if (!this.#folder) {
 			editsFolder ??= processFolder(EDITS_ROOT);
 			await mkdir(editsFolder, { recursive: true });
 			this.#folder = await mkdtemp(join(editsFolder, "edit-"));
 		}
-		const file = join(this.#folder, "proposed", basename(path));
+		return this.#folder;
+	}
+
+	/** Writes the edit's file for the editor, once, and returns its path. */
+	async prepare(): Promise<string> {
+		const { path, after } = this.#edit;
+		const file = join(await this.#ownFolder(), "proposed", basename(path));
 		if (!this.#file) {
 			await mkdir(dirname(file), { recursive: true });
 			await writeFile(file, after);
 			this.#file = file;
 		}
+		return file;
+	}
+
+	/** Opens the edit in the workspace's editor, keeping what you changed there before; says what you should know. */
+	async open(cwd: string): Promise<string | undefined> {
+		const { path, shown, before } = this.#edit;
+		const file = await this.prepare();
 		let left = path;
 		if (!before) {
-			left = join(this.#folder, "new", basename(path));
+			left = join(await this.#ownFolder(), "new", basename(path));
 			await mkdir(dirname(left), { recursive: true });
 			await writeFile(left, "");
 		}
-		return proposedEditInWorkspaceEditor(cwd, { path, file, left, shown });
+		return proposedEditInWorkspaceEditor(cwd, { path, file, left, shown, agent: process.pid });
 	}
 
 	/** What the edit's file holds, which you may have changed in the editor. */
@@ -122,7 +148,7 @@ class ProposedEditFiles {
 }
 
 /** What the dialog says while the edit is open in the editor. */
-const IN_THE_EDITOR = "In the editor: what you leave on the right is what you accept here";
+const IN_THE_EDITOR = "In the editor: what you leave on the right is what you accept, here or there";
 
 /** What a call fails with when it is stopped, as pi's tools fail. */
 const aborted = () => new Error("Operation aborted");
@@ -156,6 +182,14 @@ async function propose(
 	const open = async () => {
 		view?.say("Opening it in the editor…");
 		try {
+			// Before the editor shows it, so an answer given there as soon as it shows reaches the dialog.
+			const file = await files.prepare();
+			if (!answered) {
+				answersFromEditor.set(file, (choice) => {
+					log("agent", `you answered its edit to ${edit.path} in the editor`);
+					view?.answer(choice);
+				});
+			}
 			const said = await files.open(ctx.cwd);
 			view?.say(said ?? IN_THE_EDITOR);
 			rereading ??= setInterval(() => void reread(), REREAD_MS);
@@ -166,6 +200,8 @@ async function propose(
 			opening = undefined;
 		}
 	};
+	/** Whether the dialog was answered, after which an answer from the editor is no longer taken. */
+	let answered = false;
 	log("agent", `asks you about its edit to ${edit.path}`);
 	try {
 		const choice = await askWithComponent(question, () =>
@@ -204,6 +240,8 @@ async function propose(
 		log("agent", `you accepted its edit to ${edit.path}${accepted.equals(edit.after) ? "" : ", as you changed it"}`);
 		return { accepted };
 	} finally {
+		answered = true;
+		if (files.file) answersFromEditor.delete(files.file);
 		clearInterval(rereading);
 		// Answered while it was still opening in the editor, it is closed there once it opened, without holding the call.
 		const pending = opening;
