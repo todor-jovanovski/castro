@@ -1,8 +1,8 @@
 // The dialog of a proposed edit in the agent (docs/phase-3-plan.md step 6): what the edit changes, and your answer to
 // it. Enter accepts it, n rejects it with what you say to the agent, e opens it in the editor's diffview, where you
 // change it on the right before accepting it here, and Esc stops the turn, as it does while the agent works.
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
+import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { framed, keyHints, noteLines, overlayHeader } from "../tui/frame.ts";
 import { Asker } from "../tui/overlay-parts.ts";
 import type { Paint } from "../tui/palette.ts";
 
@@ -25,8 +25,16 @@ export interface ProposedEditViewOptions {
 	done: (choice: EditChoice) => void;
 }
 
-/** Rows the dialog takes besides its diff, at most: the header and its rule, the question, the rule, a note and the keys. */
-const CHROME = 6;
+/** Rows the dialog takes above and below its diff besides its foot: the header and its rule, the question, and the rule. */
+const CHROME = 4;
+
+/** The dialog's keys, which take ↑↓ too while the diff scrolls. */
+const KEYS: [string, string][] = [
+	["enter", "accept"],
+	["n", "reject"],
+	["e", "adjust in the editor"],
+	["esc", "stop the turn"],
+];
 
 export class ProposedEditView implements Component {
 	readonly #options: ProposedEditViewOptions;
@@ -34,6 +42,8 @@ export class ProposedEditView implements Component {
 	#scroll = 0;
 	#note: { text: string; warning: boolean } | undefined;
 	#diff: { edited: string; lines: string[] } | undefined;
+	/** The diff's rows at the last render, which a page scrolls by. */
+	#room = 3;
 	#answered = false;
 
 	constructor(options: ProposedEditViewOptions) {
@@ -63,7 +73,7 @@ export class ProposedEditView implements Component {
 			return;
 		}
 		const typed = decodePrintableKey(data) ?? data;
-		const page = Math.max(1, this.#room() - 1);
+		const page = Math.max(1, this.#room - 1);
 		if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) this.#done({ stop: true });
 		else if (matchesKey(data, "enter") || typed === "y") this.#done({ accept: true });
 		else if (typed === "n") {
@@ -84,11 +94,6 @@ export class ProposedEditView implements Component {
 		return this.#diff.lines;
 	}
 
-	/** How many rows the diff has at most. */
-	#room(): number {
-		return Math.max(3, this.#options.height() - 2 - CHROME);
-	}
-
 	render(width: number): string[] {
 		const paint = this.#options.paint();
 		return framed(paint, width, (inner) => this.#content(paint, inner));
@@ -99,26 +104,31 @@ export class ProposedEditView implements Component {
 		const header = overlayHeader(paint, width, "proposed edit");
 		const question = ` ${paint.style(this.#options.question, { fg: text, bold: true })}`;
 		const lines = this.#lines();
-		const room = this.#room();
+		const note = this.#note ? noteLines(paint, this.#note.warning ? gold : muted, this.#note.text, width) : [];
+		const asking = this.#asker.render(paint, width);
+		// The diff's rows, around a foot that keeps a row for the note, and the keys, which take ↑↓ too once it scrolls.
+		const roomBeside = (keys: string[]) =>
+			Math.max(
+				3,
+				this.#options.height() - 2 - CHROME - Math.max(asking?.length ?? 0, Math.max(1, note.length) + keys.length),
+			);
+		let keys = keyHints(paint, width, KEYS);
+		const scrolls = lines.length > roomBeside(keys);
+		if (scrolls) keys = keyHints(paint, width, [...KEYS, ["↑↓", "scroll"]]);
+		const room = roomBeside(keys);
+		this.#room = room;
 		const shown = Math.min(room, Math.max(1, lines.length));
 		this.#scroll = Math.max(0, Math.min(this.#scroll, lines.length - shown));
 		const body =
 			lines.length === 0
 				? [` ${paint.fg(muted, "It changes nothing.")}`]
 				: lines.slice(this.#scroll, this.#scroll + shown).map((line) => ` ${line}`);
-		const more =
-			lines.length > shown ? paint.fg(muted, ` ${this.#scroll + 1}-${this.#scroll + shown} of ${lines.length}`) : "";
-		const rule = paint.fg(highlightMed, "─".repeat(width));
-		const note = this.#note ? ` ${paint.fg(this.#note.warning ? gold : muted, this.#note.text)}` : more;
-		const asking = this.#asker.render(paint, width);
-		const keys: [string, string][] = [
-			["enter", "accept"],
-			["n", "reject"],
-			["e", "adjust in the editor"],
-			["esc", "stop the turn"],
-		];
-		if (lines.length > shown) keys.push(["↑↓", "scroll"]);
-		const foot = asking ?? [...(note ? [note] : []), keyHints(paint, keys)];
+		// Where the diff is scrolled to, on the rule below it, so a note never hides it.
+		const at = scrolls ? ` ${this.#scroll + 1}-${this.#scroll + shown} of ${lines.length} ` : "";
+		const rule = `${paint.fg(highlightMed, "─".repeat(Math.max(0, width - visibleWidth(at) - (at ? 2 : 0))))}${
+			at ? `${paint.fg(muted, at)}${paint.fg(highlightMed, "──")}` : ""
+		}`;
+		const foot = asking ?? [...note, ...keys];
 		return [...header, question, ...body, rule, ...foot].map((line) => truncateToWidth(line, width, ""));
 	}
 }

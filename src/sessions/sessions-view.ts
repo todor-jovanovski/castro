@@ -19,6 +19,7 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { asTaskName, goal, type Task, taskLabel } from "../tasks/tasks.ts";
+import { keyHints, noteLines } from "../tui/frame.ts";
 import { ago } from "../tui/meters.ts";
 import { Frames, fadeAt, pulse, spinnerFrame } from "../tui/motion.ts";
 import type { Paint } from "../tui/palette.ts";
@@ -528,29 +529,25 @@ export class SessionsView implements Component {
 		if (shown) {
 			const left = 1 - fadeAt(shown.at + NOTE_MS - 1200, 1200, now);
 			const color = paint.mix(highlightMed, shown.error ? love : gold, left);
-			lines.push(` ${paint.fg(color, shown.text)}`);
+			lines.push(...noteLines(paint, color, shown.text, width));
 		} else {
 			lines.push("");
 		}
 		const onTask = this.#selectedRow()?.kind === "task";
-		const keys = [
+		const keys: (readonly [string, string])[] = [
 			...(onTask
-				? [["enter", "start an agent"]]
-				: [
+				? ([["enter", "start an agent"]] as const)
+				: ([
 						["enter", "go"],
 						["s", "stop"],
 						["m", "message"],
-					]),
-			...(this.#options.actions.start ? [["n", "new task"]] : []),
+					] as const)),
+			...(this.#options.actions.start ? ([["n", "new task"]] as const) : []),
 			["q", "quit"],
-		]
-			.map(([key, what]) => `${paint.fg(text, key as string)} ${paint.fg(muted, what as string)}`)
-			.join(paint.fg(muted, " · "));
+		];
 		const waiting = waitingCount(this.#records);
 		const counts = `${paint.fg(subtle, `${this.#records.length} open`)}${waiting ? paint.fg(muted, " · ") + paint.fg(gold, `${waiting} waiting`) : ""}`;
-		const left = ` ${keys}`;
-		const pad = Math.max(1, width - visibleWidth(left) - visibleWidth(counts) - 1);
-		lines.push(`${left}${" ".repeat(pad)}${counts}`);
+		lines.push(...keyHints(paint, width, keys, counts));
 		return lines;
 	}
 }

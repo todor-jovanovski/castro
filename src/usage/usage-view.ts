@@ -4,6 +4,7 @@
 // component, which the agent shows over its transcript.
 
 import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { keyHints } from "../tui/frame.ts";
 import { ago, resetText } from "../tui/meters.ts";
 import { Frames, spinnerFrame } from "../tui/motion.ts";
 import type { Paint } from "../tui/palette.ts";
@@ -135,7 +136,7 @@ export class UsageView implements Component {
 
 	#content(paint: Paint, width: number, rows: number): string[] {
 		const now = this.#now();
-		const { iris, subtle, muted, text, highlightMed } = paint.colors;
+		const { iris, subtle, highlightMed } = paint.colors;
 		const count = this.#entries.length;
 		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "usage")}`;
 		const counted = paint.fg(subtle, `${count} subscription${count === 1 ? "" : "s"}`);
@@ -143,13 +144,13 @@ export class UsageView implements Component {
 			`${title}${" ".repeat(Math.max(1, width - visibleWidth(title) - visibleWidth(counted) - 1))}${counted}`,
 			paint.fg(highlightMed, "─".repeat(width)),
 		];
-		const keys = [
-			["r", "ask again"],
-			["q", "close"],
-		]
-			.map(([key, what]) => `${paint.fg(text, key as string)} ${paint.fg(muted, what as string)}`)
-			.join(paint.fg(muted, " · "));
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), ` ${keys}`];
+		const footer = [
+			paint.fg(highlightMed, "─".repeat(width)),
+			...keyHints(paint, width, [
+				["r", "ask again"],
+				["q", "close"],
+			]),
+		];
 		const body = [...this.#body(paint, width, now), ""];
 		// As tall as it needs, up to the rows it has.
 		const room = Math.max(1, Math.min(body.length, Math.max(4, rows) - header.length - footer.length));

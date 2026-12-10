@@ -242,7 +242,11 @@ export class HistoryView implements Component {
 		const prompt = ` ${paint.fg(foam, "›")} `;
 		const field = this.#input.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "";
 		const query = [prompt + field, paint.fg(highlightMed, "─".repeat(width))];
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), this.#notes.render(paint), this.#keys(paint)];
+		const footer = [
+			paint.fg(highlightMed, "─".repeat(width)),
+			...this.#notes.render(paint, width),
+			...this.#keys(paint, width),
+		];
 		const room = Math.max(4, rows - header.length - query.length - footer.length);
 		const previewRoom = Math.max(3, Math.floor(room * PREVIEW_SHARE));
 		const listRoom = Math.max(1, room - previewRoom - 1);
@@ -261,8 +265,8 @@ export class HistoryView implements Component {
 		].map((line) => truncateToWidth(line, width, ""));
 	}
 
-	#keys(paint: Paint): string {
-		return keyHints(paint, [
+	#keys(paint: Paint, width: number): string[] {
+		return keyHints(paint, width, [
 			...(this.selected ? ([["enter", "resume"]] as const) : []),
 			["↑↓", "select"],
 			["tab", this.#all ? "this project" : "every project"],
