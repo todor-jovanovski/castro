@@ -13,4 +13,4 @@ Debug sessions still live in the editor server, where they outlive the agent's r
 
 - Nothing needs setting up before the agent acts, and the run file has no list of what the agent may do with each run, since its shell could do it anyway.
 - The run file becomes the agent's notes on how to run the project's apps, which it writes and you may edit.
-- The agent's tools are few, each taking actions, with compact answers, and tools for phone apps are offered only in projects that have one.
+- The agent's tools are three, `runs`, `debug` and `ui`, each taking actions, with compact answers, and the phone part of `ui` is offered only in projects that have a phone app.

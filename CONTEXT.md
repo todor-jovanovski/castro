@@ -265,6 +265,10 @@ _Avoid_: process, job, task
 A breakpoint that records chosen values and the stack each time it is hit and lets the app go on at once, without waiting for the agent.
 _Avoid_: logpoint, tracepoint, snapshot
 
+**Pause**:
+A breakpoint the agent sets that stops the app until the agent lets it go on.
+_Avoid_: breakpoint (one you set in the editor)
+
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
 _Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)
