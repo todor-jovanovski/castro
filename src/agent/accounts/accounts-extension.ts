@@ -18,6 +18,7 @@ import { setKnownAccounts } from "./known-accounts.ts";
 import { limitPrompt } from "./limit-prompt.ts";
 import {
 	accountModels,
+	cycleModel,
 	defaultModel,
 	forgetMadeDefault,
 	modelCommand,
@@ -63,6 +64,13 @@ export function pickModelInThisAgent(): string | undefined {
  * Makes the editor's submit hand /login, /logout and /model to Castro, and everything else to pi as before, which also
  * takes them as autocomplete completes them; says whether your keys go to such an editor.
  */
+/** Which way pi's keys to cycle models go, when the input is one of them. */
+function cycleDirection(keys: ReturnType<typeof getKeybindings>, data: string): "forward" | "backward" | undefined {
+	if (keys.matches(data, "app.model.cycleForward")) return "forward";
+	if (keys.matches(data, "app.model.cycleBackward")) return "backward";
+	return undefined;
+}
+
 function takeOverSubmit(editor: Editor | undefined): boolean {
 	if (!editor) return false;
 	if (wrapped.get(editor) === editor.onSubmit) return true;
@@ -276,8 +284,14 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 				// Before the agent's interface tells which component has your keys, as the session still starts, the keys
 				// are taken as the message editor's.
 				const atEditor = editor !== undefined || agentTui() === undefined;
-				if (atEditor && getKeybindings().matches(data, "app.model.select")) {
+				const keys = getKeybindings();
+				if (atEditor && keys.matches(data, "app.model.select")) {
 					run("model", () => pickModel(runtime, ctx));
+					return { consume: true };
+				}
+				const direction = atEditor ? cycleDirection(keys, data) : undefined;
+				if (direction) {
+					run("model", () => cycleModel(runtime, ctx, direction));
 					return { consume: true };
 				}
 				if (editor || !atEditor || !matchesKey(data, "enter")) return undefined;
