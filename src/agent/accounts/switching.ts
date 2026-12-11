@@ -6,6 +6,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { log } from "../../log.ts";
 import { handOffToAccount, handoffUnderWay, switchHandsOff } from "../handoff.ts";
 import type { Model } from "../routed-model.ts";
+import { setModelOnceKnown } from "./set-model.ts";
 
 interface Switch {
 	model: Model;
@@ -24,7 +25,7 @@ function say(ctx: ExtensionContext, message: string, level: "info" | "warning" =
 /** Moves the session to a model under another account now, or hands off to one on it; says whether it did either. */
 async function switchNow(pi: ExtensionAPI, ctx: ExtensionContext, wanted: Switch): Promise<boolean> {
 	if (switchHandsOff(ctx)) return handOffToAccount(wanted.model, wanted.account);
-	const moved = await pi.setModel(wanted.model).catch(() => false);
+	const moved = await setModelOnceKnown(pi, ctx.modelRegistry, wanted.model);
 	if (!moved) say(ctx, `${wanted.account} could not take ${wanted.model.id}: it has no login here`, "warning");
 	return true;
 }
@@ -44,7 +45,7 @@ export async function chooseModel(
 	if (!current || current.provider === model.provider) {
 		shared.pending = undefined;
 		if (current?.id === model.id) return;
-		if (!(await pi.setModel(model).catch(() => false))) {
+		if (!(await setModelOnceKnown(pi, ctx.modelRegistry, model))) {
 			say(ctx, `${account} could not take ${model.id}: it has no login here`, "warning");
 		}
 		return;

@@ -2,7 +2,7 @@
 // review starts against your files now, which you edit on the right, with diffview's own reverts noted for the agent;
 // and an earlier turn exactly, whose changes go back into your file where they still fit.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { SessionCheckpoints } from "../../src/checkpoints/checkpoints.ts";
@@ -147,6 +147,32 @@ describe("review in the editor", () => {
 			{ label: 'the turn "Shout"', files: { "app.txt": 1, "notes.txt": "file" } },
 		]);
 		expect(await lua(screen, "return require('castro.review').take(...)", "s1")).toEqual([]);
+	});
+
+	test("lists a change made in the second the checkout's index was written, which kept the file's size and times", async ({
+		screen,
+		project,
+	}) => {
+		// Times git cannot tell apart, as checkpoints' test sets them: the same size and modification time, and a change
+		// time git is told not to trust.
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-C", project, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8" }).trim();
+		git("config", "core.trustctime", "false");
+		const app = join(project, "app.txt");
+		const second = 1_700_000_000;
+		utimesSync(app, second + 0.2, second + 0.2);
+		git("add", "app.txt");
+		utimesSync(join(project, ".git", "index"), second + 0.5, second + 0.5);
+		writeFileSync(app, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n");
+		utimesSync(app, second + 0.2, second + 0.2);
+
+		await lua(screen, "require('castro.review').open(...)", {
+			root: project,
+			session: "s1",
+			label: "your changes",
+			base: git("rev-parse", "HEAD"),
+		});
+		expect(await listed(screen)).toEqual([["app.txt", "M"]]);
 	});
 
 	test("shows an earlier turn exactly, and reverts its change in your file where it still fits", async ({

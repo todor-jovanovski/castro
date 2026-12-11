@@ -62,13 +62,24 @@ local function lines_at(root, commit, path)
   return lines
 end
 
+--- Copies the checkout's index to be the review's own, with the time the checkout's was written, to the second, as
+--- checkpoints seed theirs (seedIndex): git checks the content of a file changed in the second its index was written,
+--- which a copy made later would have it trust, leaving out a change that kept the size.
+---@param checkout_index string
+---@param index string
+local function seed_index(checkout_index, index)
+  local written = vim.uv.fs_stat(checkout_index)
+  if not written or not vim.uv.fs_copyfile(checkout_index, index) then return end
+  if not vim.uv.fs_utime(index, written.atime.sec, written.mtime.sec) then os.remove(index) end
+end
+
 --- Your files' snapshot in the review's own index, as a checkpoint is made, and what differs from the checkpoint.
 ---@param review castro.Review
 ---@return { path: string, status: string, left_null: boolean, right_null: boolean }[]
 local function differing(review)
   if not vim.uv.fs_stat(review.index) then
     local index = git(review.root, { "rev-parse", "--path-format=absolute", "--git-path", "index" })
-    if index then vim.uv.fs_copyfile(vim.trim(index), review.index) end
+    if index then seed_index(vim.trim(index), review.index) end
   end
   local large = {}
   for _, path in ipairs(split0(git(review.root, { "ls-files", "-z", "--others", "--exclude-standard" }) or "")) do

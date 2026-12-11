@@ -20,6 +20,7 @@ import { recordLimitHit } from "../usage-tracking.ts";
 import type { AccountsRuntime } from "./accounts-extension.ts";
 import { makeDefault, openModelPicker, rowsOf } from "./model-command.ts";
 import type { ModelRow } from "./model-rows.ts";
+import { setModelOnceKnown } from "./set-model.ts";
 import { chooseModel, takePendingSwitch } from "./switching.ts";
 
 /** A failed answer whose account hit a limit. */
@@ -118,7 +119,7 @@ async function carryOn(runtime: AccountsRuntime, ctx: ExtensionContext, hit: Hit
 	}
 	const handsOff = pick.model.provider !== hit.provider && switchHandsOff(ctx);
 	const already = ctx.model?.provider === pick.model.provider && ctx.model.id === pick.model.id;
-	if (!already && !(await pi.setModel(pick.model).catch(() => false))) {
+	if (!already && !(await setModelOnceKnown(pi, ctx.modelRegistry, pick.model))) {
 		say(ctx, `${pick.account} could not take ${pick.model.id}: it has no login here`, "warning");
 		return;
 	}

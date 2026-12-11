@@ -26,6 +26,7 @@ import {
 	pickModelFromShortcut,
 	startingAccount,
 } from "./model-command.ts";
+import { setModelOnceKnown } from "./set-model.ts";
 import { switchAtTurnEnd } from "./switching.ts";
 
 /** What the commands need of the agent's accounts. */
@@ -148,7 +149,8 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 			const account = wanted && startingAccount(runtime, ctx, wanted);
 			const next = account && wanted && ctx.modelRegistry.find(account, wanted.id);
 			if (next) {
-				if (next.provider !== model?.provider || next.id !== model?.id) await pi.setModel(next);
+				if (next.provider !== model?.provider || next.id !== model?.id)
+					await setModelOnceKnown(pi, ctx.modelRegistry, next);
 				return;
 			}
 		}
@@ -160,7 +162,9 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 		const wanted = recorded ?? (model ? { provider: model.provider, modelId: model.id } : undefined);
 		const found = wanted && usable.has(wanted.provider) && ctx.modelRegistry.find(wanted.provider, wanted.modelId);
 		if (found) {
-			if (found.provider !== model?.provider || found.id !== model?.id) await pi.setModel(found);
+			if (found.provider !== model?.provider || found.id !== model?.id) {
+				await setModelOnceKnown(pi, ctx.modelRegistry, found);
+			}
 			return;
 		}
 		const fromProvider = wanted?.provider;
@@ -188,8 +192,10 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 		const moveTo = async (entry: AccountEntry, why: string | undefined) => {
 			const next = modelOn(ctx, entry, modelId);
 			if (!next) return;
-			if (await pi.setModel(next)) {
+			if (await setModelOnceKnown(pi, ctx.modelRegistry, next)) {
 				if (why) say(why);
+			} else {
+				say(`${entry.name} could not take ${next.id}: it has no login here`, "warning");
 			}
 		};
 		// A new session's model is pi's default, which you did not choose, so it moves without a word.
