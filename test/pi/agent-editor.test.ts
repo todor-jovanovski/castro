@@ -288,7 +288,11 @@ describe("the agent and the editor", () => {
 				() => connected.request("nvim_exec_lua", ["return require('castro.proposed_edit').current() == nil", []]),
 				(gone) => gone === true,
 			);
-			expect(readFileSync(app, "utf8")).toBe("the first line\nsecond line\n");
+			// The edit closes there as the dialog ends, and the agent's edit tool then writes your file.
+			await eventually(
+				() => readFileSync(app, "utf8"),
+				(text) => text === "the first line\nsecond line\n",
+			);
 
 			// The next one is answered in the editor, which gives the agent what you say there.
 			await agent.waitForScreen("2nd", 30_000);

@@ -23,21 +23,33 @@ local M = {}
 local opened = {}
 
 --- Writes a proposed edit's buffer to its file, as Neovim writes a file, with its encoding, line endings and the end
---- of its last line, and without the autocommands of a save, as a formatter's; returns why not.
+--- of its last line, and without the autocommands of a save, as a formatter's; returns why not. It is written beside
+--- the file and renamed over it, so the agent, which reads the file as you change it and as you answer, never reads
+--- one half written, as it could while a write overwrote it in place, as Castro has your own files written.
 ---@param buffer integer
 ---@return string? why
 local function write(buffer)
+  local file = vim.api.nvim_buf_get_name(buffer)
+  local writing = file .. ".writing"
   local why
   vim.api.nvim_buf_call(buffer, function()
     local ignored = vim.o.eventignore
     vim.o.eventignore = "all"
     vim.bo[buffer].buftype = ""
-    local ok, err = pcall(vim.cmd, "silent noautocmd keepalt write!")
+    local ok, err = pcall(vim.cmd, "silent noautocmd keepalt write! " .. vim.fn.fnameescape(writing))
     vim.bo[buffer].buftype = "acwrite"
     vim.o.eventignore = ignored
     if not ok then why = tostring(err):match("(E%d+:[^\n]*)") or tostring(err) end
   end)
-  return why
+  if not why then
+    local _, err = vim.uv.fs_rename(writing, file)
+    why = err
+  end
+  if why then
+    os.remove(writing)
+    return why
+  end
+  vim.bo[buffer].modified = false
 end
 
 --- The buffer of a proposed edit's file, made before diffview loads it: one Castro writes, which no language server
