@@ -10,7 +10,7 @@ import type { Model } from "../routed-model.ts";
 import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
 import type { AccountsRuntime } from "./accounts-extension.ts";
 import { ModelPicker, type ModelPickerOptions, type PickedModel } from "./model-picker.ts";
-import { exactRow, type ModelRow, modelRows, type RowAccount } from "./model-rows.ts";
+import { cycledRow, exactRow, isScopedRow, type ModelRow, modelRows, type RowAccount } from "./model-rows.ts";
 import { chooseModel } from "./switching.ts";
 
 /** How old the limit windows of a listed subscription may be before the picker asks its provider again. */
@@ -47,13 +47,16 @@ function rowAccount(runtime: AccountsRuntime, ctx: ExtensionContext, provider: s
 	};
 }
 
-/** Every model under every usable account, as the picker lists them. */
-export function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext): ModelRow<Model>[] {
+/**
+ * Every model under every usable account, as the picker lists them, the session's model first unless it is left out of
+ * the order, as Ctrl+P's cycle needs an order that stays put as it moves.
+ */
+export function rowsOf(runtime: AccountsRuntime, ctx: ExtensionContext, sessionFirst = true): ModelRow<Model>[] {
 	const wanted = defaultModel(runtime);
 	return modelRows<Model>({
 		models: ctx.modelRegistry.getAvailable(),
 		account: (provider) => rowAccount(runtime, ctx, provider),
-		current: ctx.model,
+		current: sessionFirst ? ctx.model : undefined,
 		defaultModel: wanted && { service: runtime.state.serviceOf(wanted.provider), id: wanted.id },
 	});
 }
@@ -140,7 +143,6 @@ export async function openModelPicker(
 		if (state.isUsable(entry) && state.kindOf(entry) === "subscription")
 			void refreshUsage(ctx, entry.id, PICKER_STALE_MS);
 	}
-	const scoped = ctx.scopedModels;
 	const { asking, ...shown } = options;
 	return ctx.ui.custom<PickedModel | undefined>(
 		(tui, theme, keybindings, done) => {
@@ -150,10 +152,7 @@ export async function openModelPicker(
 				keybindings,
 				requestRender: () => tui.requestRender(),
 				rows: () => rowsOf(runtime, ctx),
-				scoped:
-					scoped.length > 0
-						? (row) => scoped.some(({ model }) => model.provider === row.model.provider && model.id === row.model.id)
-						: undefined,
+				scoped: scopedFilter(runtime, ctx),
 				current: ctx.model,
 				isDefault: (row) => isDefaultRow(runtime, ctx, row),
 				limits: (provider) => readProviderLimits(provider),
@@ -173,6 +172,35 @@ export async function openModelPicker(
 		},
 		asking ? { blocked: { kind: "question", message: asking } } : undefined,
 	);
+}
+
+/** Whether a row is among the session's scoped models, or undefined while the session has none. */
+function scopedFilter(runtime: AccountsRuntime, ctx: ExtensionContext): ((row: ModelRow) => boolean) | undefined {
+	const scoped = ctx.scopedModels;
+	if (scoped.length === 0) return undefined;
+	return isScopedRow(
+		scoped.map(({ model }) => model),
+		(provider) => runtime.state.serviceOf(provider),
+	);
+}
+
+/**
+ * Ctrl+P and Shift+Ctrl+P in place of pi's cycle, which knows scoped models by pi's provider id and so finds none under
+ * a numbered account, and would move the session to another account without the switch's rules: the next scoped
+ * model, or with none scoped the next model, on the session's account where it offers it.
+ */
+export async function cycleModel(
+	runtime: AccountsRuntime,
+	ctx: ExtensionContext,
+	direction: "forward" | "backward",
+): Promise<void> {
+	const scoped = scopedFilter(runtime, ctx);
+	const row = cycledRow(rowsOf(runtime, ctx, false), scoped ?? (() => true), ctx.model, direction);
+	if (!row) {
+		ctx.ui.notify(scoped ? "Only one model in scope" : "Only one model available", "info");
+		return;
+	}
+	await chooseModel(runtime.pi, ctx, row.model, row.account.name);
 }
 
 /** Opens the picker, with what you typed after /model as its search, and moves the session to what you pick. */
