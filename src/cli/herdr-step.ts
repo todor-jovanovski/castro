@@ -12,6 +12,7 @@ import { bringBackEditors, tidyEditorServers } from "../herdr/tidy.ts";
 import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
+import { goToRuns, restartFromShortcut } from "../runs/shortcuts.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
 import { HERDR_STEP_COMMAND } from "./route.ts";
@@ -60,6 +61,12 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 				break;
 			case "review":
 				did(await reportFailure(api, () => reviewInAgent({ api, context, runtime: thisCastroRuntime() })));
+				break;
+			case "runs":
+				did(await reportFailure(api, () => goToRuns(api, context)));
+				break;
+			case "restart-run":
+				did(await reportFailure(api, () => restartFromShortcut(api, context)));
 				break;
 			case "open-link":
 				did(

@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4 is planned in the [Phase 4 plan](phase-4-plan.md), and experiment 5 runs within it.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's step 1, runs, is built, as the [Phase 4 plan](phase-4-plan.md) describes, and experiment 5 runs within the phase.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -126,6 +126,8 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Each open session's record lives in `~/.castro/open-sessions/<pid>.json`, beside the socket its agent takes the orchestrator's commands on, until the agent quits, or a reader finds it gone ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)); a long home folder puts the socket under `/tmp/castro-<uid>`, as it does an editor server's.
 - The limit windows agents last learned live in `~/.castro/usage/limit-windows`, one file per provider or account, with when the usage endpoint was last asked, so every agent and the orchestrator show the same numbers.
 - The accounts Castro manages live in `~/.castro/accounts.json`: each login's id, the provider it is at and its name, and the ids of accounts you logged out of, which are never given again; a login's credential stays in pi's `auth.json` under its id.
+- Each run's folder lives in `~/.castro/runs`, under one folder per herdr workspace and checkout: what it runs, the last request made of it, its record, kept current by the run's wrapper in its pane, and its output's logs, the current run's and the one before; a run's folder goes once its wrapper is gone, as after its pane closed.
+  It is under the home folder rather than the temporary one, since herdr's plugin actions and the agents in its panes may be given different temporary folders.
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
@@ -363,8 +365,8 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ### Run configurations and the run file
 
 - Castro discovers run configurations live from `launchSettings.json`, npm scripts, Makefile and just targets, `.vscode/launch.json` and `tasks.json`, and docker compose services, and never copies them ([ADR-0007](adr/0007-discover-run-configurations-plus-a-run-file.md)).
-  A run configuration's name says where it comes from, as `dotnet:Api/https` for the `https` profile in the Api project's `launchSettings.json`, `npm:web/dev`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`; the run file's own have bare names.
-- The run file is the agent's notes on how to run the project's apps, for what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets and pane placement.
+  A run configuration's name says where it comes from, as `dotnet:Api/https` for the `https` profile in the Api project's `launchSettings.json`, `npm:web/dev` for the `dev` script of `web/package.json`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`, so it is the same in every worktree; the run file's own have bare names.
+- The run file is the agent's notes on how to run the project's apps, for what those formats cannot express: run groups, readiness signals (a log line, an open port or an address that answers), dependencies and MAUI device targets.
   The agent writes down what it works out, such as that the API starts before the front end, or the deep link that opens a screen, so later sessions need not work it out again; you may edit it, and never have to.
   Its entries refer to discovered run configurations by name.
 - New run configurations go where the project already keeps them; in a project that has none, they go in the run file.
@@ -373,13 +375,15 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 ### Runs
 
-- Each run gets its own named pane in its herdr workspace's runs tab, and keeps running when the agent quits or you detach.
+- Each run gets its own named pane in its herdr workspace's runs tab, opened without moving you from where you are, and keeps running when the agent quits or you detach; any agent in that herdr workspace sees, starts and stops it.
   Its output is also kept in a log, so the agent reads all of it, whatever the pane's scrollback holds.
-- One global shortcut restarts the run in the focused pane, or the workspace's last started run elsewhere.
+- Once a run ends, its pane says how and stays until you close it, which forgets the run: r there runs it again, and q closes it.
+- One global shortcut restarts the run in the focused pane, or the workspace's last started run elsewhere, and another goes to the runs tab.
+- Stopping a run sends its process group SIGTERM, and SIGKILL 10 seconds later to what is left, since docker compose takes up to that long to stop its containers.
 - A run is ready when its readiness signal says so: the run file's, a task's own end pattern, or what Castro knows of common servers, such as ASP.NET's "Now listening on" or a `launchSettings.json` profile's address answering.
   A run group starts its runs in order, each once those it depends on are ready.
 - The agent's `runs` tool lists run configurations and runs, and starts, restarts, stops, reads and waits on runs: until one is ready, writes a pattern or ends.
-- A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last lines, as a background command's end does.
+- A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last lines, as a background command's end does; once someone restarts it, its end is theirs to hear of.
 - Runs need herdr; outside it, the `runs` tool says so.
 
 ### Debugging
@@ -514,7 +518,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ## Keybindings
 
 - The keymap has three sections ([ADR-0010](adr/0010-one-keymap-written-into-every-tool.md)):
-  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, open the orchestrator, switch account and open review.
+  - global shortcuts work in any pane: jump to this workspace's editor, agent or runs, restart a run, bring the editor beside the pane you are in and send it back, open a file by name, search everywhere, open the orchestrator, switch account and open review.
     They become herdr bindings that call Castro.
     Those that search, such as opening a file by name, focus the workspace's editor, opening it as its action does, and open their picker there, from any pane, the editor's own included.
   - editor shortcuts are IDE actions in Neovim.
