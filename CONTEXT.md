@@ -250,7 +250,7 @@ Something Castro knows how to start, either found in a project's existing files 
 _Avoid_: launch config, profile, task (a task is a piece of work)
 
 **Run file**:
-Castro's small per-project file for what existing run configurations cannot express, such as run groups, readiness signals and device targets.
+The agent's per-project notes on how to run a project's apps, for what its existing run configurations cannot express, such as run groups, readiness signals and device targets.
 _Avoid_: Castro format, overlay, config
 
 **Run group**:
@@ -260,6 +260,10 @@ _Avoid_: compound, multi-launch
 **Run**:
 A started run configuration, shown in its own herdr pane.
 _Avoid_: process, job, task
+
+**Probe**:
+A breakpoint that records chosen values and the stack each time it is hit and lets the app go on at once, without waiting for the agent.
+_Avoid_: logpoint, tracepoint, snapshot
 
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.

@@ -129,7 +129,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
-- User-edited configuration is TOML: Castro's settings, the keymap file, the account lists and run files.
+- Configuration people read and edit is TOML: Castro's settings, the keymap file, the account lists, and run files, which the agent writes and you may edit.
 - Castro's settings live in `~/.castro/config.toml`, named like herdr's and unlike pi's `settings.json`, and hold only what you change from Castro's defaults, as the keymap file does: the handoff threshold, whether handoffs are automatic, the idle handoff's size, how many months the history index keeps, how long session files are kept, and the account lists, which `/login` and `/account` also write, changing only those lines.
   Settings per project wait until there is a need for them, when a project's `.castro/config.toml` can add them.
   The handoff's settings are `automatic`, `threshold` and `idle-threshold` in its `[handoff]` table, the history's `index-months` and `delete-sessions-after-months` in its `[history]` table, and the account lists in its `[accounts]` table, `default` and one key per folder, such as `"~/projects/work"`; Castro writes the file with only comments naming each setting and its default when it is missing, each session reads it as it starts, and a key it does not know or a value of the wrong kind shows a warning and keeps that setting's default.
@@ -355,16 +355,21 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 ## Running and debugging
 
+- Running and debugging are built for the agent first ([ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md)): it runs, drives and debugs the project's apps when you ask, or on its own when it needs to check a change, and the editor shows what it does rather than offering a debugger of its own made for you.
+  - Nothing needs setting up before the agent can act: it can start, debug and drive any app Castro finds.
+  - The agent has a few tools, each taking actions as `background` does, with compact answers, so they cost little of its context; tools for phone apps are offered only in projects that have one.
+  - The agent chooses how to find a problem, whether by logs, a probe, a pause, a test or a print statement; Castro gives it the means and a short guide to when each pays off, never a procedure to follow.
 - Castro discovers run configurations live from `launchSettings.json`, npm scripts, Makefile and just targets, and `.vscode/launch.json` and `tasks.json`, and never copies them ([ADR-0007](adr/0007-discover-run-configurations-plus-a-run-file.md)).
-- The run file holds what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets, pane placement and what the agent may do with each run.
+- The run file is the agent's notes on how to run the project's apps, for what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets and pane placement.
+  The agent writes down what it works out, such as that the API starts before the front end, or the deep link that opens a screen, so later sessions need not work it out again; you may edit it, and never have to.
   Its entries refer to discovered run configurations by name.
 - New run configurations go where the project already keeps them; in a project that has none, they go in the run file.
 - The run file is private per project by default, and can be committed where the team agrees.
 - `castro runs import rider` brings over Rider's private configurations once (multi-launch groups, mobile and custom project configurations), skipping those that only mirror `launchSettings.json`.
 - Each run gets its own named pane in its workspace's runs tab.
   One key restarts it, and it keeps running when you detach.
-- The agent can start, restart, stop, read and wait on runs through herdr, within what the run file allows.
-- Debug sessions live in the editor server, so breakpoints, stepping and variables are in Neovim and shared with the agent.
+- The agent can start, restart, stop, read and wait on runs through herdr.
+- Debug sessions live in the editor server, where they outlive the agent's restarts and the editor shows them, so breakpoints, probes, stepping and variables are shared between you and the agent.
 
 ## Background commands
 
