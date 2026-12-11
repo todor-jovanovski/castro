@@ -12,6 +12,7 @@ import { EditorConnection, EditorRequestError } from "../editor/rpc.ts";
 import { isRecordedServerLive, liveEditorServers } from "../editor/server.ts";
 import { log } from "../log.ts";
 import { isRunningCastro } from "../setup/running.ts";
+import { shellQuote } from "../shell-quote.ts";
 import type { HerdrApi, HerdrPane } from "./api.ts";
 import { editorsShown } from "./editor-pane.ts";
 import {
@@ -206,10 +207,6 @@ function sameFolder(a: string | undefined, b: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-function shellQuote(value: string): string {
-	return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

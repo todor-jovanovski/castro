@@ -28,6 +28,7 @@ describe("routeCommand", () => {
 		expect(routeCommand(["__keys", "installed"])).toBe("current-step");
 		expect(routeCommand(["__editor", "ensure-tools", "ruff"])).toBe("editor-step");
 		expect(routeCommand(["__herdr", "tidy"])).toBe("herdr-step");
+		expect(routeCommand(["__run"])).toBe("run-step");
 	});
 });
 
