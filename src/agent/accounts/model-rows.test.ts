@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { exactRow, type ModelRow, modelRows, type RowAccount, searchRows } from "./model-rows.ts";
+import {
+	cycledRow,
+	exactRow,
+	isScopedRow,
+	type ModelRow,
+	modelRows,
+	type RowAccount,
+	searchRows,
+} from "./model-rows.ts";
 
 const ACCOUNTS: Record<string, RowAccount> = {
 	anthropic: {
@@ -104,5 +112,56 @@ describe("exactRow", () => {
 	it("names none for what is only part of a name", () => {
 		expect(exactRow(rows, "op")).toBeUndefined();
 		expect(exactRow(rows, " ")).toBeUndefined();
+	});
+});
+
+describe("isScopedRow", () => {
+	const serviceOf = (provider: string) => account(provider).serviceId;
+	const all = modelRows({ models: MODELS, account });
+
+	it("counts a scoped model under every account at its service", () => {
+		const scoped = isScopedRow([{ provider: "anthropic", id: "opus" }], serviceOf);
+		expect(names(all.filter(scoped))).toEqual(["opus work-claude", "opus personal"]);
+	});
+
+	it("leaves out other models and services", () => {
+		const scoped = isScopedRow([{ provider: "anthropic-2", id: "sonnet" }], serviceOf);
+		expect(names(all.filter(scoped))).toEqual(["sonnet work-claude", "sonnet personal"]);
+	});
+});
+
+describe("cycledRow", () => {
+	const all = modelRows({ models: MODELS, account });
+	const every = () => true;
+	const at = (row: ModelRow | undefined) => row && `${row.model.id} ${row.account.name}`;
+
+	it("goes to the next model on the session's account", () => {
+		expect(at(cycledRow(all, every, { provider: "anthropic", id: "opus" }, "forward"))).toBe("sonnet personal");
+		expect(at(cycledRow(all, every, { provider: "anthropic-2", id: "opus" }, "forward"))).toBe("sonnet work-claude");
+	});
+
+	it("wraps around both ways", () => {
+		expect(at(cycledRow(all, every, { provider: "anthropic", id: "opus" }, "backward"))).toBe("gpt-5 OPENAI_API_KEY");
+		expect(at(cycledRow(all, every, { provider: "ollama", id: "llama3" }, "forward"))).toBe("gpt-5 OPENAI_API_KEY");
+	});
+
+	it("takes the first listed account at a service the session's account is not at", () => {
+		expect(at(cycledRow(all, every, { provider: "openai-env", id: "gpt-5" }, "forward"))).toBe("opus work-claude");
+	});
+
+	it("cycles only the scoped models, by service", () => {
+		const scoped = isScopedRow(
+			[
+				{ provider: "anthropic", id: "opus" },
+				{ provider: "anthropic", id: "sonnet" },
+			],
+			(provider) => account(provider).serviceId,
+		);
+		expect(at(cycledRow(all, scoped, { provider: "anthropic-2", id: "sonnet" }, "forward"))).toBe("opus work-claude");
+	});
+
+	it("has nothing to go to with only the session's model", () => {
+		const only = isScopedRow([{ provider: "anthropic", id: "opus" }], (provider) => account(provider).serviceId);
+		expect(cycledRow(all, only, { provider: "anthropic", id: "opus" }, "forward")).toBeUndefined();
 	});
 });

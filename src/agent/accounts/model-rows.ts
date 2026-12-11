@@ -107,3 +107,42 @@ export function exactRow<M extends RowModel>(rows: readonly ModelRow<M>[], refer
 		rows.find(({ model, account }) => named(model.id, `${account.serviceId}/${model.id}`))
 	);
 }
+
+/**
+ * Whether a row is among the session's scoped models, which pi's settings name by provider id, as anthropic, so a
+ * scoped model counts under every account at its service, as anthropic-2, which the folder's list may name instead.
+ */
+export function isScopedRow(
+	scoped: readonly RowModel[],
+	serviceOf: (provider: string) => string,
+): (row: ModelRow) => boolean {
+	const keys = new Set(scoped.map((model) => `${serviceOf(model.provider)}\0${model.id}`));
+	return (row) => keys.has(groupKey(row));
+}
+
+/**
+ * The row Ctrl+P cycles to from the session's model: the next model in the picker's order among those a row filter
+ * keeps, each on the session's account where it offers it, or else the first listed account at its service, so cycling
+ * changes the model rather than the account; undefined when there is no other.
+ */
+export function cycledRow<M extends RowModel>(
+	rows: readonly ModelRow<M>[],
+	keep: (row: ModelRow<M>) => boolean,
+	current: { provider: string; id: string } | undefined,
+	direction: "forward" | "backward",
+): ModelRow<M> | undefined {
+	const choices = new Map<string, ModelRow<M>>();
+	for (const row of rows) {
+		if (!keep(row)) continue;
+		const key = groupKey(row);
+		const chosen = choices.get(key);
+		if (!chosen || (row.model.provider === current?.provider && chosen.model.provider !== current.provider))
+			choices.set(key, row);
+	}
+	const cycle = [...choices.values()];
+	const at = cycle.findIndex((row) => row.model.provider === current?.provider && row.model.id === current.id);
+	if (cycle.length === 0 || (cycle.length === 1 && at === 0)) return undefined;
+	const step = direction === "forward" ? 1 : -1;
+	const next = at === -1 ? (direction === "forward" ? 0 : cycle.length - 1) : (at + step + cycle.length) % cycle.length;
+	return cycle[next];
+}
