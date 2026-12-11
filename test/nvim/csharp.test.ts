@@ -177,10 +177,10 @@ describe("C# solutions", () => {
 			);
 			// Greet, called from App, is defined in Lib, which App.slnx loads too.
 			const column = "System.Console.WriteLine(Lib.Greeter.G".length;
-			const definedInLib = `local params = { textDocument = { uri = vim.uri_from_bufnr(args[1]) }, position = { line = 0, character = args[2] } }
+			const definedInLib = `local params = { textDocument = { uri = vim.uri.from_buf(args[1]) }, position = { line = 0, character = args[2] } }
 				for _, response in pairs(vim.lsp.buf_request_sync(args[1], 'textDocument/definition', params, 10000) or {}) do
 					for _, location in ipairs(response.result or {}) do
-						if vim.fs.basename(vim.uri_to_fname(location.uri)) == 'Greeter.cs' and location.range.start.line == 4 then return true end
+						if vim.fs.basename(vim.uri.to_fname(location.uri)) == 'Greeter.cs' and location.range.start.line == 4 then return true end
 					end
 				end
 				return false`;

@@ -550,6 +550,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   - castro.nvim: Castro's own plugin, holding the agent's editor tools, the location line, sending to the agent, applying agent edits and checkpoint review
 - Every shortcut comes from the keymap; plugins are managed by `vim.pack` and its lockfile.
 - `castro update` installs a version's plugins before making it current, so a rollback needs no download.
+  An editor server only loads them: its `vim.pack` keeps a lockfile of its own, so `:packupdate` and `:checkhealth` there never touch or judge the configuration's.
 - The tools Castro configures (language servers, debug adapters, formatters, linters, and ripgrep and fd for the editor's searches and the agent's `grep` and `find`, which pi would otherwise download unchecked) are pinned in Castro's tool lockfile with a hash for every file they download, and Castro installs them itself, each into its own folder, so versions of Castro running side by side never disturb each other's tools ([ADR-0018](adr/0018-plugins-per-lockfile-tools-per-version.md)).
   Tools that run on Node run on Castro's own.
 - Tree-sitter parsers are compiled on your Mac by nvim-treesitter, with the tree-sitter CLI from Castro's tool lockfile and the C compiler of Xcode's Command Line Tools, which Castro checks for and asks you to install when missing.

@@ -28,6 +28,9 @@ local function name_of(spec) return spec.name or spec.src:match("[^/]+$"):gsub("
 --- Loads every plugin from the plugin folder castro installed.
 ---@param plugins string
 function M.load(plugins)
+  -- vim.pack would take the configuration's lockfile for its own, so :checkhealth would call every plugin missing and
+  -- :packupdate would rewrite it; only castro update installs from it, so here vim.pack keeps a lockfile of its own.
+  vim.go.packlockfile = vim.fs.joinpath(vim.fn.stdpath("state"), "nvim-pack-lock.json")
   vim.opt.packpath:prepend(vim.fs.joinpath(plugins, "nvim", "site"))
   for _, spec in ipairs(M.specs) do
     vim.cmd.packadd(name_of(spec))
