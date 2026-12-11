@@ -83,6 +83,23 @@ export class TerminalSession {
 		throw new Error(`The screen never showed ${expected}; it shows:\n${this.screen()}`);
 	}
 
+	/** Waits until the screen has not changed for a while, as once the program has drawn all it had to. */
+	async waitForStillScreen(stillMs = 300, timeoutMs = 10_000): Promise<string> {
+		const deadline = Date.now() + timeoutMs;
+		let screen = this.screen();
+		let since = Date.now();
+		while (Date.now() - since < stillMs) {
+			if (Date.now() > deadline) throw new Error(`The screen never stopped changing; it shows:\n${screen}`);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			const now = this.screen();
+			if (now !== screen) {
+				screen = now;
+				since = Date.now();
+			}
+		}
+		return screen;
+	}
+
 	/** Where text last appears on the screen, as 1-based row and column, the way terminals number cells. */
 	find(text: string): { row: number; column: number } | undefined {
 		const lines = this.screen().split("\n");

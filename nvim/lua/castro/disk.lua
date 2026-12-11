@@ -1,7 +1,8 @@
 -- What each buffer's text is based on: its file on disk as it was when the buffer last read or wrote it, by its time
--- and size. Neovim checks a file's time itself only when it next waits for a key, as :checktime from Lua or RPC is put
--- off until then, so Castro keeps its own record, to tell a file that changed on disk while a buffer held changes to
--- it: autosave never writes over one (castro.autosave), and set-aside changes say so (castro.set_aside).
+-- and size. Neovim checks a file's time only when it next waits for a key, as :checktime from Lua or RPC without a
+-- buffer is put off until then, or a moment after the file changed (castro.disk_watch), so Castro keeps its own record,
+-- to tell a file that changed on disk while a buffer held changes to it: autosave never writes over one
+-- (castro.autosave), and set-aside changes say so (castro.set_aside).
 local M = {}
 
 ---@type table<integer, string> each buffer's file as it was when the buffer last read or wrote it

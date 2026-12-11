@@ -6,6 +6,7 @@ import { EditorConnection } from "../../src/editor/rpc.ts";
 import { type EditorServerRecord, liveEditorServers } from "../../src/editor/server.ts";
 import { editorSocketOf } from "../../src/herdr/editor-pane.ts";
 import type { TestHerdr } from "../support/herdr.ts";
+import type { TerminalSession } from "../support/terminal.ts";
 
 export interface Pane {
 	pane_id: string;
@@ -22,6 +23,18 @@ export interface Tab {
 }
 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
+
+/**
+ * Shows a file in a pane as the last thing the pane will show, once the attached client has drawn it, where it can be
+ * clicked: herdr refuses a Ctrl+click on a pane whose content changed since the client drew it, as when a shell's
+ * prompt follows the output, and passes it on as a plain click. The pane's shell gives way to a command that shows
+ * nothing more.
+ */
+export async function showToClick(herdr: TestHerdr, client: TerminalSession, pane: string, file: string, text: string) {
+	await herdr.cli("pane", "run", pane, `cat ${shellQuote(file)}; exec sleep 86400`);
+	await client.waitForScreen(text);
+	await client.waitForStillScreen();
+}
 
 // Each wait only bounds a hang, so it allows for a machine busy with the rest of the suite.
 export async function waitFor<T>(what: string, find: () => Promise<T | undefined>, timeoutMs = 60_000): Promise<T> {

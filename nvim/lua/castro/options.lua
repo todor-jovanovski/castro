@@ -4,6 +4,9 @@ local opt = vim.opt
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 
+-- Neovim would read a changed file without changes again itself, keeping each cursor on its line number rather than its
+-- text; Castro watches the files and reads them again (castro.disk_watch).
+opt.autoread = false
 opt.autowrite = true
 -- Saves, which autosave makes every second you pause (castro.autosave), overwrite the file in place after Neovim's
 -- backup of it, rather than rename it away and write a new one, so programs watching the file itself, such as a dev

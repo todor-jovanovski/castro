@@ -5,9 +5,11 @@
 -- It never writes over a file that changed on disk since its buffer last read or wrote it, a file Neovim cannot write
 -- or a buffer with no file: it says so once, and an editor server that stops sets them aside (castro.set_aside).
 -- Neovim's own questions about a file that changed on disk would hold every request to the editor server until someone
--- answered them, so Castro answers them: a buffer without changes takes the file on disk, as 'autoread' would, and one
--- with changes keeps them, and is said to hold changes to a file that changed. Saving never formats (castro.editing).
+-- answered them, so Castro answers them, as soon as the file changes (castro.disk_watch): a buffer without changes is
+-- read again from the file on disk, with every cursor and view kept on their text (castro.files), and one with changes
+-- keeps them, and is said to hold changes to a file that changed. Saving never formats (castro.editing).
 local disk = require("castro.disk")
+local files = require("castro.files")
 local log = require("castro.log")
 local tell = require("castro.tell")
 
@@ -102,6 +104,20 @@ local function save(buffer)
   tell_once(buffer, string.format("Could not save %s, so it stays unsaved: %s", name(buffer), err))
 end
 
+--- Reads a buffer without changes again from its file, which changed on disk, keeping every cursor and view on their
+--- text, or says it holds changes to a file that changed, if it has gained some since.
+---@param buffer integer
+local function read_again(buffer)
+  if not vim.api.nvim_buf_is_loaded(buffer) or not disk.changed(buffer) then return end
+  if vim.bo[buffer].modified then return save(buffer) end
+  if not vim.uv.fs_stat(vim.api.nvim_buf_get_name(buffer)) then return end
+  local ok, err = pcall(files.reload, buffer)
+  if ok then return end
+  err = tostring(err):match("(E%d+:[^\n]*)") or tostring(err):match("^[^\n]*")
+  if not_now(err) then return vim.defer_fn(function() read_again(buffer) end, 200) end
+  tell_once(buffer, string.format("Could not read %s again, which changed on disk: %s", name(buffer), err))
+end
+
 --- Saves the buffers whose last change was long enough ago, and waits for the rest.
 local function save_due()
   local soonest
@@ -171,15 +187,19 @@ function M.setup()
     group = group,
     callback = function(event)
       local reason = vim.v.fcs_reason
+      -- Neovim's reading the buffer again would keep each cursor on its line number, and the buffer cannot be changed
+      -- while this runs, so it is read again in a moment.
+      vim.v.fcs_choice = ""
       if vim.bo[event.buf].modified then
-        vim.v.fcs_choice = ""
         if reason == "conflict" or reason == "changed" or reason == "deleted" then
           vim.schedule(function()
             if vim.api.nvim_buf_is_valid(event.buf) then save(event.buf) end
           end)
         end
-      else
-        vim.v.fcs_choice = (reason == "deleted" or reason == "mode") and "" or "reload"
+      elseif reason == "changed" or reason == "time" then
+        -- The same text written again is read again too, or saving would ask whether to write over a file that
+        -- changed since it was read.
+        vim.schedule(function() read_again(event.buf) end)
       end
     end,
   })
