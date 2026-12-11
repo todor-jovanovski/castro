@@ -66,7 +66,7 @@ export async function runHerdrStep(args: string[], env: NodeJS.ProcessEnv = proc
 				did(await reportFailure(api, () => goToRuns(api, context)));
 				break;
 			case "restart-run":
-				did(await reportFailure(api, async () => restartFromShortcut(api, context)));
+				did(await reportFailure(api, () => restartFromShortcut(api, context)));
 				break;
 			case "open-link":
 				did(

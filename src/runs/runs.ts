@@ -231,15 +231,19 @@ async function splitTarget(
 	return { target: last.pane_id, direction: panes.length % 2 === 1 ? "right" : "down" };
 }
 
+/** What the agent's commands' environment has that a run's pane must not: its terminal's size and the agent's marks. */
+const NOT_FOR_RUNS = new Set(["COLUMNS", "LINES", "PI_CODING_AGENT", "AI_AGENT"]);
+
 /**
  * The environment a run's pane opens with: the agent's commands', without what herdr sets for each pane itself, such as
- * the pane's id, and the terminal's size, which the run's own terminal has.
+ * the pane's id, the terminal's size, which the run's own terminal has, and the variables that tell tools an agent runs
+ * them, such as test runners that then report for an agent, since a run is yours to watch as much as the agent's.
  */
 function paneEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 	return Object.fromEntries(
 		Object.entries(env).filter(
 			(entry): entry is [string, string] =>
-				entry[1] !== undefined && !entry[0].startsWith("HERDR_") && entry[0] !== "COLUMNS" && entry[0] !== "LINES",
+				entry[1] !== undefined && !entry[0].startsWith("HERDR_") && !NOT_FOR_RUNS.has(entry[0]),
 		),
 	);
 }

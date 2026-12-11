@@ -7,7 +7,7 @@ import { lock } from "proper-lockfile";
 const RETRY_MS = 50;
 const WAIT_MS = 10_000;
 
-/** Runs fn holding the lock of a folder of tasks or ideas, creating the folder if needed. */
+/** Runs fn holding the lock of a folder, as of tasks, ideas or a run, creating the folder if needed. */
 export async function withLock<T>(dir: string, fn: () => T | Promise<T>): Promise<T> {
 	mkdirSync(dir, { recursive: true });
 	let release: () => Promise<void>;

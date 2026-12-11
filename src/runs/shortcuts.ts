@@ -2,6 +2,7 @@
 // restarting the run in the focused pane, or the workspace's last started run from any other pane.
 import { join } from "node:path";
 import type { HerdrApi, HerdrPluginContext } from "../herdr/api.ts";
+import { withLock } from "../tasks/lock.ts";
 import { allLiveRecords, newRequest, REQUEST_FILE, type RunRecord, writeJson } from "./records.ts";
 import { RUNS_TAB } from "./runs.ts";
 
@@ -18,15 +19,18 @@ export async function goToRuns(api: HerdrApi, context: HerdrPluginContext): Prom
 	return `went to the runs tab ${tab.tab_id}`;
 }
 
-/** Restarts the run in the focused pane, or else the herdr workspace's last started run, and says which. */
-export function restartFromShortcut(api: HerdrApi, context: HerdrPluginContext, root?: string): string {
+/**
+ * Restarts the run in the focused pane, or else the herdr workspace's last started run, and says which; under the run's
+ * lock, so an agent's request made meanwhile is never overwritten before the run's wrapper takes it.
+ */
+export async function restartFromShortcut(api: HerdrApi, context: HerdrPluginContext, root?: string): Promise<string> {
 	const runs = allLiveRecords(root).filter(
 		({ place }) => place?.session === api.socket && place.workspace === context.workspace_id,
 	);
 	const focused = runs.find(({ record }) => record.pane === context.focused_pane_id);
 	const chosen = focused ?? runs.sort((a, b) => b.record.started - a.record.started)[0];
 	if (!chosen) throw new Error("No run to restart in this workspace; the agent starts runs with its runs tool");
-	restart(chosen.dir, chosen.record);
+	await withLock(chosen.dir, () => restart(chosen.dir, chosen.record));
 	return `restarted ${chosen.record.name}${focused ? ", the focused pane's run" : ", the workspace's last started run"}`;
 }
 
