@@ -1,6 +1,7 @@
 // npm run lock-tools: writes nvim/castro-tools-lock.json (ADR-0018) with
 //   - every tool in build/tool-sources.ts at its newest release, each file it downloads with its SHA-256 for both
-//     Macs, and npm tools with the lockfile npm writes for them
+//     Macs, a Mac the newest release has no build for taking the newest that has one, and npm tools with the lockfile
+//     npm writes for them
 //   - every Tree-sitter parser the pinned nvim-treesitter knows by revision, with the SHA-256 of its source archive
 //   - the files plugins would download for themselves, at the release their pinned revision is tagged as
 //   - the newest mason registry release, for the language servers you add
@@ -97,14 +98,27 @@ function* previousFiles(lockfile: ToolLockfile | undefined): Generator<PinnedFil
 async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 	if (source.kind === "npm") return lockNpm(name, source.package, source.commands);
 	if (source.kind === "github") {
-		const release = await githubRelease(source.repository, "latest");
+		const latest = await githubRelease(source.repository, "latest");
+		const version = (release: GitHubRelease) => release.tag_name.replace(/^v/, "");
+		const tagged = (text: string, release: GitHubRelease) => text.replaceAll("{tag}", release.tag_name);
+		let earlier: GitHubRelease[] | undefined;
 		const files = {} as ArchiveTool["files"];
-		const tagged = (text: string) => text.replaceAll("{tag}", release.tag_name);
 		for (const platform of PLATFORMS) {
 			const { name: asset, root, ...rest } = source.assets[platform];
-			files[platform] = { ...releaseAsset(release, tagged(asset)), ...rest, root: tagged(root) };
+			const has = (release: GitHubRelease) => release.assets.some((each) => each.name === tagged(asset, release));
+			let release = latest;
+			if (!has(latest)) {
+				earlier ??= await githubReleases(source.repository);
+				release = earlier.find(has) ?? latest;
+			}
+			files[platform] = {
+				...releaseAsset(release, tagged(asset, release)),
+				...rest,
+				root: tagged(root, release),
+				...(release === latest ? {} : { version: version(release) }),
+			};
 		}
-		return { source: "archive", version: release.tag_name.replace(/^v/, ""), commands: source.commands, files };
+		return { source: "archive", version: version(latest), commands: source.commands, files };
 	}
 	const versions = (await getJson(`https://api.nuget.org/v3-flatcontainer/${source.id}/index.json`)) as {
 		versions: string[];
@@ -221,6 +235,15 @@ async function githubRelease(repository: string, which: string): Promise<GitHubR
 		`https://api.github.com/repos/${repository}/releases/${which}`,
 		githubHeaders(),
 	)) as GitHubRelease;
+}
+
+/** A repository's published releases, newest first, without drafts and prereleases. */
+async function githubReleases(repository: string): Promise<GitHubRelease[]> {
+	const releases = (await getJson(
+		`https://api.github.com/repos/${repository}/releases?per_page=30`,
+		githubHeaders(),
+	)) as (GitHubRelease & { draft: boolean; prerelease: boolean })[];
+	return releases.filter((release) => !release.draft && !release.prerelease);
 }
 
 /** A release asset with the SHA-256 GitHub recorded when it was uploaded. */

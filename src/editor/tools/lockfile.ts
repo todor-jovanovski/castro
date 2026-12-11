@@ -22,6 +22,11 @@ export interface ArchiveFile extends PinnedFile {
 	format: "tar.gz" | "zip" | "gz";
 	/** For tar.gz and zip, the folder inside the archive that is the tool; for gz, the program's file name. */
 	root: string;
+	/**
+	 * The release this Mac's file comes from, where it is not the tool's version, since the tool's newest release has no
+	 * build for it: netcoredbg publishes none for Intel Macs since 3.2.
+	 */
+	version?: string;
 }
 
 export interface ArchiveTool {
@@ -74,6 +79,11 @@ export function readToolLockfile(configHome: string): ToolLockfile {
 	return lockfile;
 }
 
+/** The version of a locked tool that a Mac installs. */
+export function toolVersion(tool: LockedTool, platform: Platform): string {
+	return (tool.source === "archive" && tool.files[platform].version) || tool.version;
+}
+
 /**
  * The folder a locked tool is installed in, under ~/.castro/tools: its name and version, and a hash of its lock entry,
  * so a tool locked again at the same version with other files never reuses the earlier install.
@@ -117,6 +127,9 @@ function lockfileProblem(lockfile: ToolLockfile): string | undefined {
 				const file = tool.files?.[platform];
 				const problem = pinnedFileProblem(file) ?? relativePathProblem(file?.root);
 				if (problem) return `${name} for ${platform}: ${problem}`;
+				if (file?.version !== undefined && (typeof file.version !== "string" || !SAFE_NAME.test(file.version))) {
+					return `${name} for ${platform}: an invalid version`;
+				}
 			}
 		} else if (tool.source === "npm") {
 			if (typeof tool.package !== "string" || typeof tool.packageLock !== "object") return `${name} has no npm lock`;

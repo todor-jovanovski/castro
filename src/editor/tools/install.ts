@@ -17,7 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
-import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName } from "./lockfile.ts";
+import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName, toolVersion } from "./lockfile.ts";
 import { makeStagingFolder } from "./staging.ts";
 
 export interface ToolInstaller {
@@ -43,16 +43,18 @@ export async function ensureTool(installer: ToolInstaller, name: string, tool: L
 	});
 	try {
 		if (existsSync(folder)) return folder;
-		installer.log?.(`Installing ${name} ${tool.version}`);
+		const platform = installer.platform ?? currentPlatform();
+		const version = toolVersion(tool, platform);
+		installer.log?.(`Installing ${name} ${version}`);
 		const staging = makeStagingFolder(installer.toolsDir);
 		try {
 			const installed =
 				tool.source === "archive"
-					? await installArchive(tool, staging, installer.platform ?? currentPlatform())
+					? await installArchive(tool, staging, platform)
 					: installNpm(tool, staging, installer.node);
 			for (const command of Object.values(tool.commands)) {
 				const path = join(installed, command.path);
-				if (!existsSync(path)) throw new Error(`${name} ${tool.version} has no ${command.path}`);
+				if (!existsSync(path)) throw new Error(`${name} ${version} has no ${command.path}`);
 				if (!command.runtime) chmodSync(path, 0o755);
 			}
 			renameSync(installed, folder);
