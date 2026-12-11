@@ -64,6 +64,18 @@ contexts = ["pane"]
 command = ["./castro", "__herdr", "review"]
 
 [[actions]]
+id = "runs"
+title = "Go to this workspace's runs"
+contexts = ["workspace"]
+command = ["./castro", "__herdr", "runs"]
+
+[[actions]]
+id = "restart-run"
+title = "Restart the run in this pane, or the workspace's last started run"
+contexts = ["pane"]
+command = ["./castro", "__herdr", "restart-run"]
+
+[[actions]]
 id = "open-link"
 title = "Open a clicked file link in the editor"
 contexts = ["pane"]
@@ -110,6 +122,14 @@ placement = "popup"
 width = "80%"
 height = "70%"
 command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\" sessions"]
+
+# A run's pane, which the agent's runs tool opens with the run's folder in CASTRO_RUN_DIR: the run wrapper runs the run's
+# command in it, and keeps the pane once the run ends (src/runs/wrapper.ts).
+[[panes]]
+id = "run"
+title = "run"
+placement = "split"
+command = ["/bin/sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/castro\" __run"]
 
 # herdr names only the id of a workspace that closed, and closes one whose last pane's program exited without saying
 # so: each of these tells every editor server which workspaces are open.

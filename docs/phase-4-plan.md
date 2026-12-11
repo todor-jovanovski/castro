@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: planned; step 1 is next.
+Status: step 1, runs, is built; step 2 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -35,25 +35,27 @@ Done when, on a work web project with nothing set up beforehand, the agent start
   - `.vscode/tasks.json`: `shell`, `process` and `npm` tasks, with VS Code's variables, such as `${workspaceFolder}`, resolved, `dependsOn` as dependencies, and a background task's `endsPattern` as its readiness signal.
   - `.vscode/launch.json`: each configuration, run without the debugger until step 2 starts it under one, and each compound as a run group.
   - docker compose services, from `compose.yaml` and its older names, run as `docker compose up <service>`.
-- A run configuration's name says where it comes from: `dotnet:Api/https`, `npm:web/dev`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`, with the package's or project's folder where two would share a name.
+- A run configuration's name says where it comes from: `dotnet:Api/https`, `npm:web/dev`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`.
+  npm scripts, Makefile targets, just recipes and compose services carry their file's folder in the checkout, as `npm:web/dev` for `web/package.json`, so a name is the same in every worktree; .NET profiles carry their project's name, and its folder only where two projects share one.
   The run file's own have bare names.
   Bare names, qualified only when two clash, was the alternative, but a name would change when another source gained the same one, and the agent's notes would point at the wrong thing.
 - The run file is TOML, as Castro's other configuration is, private at `runs.toml` in the project's Castro folder, or committed at `.castro/runs.toml`; both are read, and the private file's entries win by name.
-  - `[runs.<name>]` defines a run configuration of its own, with `command`, `cwd` and `env`, or adds to a discovered one what it cannot say: `ready`, a log line's pattern or a port, `after`, the runs it waits for, `env`, and `device`, from step 5.
+  - `[runs.<name>]` defines a run configuration of its own, with `command`, `cwd` and `env`, or adds to a discovered one what it cannot say: `ready`, a log line's pattern, a port or an address that answers, `after`, the runs it waits for, `env`, and `device`, from step 5.
   - `[groups.<name>]` names the runs a group starts, in order.
   - The agent writes the private file with its edit tools, as its notes, and the committed one only when you ask; the `runs` tool's description says where the file is and what it holds.
     An action of the `runs` tool that writes notes was the alternative, but the agent already edits files well, and one more action is one more thing to learn.
-  - A mistake in the file is named by the `runs` tool's answers, with its line, and the rest of the file is used.
+  - A mistake in the file is named by the `runs` tool's `list`, with the line of one that makes the file unreadable and the table and key of any other, and the rest of the file is used.
 - Each run gets its own pane in its herdr workspace's runs tab, a tab named "runs" made with the first run, its panes laid out as a grid, each named after its run configuration.
   - The pane runs Castro's run wrapper, `castro __run`, which starts the command in the pane's terminal through macOS's `script`, so it keeps its colors and takes your keys while its output also goes to a log.
     The wrapper records the run's process ids and how it ended, and keeps the pane after the run ends, saying how it ended, until it restarts or you close the pane.
     Reading the pane through herdr was the alternative, but its scrollback is bounded and holds wrapped lines, and a run's end would go unrecorded.
   - Runs belong to the herdr workspace they started in and outlive the agent; any agent in that workspace sees, starts and stops them.
-  - Restarting stops the run's process group with SIGTERM, and SIGKILL 3 seconds later, as a background command is stopped, and starts it again in the same pane, with the previous log kept beside the new one.
+  - Restarting stops the run's process group with SIGTERM, and SIGKILL 10 seconds later, since docker compose takes up to that long to stop its containers, and starts it again in the same pane, with the previous log kept beside the new one.
+  - Once a run ends, r in its pane runs it again and q closes the pane, which forgets the run.
   - A global shortcut restarts the run in the focused pane, or the herdr workspace's last started run from any other pane, through the herdr plugin; the shortcut that goes to the runs tab comes in this step too.
 - A run is ready when its readiness signal says so: the run file's `ready`, a task's `endsPattern`, or what Castro knows of common servers, ASP.NET's "Now listening on", a `launchSettings.json` profile's `applicationUrl` answering, and the lines Vite, Next.js and their like print once they serve.
   A run without one counts as started, and the agent waits for a pattern of its own when it needs one.
-  A group starts its runs in order, each once the runs it comes `after` are ready.
+  A group starts its runs in order, each once the runs it comes `after` are ready, or ended well, as a build does; one that comes after a run with no readiness signal of its own waits for a known server's line a minute at most, and the answer says to give that run a signal.
 - The `runs` tool's actions:
   - `list`: the run configurations, by name with where each comes from, and the runs, each with whether it is starting, ready or ended and how, for how long, and its pane.
   - `start`: a run configuration or a group; one already running is left running, and the answer says so.
@@ -62,6 +64,24 @@ Done when, on a work web project with nothing set up beforehand, the agent start
   - `wait`: until a run is ready, writes a pattern or ends, 10 minutes at most by default, as long as the agent's call is not stopped.
 - A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last 20 lines, as a background command's end does, starting a turn when the agent is idle; one you or an agent stopped is not told.
 - Runs need herdr, where Castro always runs its agents for you; outside it, as in a test's own pi, the `runs` tool says so.
+
+### How step 1 is built
+
+- Discovery is `src/runs/discover.ts`, with one module per source in `src/runs/sources`: `git ls-files` names the source files git does not ignore, tracked or not, and VS Code's files and `launchSettings.json` are read as JSON with comments and trailing commas.
+  just and docker compose read their own files, `just --dump` and `docker compose config --services` in the file's folder, so docker merges an override file as it does for you; a missing just or docker leaves their files out, saying so.
+  A Makefile is the one make reads in its folder, the first of `GNUmakefile`, `makefile` and `Makefile`, and its targets are those of explicit rules, without special targets, patterns, variables, assignments or what `define` holds.
+  A VS Code variable Castro has no value for, such as `${file}` or `${input:...}`, leaves its configuration out, saying which.
+- The run file is `src/runs/run-file.ts`, read with smol-toml: a mistake names its table and key, or the line where the file stops being TOML, and an entry for a discovered run that sets `command` or `cwd` is named too, since those come from the discovered file.
+- A run's folder lives in `~/.castro/runs`, under one folder per herdr workspace and checkout, as the spec's "Storage" has it: `spec.json`, what to run, `request.json`, the last request made of it, `run.json`, its record, and `output.log` and `output.previous.log`.
+  The temporary folder was the alternative, but herdr's plugin actions and the agents in its panes may be given different ones.
+- A run's pane is the herdr plugin's `run` pane, opened with `plugin.pane.open` and the agent's commands' environment, without the variables herdr sets for each pane itself, and the run's folder in `CASTRO_RUN_DIR`; the first opens as the runs tab, and each further one splits the largest pane there, across its longer side.
+  herdr refuses a split that names its workspace as well as the pane it splits, so a split names the pane alone.
+- The wrapper, `src/runs/wrapper.ts`, runs `script -q -F <log>` with pi's shell and the command, records the command's process, and tells readiness from the log's new lines, read every 200 ms, or by asking the port or address every second.
+  Starting, restarting and stopping write `request.json` under the run's lock and send the wrapper SIGUSR1, then wait until its record answers the request; a run whose pane is gone opens a new one.
+  The command's process group is that of script's child, which script makes the leader of a session of its own, so stopping reaches the whole command and leaves script to end with it.
+- The `runs` tool and the run-end messages are `src/agent/runs.ts`; the agent checks the runs it started every second, and a run's end message is `castro-run`, which the session history searches and the session facts read as a background command's end.
+- The global shortcuts are the plugin's `runs` and `restart-run` actions, Ctrl+Option+4, as Rider's Run window is Cmd+4, and Ctrl+Option+R, as Rider's Rerun is Cmd+R.
+- The tests are `src/runs/discover.test.ts` and `src/runs/readiness.test.ts`, `test/pi/runs.test.ts` for the tool outside herdr, and `test/e2e/runs.test.ts`, in a throwaway herdr with castro installed: runs in the runs tab, their readiness, the shortcut, stopping, r, the agent's restart, closing a pane, and an agent that starts a run and a group and hears of the run's end.
 
 ## 2. The debugger for .NET and Node
 

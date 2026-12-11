@@ -47,6 +47,14 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Switch account: the agent's model picker, with the models under each account this folder lists",
 			keys: ["ctrl+alt+shift+m"],
 		},
+		// 4 as Rider's Run window, Cmd+4: the workspace's runs tab.
+		{ name: "runs", description: "Go to this workspace's runs", keys: ["ctrl+alt+4"] },
+		// R as Rider's Rerun, Cmd+R.
+		{
+			name: "restart-run",
+			description: "Restart the run in this pane, or the workspace's last started run",
+			keys: ["ctrl+alt+r"],
+		},
 		// 0 as Rider's Commit window, Cmd+0: the agent's review picker.
 		{
 			name: "review",
