@@ -15,7 +15,7 @@ import {
 	newWorkspace,
 	panes,
 	serverOf,
-	shellQuote,
+	showToClick,
 	tabs,
 	waitFor,
 } from "./herdr-session.ts";
@@ -160,8 +160,7 @@ describe("Castro's herdr plugin", () => {
 			const url = `castro://${new URL(`file://${file}`).pathname}#L42`;
 			const links = join(herdr.root, "links.txt");
 			writeFileSync(links, `\x1b]8;;${url}\x1b\\open-me\x1b]8;;\x1b\\\n`);
-			await herdr.cli("pane", "run", pane, `cat ${shellQuote(links)}`);
-			await client.waitForScreen("open-me");
+			await showToClick(herdr, client, pane, links, "open-me");
 			const at = client.find("open-me");
 			if (!at) throw new Error(`The link is not on the screen:\n${client.screen()}`);
 			client.click(at, { ctrl: true });

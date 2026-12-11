@@ -4,11 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, inject } from "vitest";
 import type { TestHerdr } from "../support/herdr.ts";
 import { test } from "./fixtures.ts";
+import { shellQuote, showToClick } from "./herdr-session.ts";
 
 const castroPackage = inject("castroPackage");
 const linkProbePlugin = fileURLToPath(new URL("./link-probe-plugin", import.meta.url));
-
-const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
 async function newPane(herdr: TestHerdr): Promise<string> {
 	const created = await herdr.cli<{ root_pane: { pane_id: string } }>(
@@ -58,8 +57,7 @@ describe("Castro in herdr", () => {
 			const link = (url: string, text: string) => `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
 			const links = join(herdr.root, "links.txt");
 			writeFileSync(links, `${link(plainUrl, "plain-link")} and ${link(ctrlUrl, "ctrl-link")}\n`);
-			await herdr.cli("pane", "run", pane, `cat ${shellQuote(links)}`);
-			await client.waitForScreen("ctrl-link");
+			await showToClick(herdr, client, pane, links, "ctrl-link");
 
 			const plain = client.find("plain-link");
 			const ctrl = client.find("ctrl-link");
