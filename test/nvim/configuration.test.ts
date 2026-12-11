@@ -116,7 +116,7 @@ describe("Castro's Neovim configuration", () => {
 
 	test("keeps its files in Castro's folders whatever the environment says", async ({ editorServer, editor }) => {
 		const lua =
-			"local p = {} for _, w in ipairs({ 'config', 'data', 'state', 'cache' }) do p[w] = vim.fn.stdpath(w) end p.shada = vim.o.shadafile return p";
+			"local p = {} for _, w in ipairs({ 'config', 'data', 'state', 'cache' }) do p[w] = vim.fn.stdpath(w) end p.shada = vim.o.shadafile p.packlockfile = vim.go.packlockfile return p";
 		const editorHome = join(editorServer.home, ".castro", "nvim");
 		expect(await editor.request("nvim_exec_lua", [lua, []])).toEqual({
 			config: join(castroNeovim.configHome, "nvim"),
@@ -124,6 +124,8 @@ describe("Castro's Neovim configuration", () => {
 			state: join(editorHome, "state", "nvim"),
 			cache: join(editorHome, "cache", "nvim"),
 			shada: join(editorHome, "state", "nvim", "shada", "main.shada"),
+			// Only castro update installs plugins, from the configuration's lockfile.
+			packlockfile: join(editorHome, "state", "nvim", "nvim-pack-lock.json"),
 		});
 	});
 });

@@ -27,14 +27,14 @@ async function eventually<T>(ask: () => Promise<T>, done: (answer: T) => boolean
 async function definitions(editor: EditorConnection, buffer: number, line: number, character: number) {
 	return editor.request<string[]>("nvim_exec_lua", [
 		`local buffer, line, character = ...
-		local params = { textDocument = { uri = vim.uri_from_bufnr(buffer) }, position = { line = line, character = character } }
+		local params = { textDocument = { uri = vim.uri.from_buf(buffer) }, position = { line = line, character = character } }
 		local found = {}
 		for _, response in pairs(vim.lsp.buf_request_sync(buffer, 'textDocument/definition', params, 60000) or {}) do
 			local results = response.result or {}
 			if results.uri or results.targetUri then results = { results } end
 			for _, result in ipairs(results) do
 				local range = result.targetSelectionRange or result.range
-				table.insert(found, vim.fs.basename(vim.uri_to_fname(result.targetUri or result.uri)) .. ':' .. range.start.line)
+				table.insert(found, vim.fs.basename(vim.uri.to_fname(result.targetUri or result.uri)) .. ':' .. range.start.line)
 			end
 		end
 		return found`,

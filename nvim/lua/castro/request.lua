@@ -369,7 +369,7 @@ local function symbol_request(job, kind, params)
     local at, moved = position(buffer, params, client.offset_encoding)
     if not at then return finish(job, { error = moved }) end
     progress(job, "asking " .. client.name)
-    local request = { textDocument = { uri = vim.uri_from_bufnr(buffer) }, position = at }
+    local request = { textDocument = { uri = vim.uri.from_buf(buffer) }, position = at }
     if kind == "usages" then request.context = { includeDeclaration = false } end
     local answered = false
     local ok, request_id = client:request(method, request, function(err, result)
@@ -500,7 +500,7 @@ local function note_reports()
     vim.lsp.handlers[method] = function(err, result, ctx, ...)
       local uri = uri_of(result, ctx)
       -- Without making a buffer for a file it reports on that has none.
-      local buffer = not err and uri and uri:match("^file:") and vim.fn.bufnr(vim.uri_to_fname(uri)) or -1
+      local buffer = not err and uri and uri:match("^file:") and vim.fn.bufnr(vim.uri.to_fname(uri)) or -1
       if buffer ~= -1 then reported[ctx.client_id .. ":" .. buffer] = now_ms() end
       return handle(err, result, ctx, ...)
     end
