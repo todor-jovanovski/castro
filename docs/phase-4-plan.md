@@ -1,0 +1,128 @@
+# Phase 4 plan
+
+Status: planned; step 1 is next.
+
+Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
+Terms are those of [CONTEXT.md](../CONTEXT.md).
+
+## What the phase holds to
+
+- Nothing needs setting up before the agent can act: it can start, debug and drive any app Castro finds, and the run file holds no list of what the agent may do, since its shell could do it anyway.
+- The run file is the agent's notes on how to run the project's apps, which it writes and you may edit.
+- The agent has three tools, `runs`, `debug` and `ui`, each taking actions as `background` does, with compact answers, so they cost little of its context; the phone part of `ui` is offered only in projects that have a phone app.
+- The agent chooses how to find a problem, by logs, a probe, a pause, a test or a print statement; each tool's description says when it pays off, and nothing prescribes a procedure.
+
+## Steps
+
+Each step is implemented whole and merged before the next, as [AGENTS.md](../AGENTS.md) describes.
+Runs come first, since everything after them attaches to a run; the debugger comes next, on the two runtimes the work projects use, then the browser and phones, which reach the bar, and the remaining languages last.
+
+1. Runs: discovering run configurations, the run file, runs in the runs tab with their logs and readiness, run groups, the restart shortcut, and the `runs` tool.
+2. The debugger for .NET and Node: nvim-dap in the editor server with netcoredbg and js-debug, attaching to runs, probes, exceptions and pauses, the `debug` tool, what the editor shows, and sending the current debugger frame to the agent.
+3. Commands under the debugger: tests above all, with probes set before they start.
+4. The browser: the project's own Chrome, the `ui` tool driving it through Playwright's core library, and probes in front-end code.
+5. Phone apps: experiment 5 first, then MAUI run configurations, Android through adb and iOS through `simctl`, `devicectl` and AXe, in the `ui` tool.
+6. Debuggers for Python, Go and Rust: debugpy, Delve and CodeLLDB.
+
+Done when, on a work web project with nothing set up beforehand, the agent starts the API and the front end, reproduces a bug through the API or the browser, finds its cause from probe hits without adding logging to the code, and checks its fix the same way; and when it installs, opens and navigates the work MAUI app on an Android emulator and an iOS simulator, reading the app's logs.
+
+## 1. Runs
+
+- Run configurations are discovered live from the files git does not ignore, or outside git by a walk that skips `bin`, `obj`, `node_modules` and the like, as C# solutions are found, each time the `runs` tool lists or starts them, so a teammate's change to a shared file is never shadowed by a copy.
+  - `launchSettings.json`: each profile whose `commandName` is `Project`, run as `dotnet run --project <project> --launch-profile <profile>`, and each `Executable` profile; IIS Express and Docker profiles are left out, since neither runs on a Mac outside Visual Studio.
+  - npm scripts, from every `package.json` but those under `node_modules`, run with the package manager its lockfile names (npm, pnpm, Yarn or Bun); lifecycle scripts such as `install` and `prepare` are left out.
+  - Makefile targets, from the explicit rules of the project's Makefiles, and just recipes, from `just --dump --dump-format json` where just is installed.
+  - `.vscode/tasks.json`: `shell`, `process` and `npm` tasks, with VS Code's variables, such as `${workspaceFolder}`, resolved, `dependsOn` as dependencies, and a background task's `endsPattern` as its readiness signal.
+  - `.vscode/launch.json`: each configuration, run without the debugger until step 2 starts it under one, and each compound as a run group.
+  - docker compose services, from `compose.yaml` and its older names, run as `docker compose up <service>`.
+- A run configuration's name says where it comes from: `dotnet:Api/https`, `npm:web/dev`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`, with the package's or project's folder where two would share a name.
+  The run file's own have bare names.
+  Bare names, qualified only when two clash, was the alternative, but a name would change when another source gained the same one, and the agent's notes would point at the wrong thing.
+- The run file is TOML, as Castro's other configuration is, private at `runs.toml` in the project's Castro folder, or committed at `.castro/runs.toml`; both are read, and the private file's entries win by name.
+  - `[runs.<name>]` defines a run configuration of its own, with `command`, `cwd` and `env`, or adds to a discovered one what it cannot say: `ready`, a log line's pattern or a port, `after`, the runs it waits for, `env`, and `device`, from step 5.
+  - `[groups.<name>]` names the runs a group starts, in order.
+  - The agent writes the private file with its edit tools, as its notes, and the committed one only when you ask; the `runs` tool's description says where the file is and what it holds.
+    An action of the `runs` tool that writes notes was the alternative, but the agent already edits files well, and one more action is one more thing to learn.
+  - A mistake in the file is named by the `runs` tool's answers, with its line, and the rest of the file is used.
+- Each run gets its own pane in its herdr workspace's runs tab, a tab named "runs" made with the first run, its panes laid out as a grid, each named after its run configuration.
+  - The pane runs Castro's run wrapper, `castro __run`, which starts the command in the pane's terminal through macOS's `script`, so it keeps its colors and takes your keys while its output also goes to a log.
+    The wrapper records the run's process ids and how it ended, and keeps the pane after the run ends, saying how it ended, until it restarts or you close the pane.
+    Reading the pane through herdr was the alternative, but its scrollback is bounded and holds wrapped lines, and a run's end would go unrecorded.
+  - Runs belong to the herdr workspace they started in and outlive the agent; any agent in that workspace sees, starts and stops them.
+  - Restarting stops the run's process group with SIGTERM, and SIGKILL 3 seconds later, as a background command is stopped, and starts it again in the same pane, with the previous log kept beside the new one.
+  - A global shortcut restarts the run in the focused pane, or the herdr workspace's last started run from any other pane, through the herdr plugin; the shortcut that goes to the runs tab comes in this step too.
+- A run is ready when its readiness signal says so: the run file's `ready`, a task's `endsPattern`, or what Castro knows of common servers, ASP.NET's "Now listening on", a `launchSettings.json` profile's `applicationUrl` answering, and the lines Vite, Next.js and their like print once they serve.
+  A run without one counts as started, and the agent waits for a pattern of its own when it needs one.
+  A group starts its runs in order, each once the runs it comes `after` are ready.
+- The `runs` tool's actions:
+  - `list`: the run configurations, by name with where each comes from, and the runs, each with whether it is starting, ready or ended and how, for how long, and its pane.
+  - `start`: a run configuration or a group; one already running is left running, and the answer says so.
+  - `restart` and `stop`.
+  - `read`: what a run wrote since the agent last read it, its last lines, or the lines matching a pattern, cut to pi's output limits, with the log's path for the rest.
+  - `wait`: until a run is ready, writes a pattern or ends, 10 minutes at most by default, as long as the agent's call is not stopped.
+- A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last 20 lines, as a background command's end does, starting a turn when the agent is idle; one you or an agent stopped is not told.
+- Runs need herdr, where Castro always runs its agents for you; outside it, as in a test's own pi, the `runs` tool says so.
+
+## 2. The debugger for .NET and Node
+
+- Debug sessions live in the editor server, through nvim-dap, as the specification's Neovim configuration has it, so they outlive the agent's restarts and the editor shows them.
+  netcoredbg debugs .NET, and js-debug Node, both pinned in Castro's tool lockfile from their GitHub releases, netcoredbg's own build for Apple silicon included.
+  A debug adapter client of Castro's own in the agent was the alternative, but its sessions would end with the agent and the editor would not show them (ADR-0025).
+- `debug attach` attaches to a run without restarting it, and `debug detach` leaves it running.
+  - A .NET run is attached by its process id, the app's own process under `dotnet run`; a Node run by opening its inspector, as js-debug's attach by process id does.
+  - An attached run stays attached across its restarts, by you, the agent or `dotnet watch`: Castro attaches again to its new process and sets the same probes.
+  - A `launch.json` configuration starts under the debugger, as VS Code would start it.
+  Launching every run under the debugger was the alternative, but a run then pays for a debugger it rarely needs, and attaching needs no restart.
+- `debug probe` sets a probe at a file and line, with the line's text, so a stale line number fails instead of probing the wrong line, the expressions to record, or else the locals of its frame, an optional condition, and how many hits, five by default.
+  - The editor server records each hit's values and the top frames of the stack, and continues at once, so a hit costs the app milliseconds whether or not the agent is connected; values are cut short, strings at 200 characters, collections at 10 items and objects at two levels deep.
+  - The editor server keeps the probe's file loaded, so edits through it, the agent's own included, move the probe with its line; a file changed on disk finds its line again by its text, and a probe whose line is gone says so rather than moving to another.
+  - Probes are plain breakpoints that Castro continues itself, for every adapter: netcoredbg has no logpoints, and one way for all keeps the hits the same everywhere.
+- `debug exceptions` records thrown exceptions, or only unhandled ones, as a probe records hits: the exception's type and message, the frames and the locals where it was thrown; then the app goes on.
+- `debug break` sets a pause: when the app stops there, the agent gets the place, the top frames and the locals, and `debug inspect` evaluates expressions and reads deeper into values, `debug step` steps over, into or out, and `debug continue` lets the app go on.
+- Probe hits and exceptions come back in the answers of `debug wait`, which waits for hits, a pause or a time, and of the other actions; those the agent is not waiting for reach it as a message once a second passes without a new one, or a probe reaches its count, so you can reproduce a problem yourself while it waits.
+  Each agent gets the hits of its own probes, over its connection to the editor server ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)).
+- `debug list` gives the debug sessions, the probes with their hit counts, the pauses, and your breakpoints, and `debug remove` takes off a probe or pause.
+- In the editor, the agent's probes and pauses show beside your breakpoints, each with its own sign, a paused app shows its line, and nvim-dap-view shows the session.
+  Editor shortcuts toggle a breakpoint, continue, step over, into and out, stop, and open the debug view, as Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
+  Sending from the editor adds the current debugger frame, as the specification's "Agent and editor" has it.
+
+## 3. Commands under the debugger
+
+- `debug run` runs a command under the debugger, with the agent's probes set before it starts, above all a test, since tests are how the agent checks most changes.
+  - `dotnet test` runs with its test host waiting for the debugger, as VSTest's `VSTEST_HOST_DEBUG` and Microsoft.Testing.Platform's wait for attach provide, and Castro attaches, sets the probes and lets it go on.
+  - Node commands, such as Vitest, Jest or `node --test`, run with js-debug's auto-attach, which follows every Node process the command starts.
+- The command runs as the tool's call, with bash's environment, and the key that moves bash's command to the background moves it too; its answer carries its output's last lines and the hits.
+
+## 4. The browser
+
+- Castro opens a browser of the project's own: the Chrome you have installed, or Chrome for Testing from the tool lockfile where you have none, with a profile in the project's Castro folder, so logins stay, and remote debugging on a free local port.
+  It runs unseen, unless the agent or you show it, which starts it again as a window on the same profile, to log in or watch.
+  Your own Chrome profile was the alternative, but Chrome refuses remote debugging on it, and the agent would act in your tabs.
+- The `ui` tool drives it through Playwright's core library, connected over the Chrome DevTools Protocol:
+  - `ui open` opens an address;
+  - `ui look` gives the page as Playwright's snapshot for AI, its elements with references;
+  - `ui act` clicks, types, selects, presses keys and scrolls, on an element by its reference, waiting until it can, as Playwright does, and answers with the page as it then is;
+  - `ui screenshot` gives an image, for when the look matters;
+  - `ui logs` gives the console's messages and the failed network requests since the agent last asked.
+  Chrome DevTools MCP or agent-browser, each a program of its own, was the alternative, but each brings its own tools and lifetime, and `ui` keeps one shape for the browser and phones.
+- The front end's code takes probes like any other: js-debug attaches to the same browser and maps its scripts to the source files through their source maps, so a probe on a `.tsx` line works as one on a C# line.
+
+## 5. Phone apps
+
+- Experiment 5 comes first: debugging the work MAUI app with .NET Meteor's debugger on the runtime the app uses, CoreCLR from .NET 11 or Mono before it.
+  Where it works, MAUI apps take probes through the `debug` tool; otherwise MAUI debugging is recorded as unsupported for now, and driving the app and reading its logs still work.
+- A project whose target frameworks include `-android` or `-ios` gets a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs and opens the app with `dotnet build -t:Run`, on the device the run file's `device` names, or else the one running.
+- Android goes through adb, from the Android SDK MAUI already uses; iOS through Xcode's `simctl` for simulators and `devicectl` for iPhones, with AXe, pinned in the tool lockfile, for the screen on both.
+  AXe is GPL-3.0, so Castro runs it as a program of its own and includes none of its code.
+  idb was the alternative for iOS, but it reads the screen only on simulators.
+- The `ui` tool gains phones:
+  - `ui devices` lists emulators, simulators and phones, and starts an emulator or simulator;
+  - `ui look`, `ui act` and `ui screenshot` work on a phone as in the browser, over Castro's own layer on adb's `uiautomator dump` and `input`, which waits for the screen to settle and acts by reference, and over AXe's agent mode;
+  - `ui open` opens a deep link, and `ui logs` reads the app's log, logcat by the app's process or the simulator's and iPhone's log by the app;
+  - `adb reverse` lets an Android phone reach a run on the Mac at the same address.
+- The phone part of `ui` is offered only in projects with a phone app.
+
+## 6. Debuggers for Python, Go and Rust
+
+- debugpy debugs Python, with the project's own interpreter, Delve debugs Go, and CodeLLDB debugs Rust and the languages LLDB knows, all through the same `debug` tool.
+- Each is pinned in the tool lockfile where it publishes builds, and otherwise found where the project's toolchain installs it, as Delve is with Go.

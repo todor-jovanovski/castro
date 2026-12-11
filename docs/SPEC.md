@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; experiment 5 waits until an Android device is at hand.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4 is planned in the [Phase 4 plan](phase-4-plan.md), and experiment 5 runs within it.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -129,7 +129,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 - Castro's log, `~/.castro/logs/castro.log`, records what Castro did that you cannot see, such as its reports to herdr and what an update or an import changed, without credentials or file contents.
 - A project's `.castro` folder holds its pi resources (settings, skills, prompt templates, extensions and packages) and any Castro files the team commits.
   Running Castro in the home folder reads `~/.castro` as that folder, so Castro's own files there must not use the names pi reads, such as `settings.json`, `skills` or `extensions`.
-- User-edited configuration is TOML: Castro's settings, the keymap file, the account lists and run files.
+- Configuration people read and edit is TOML: Castro's settings, the keymap file, the account lists, and run files, which the agent writes and you may edit.
 - Castro's settings live in `~/.castro/config.toml`, named like herdr's and unlike pi's `settings.json`, and hold only what you change from Castro's defaults, as the keymap file does: the handoff threshold, whether handoffs are automatic, the idle handoff's size, how many months the history index keeps, how long session files are kept, and the account lists, which `/login` and `/account` also write, changing only those lines.
   Settings per project wait until there is a need for them, when a project's `.castro/config.toml` can add them.
   The handoff's settings are `automatic`, `threshold` and `idle-threshold` in its `[handoff]` table, the history's `index-months` and `delete-sessions-after-months` in its `[history]` table, and the account lists in its `[accounts]` table, `default` and one key per folder, such as `"~/projects/work"`; Castro writes the file with only comments naming each setting and its default when it is missing, each session reads it as it starts, and a key it does not know or a value of the wrong kind shows a warning and keeps that setting's default.
@@ -297,7 +297,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`, and a continued session keeps it too.
   The status line shows the location the next message would carry, or that you are unfocused, and nothing while no editor is attached.
 - The agent fetches code through tools when the location line makes it relevant.
-- Through the editor server, the agent has language-server and debugger tools: definitions, usages, implementations, symbols, rename, diagnostics, breakpoints, call stack and variables.
+- Through the editor server, the agent has language-server tools, definitions, usages, implementations, symbols, rename and diagnostics, and its `debug` tool, which "Running and debugging" describes.
   - `definition` and `usages` take a file, a line and the symbol's name as written there, with which occurrence when the name appears more than once on the line, since models know the line and the name but miscount columns; a name that is not on the line gets an answer saying so.
   - They answer grouped by file, each location as `path:line:column` with its trimmed source line, so the agent rarely reads afterwards, cut to pi's output limits with the total stated; a definition outside the source files, such as in a .NET assembly's metadata, is named as such rather than left out.
   - `diagnostics` takes files and answers their errors and warnings as of their content on disk; checking a whole project stays the build's job, since a language server knows only the files it has loaded.
@@ -355,16 +355,53 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 ## Running and debugging
 
-- Castro discovers run configurations live from `launchSettings.json`, npm scripts, Makefile and just targets, and `.vscode/launch.json` and `tasks.json`, and never copies them ([ADR-0007](adr/0007-discover-run-configurations-plus-a-run-file.md)).
-- The run file holds what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets, pane placement and what the agent may do with each run.
+- Running and debugging are built for the agent first ([ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md)): it runs, drives and debugs the project's apps when you ask, or on its own when it needs to check a change, and the editor shows what it does rather than offering a debugger of its own made for you.
+  - Nothing needs setting up before the agent can act: it can start, debug and drive any app Castro finds.
+  - The agent has three tools for it, `runs`, `debug` and `ui`, each taking actions as `background` does, with compact answers, so they cost little of its context; the phone part of `ui` is offered only in projects that have a phone app.
+  - The agent chooses how to find a problem, whether by logs, a probe, a pause, a test or a print statement; Castro gives it the means and a short guide to when each pays off, never a procedure to follow.
+
+### Run configurations and the run file
+
+- Castro discovers run configurations live from `launchSettings.json`, npm scripts, Makefile and just targets, `.vscode/launch.json` and `tasks.json`, and docker compose services, and never copies them ([ADR-0007](adr/0007-discover-run-configurations-plus-a-run-file.md)).
+  A run configuration's name says where it comes from, as `dotnet:Api/https` for the `https` profile in the Api project's `launchSettings.json`, `npm:web/dev`, `make:test`, `just:build`, `task:Build`, `launch:Debug API` and `compose:db`; the run file's own have bare names.
+- The run file is the agent's notes on how to run the project's apps, for what those formats cannot express: run groups, readiness signals (a log line or an open port), dependencies, MAUI device targets and pane placement.
+  The agent writes down what it works out, such as that the API starts before the front end, or the deep link that opens a screen, so later sessions need not work it out again; you may edit it, and never have to.
   Its entries refer to discovered run configurations by name.
 - New run configurations go where the project already keeps them; in a project that has none, they go in the run file.
-- The run file is private per project by default, and can be committed where the team agrees.
-- `castro runs import rider` brings over Rider's private configurations once (multi-launch groups, mobile and custom project configurations), skipping those that only mirror `launchSettings.json`.
-- Each run gets its own named pane in its workspace's runs tab.
-  One key restarts it, and it keeps running when you detach.
-- The agent can start, restart, stop, read and wait on runs through herdr, within what the run file allows.
-- Debug sessions live in the editor server, so breakpoints, stepping and variables are in Neovim and shared with the agent.
+- The run file is private per project by default, in the project's Castro folder, and can be committed as `.castro/runs.toml` where the team agrees; where both exist, the private file's entries win.
+- Rider's private run configurations are not imported: the agent reads them, as any other source, when it works out how to run a project, and writes what it needs into the run file.
+
+### Runs
+
+- Each run gets its own named pane in its herdr workspace's runs tab, and keeps running when the agent quits or you detach.
+  Its output is also kept in a log, so the agent reads all of it, whatever the pane's scrollback holds.
+- One global shortcut restarts the run in the focused pane, or the workspace's last started run elsewhere.
+- A run is ready when its readiness signal says so: the run file's, a task's own end pattern, or what Castro knows of common servers, such as ASP.NET's "Now listening on" or a `launchSettings.json` profile's address answering.
+  A run group starts its runs in order, each once those it depends on are ready.
+- The agent's `runs` tool lists run configurations and runs, and starts, restarts, stops, reads and waits on runs: until one is ready, writes a pattern or ends.
+- A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last lines, as a background command's end does.
+- Runs need herdr; outside it, the `runs` tool says so.
+
+### Debugging
+
+- Debug sessions live in the editor server, through nvim-dap, where they outlive the agent's restarts and the editor shows them, so breakpoints, probes, stepping and variables are shared between you and the agent.
+- The agent attaches the debugger to a run when it needs one, without restarting it, and detaches afterwards; an attached run stays attached across its restarts.
+  .NET apps use netcoredbg and Node apps js-debug, and `launch.json` entries start under the debugger where Castro ships their debug adapter; Python, Go and Rust use debugpy, Delve and CodeLLDB.
+- A probe records chosen values, or the locals where it is, and the top of the stack, each time it is hit, then lets the app go on at once, so a hit costs the app milliseconds; it is removed after its last hit, five by default.
+  It stays on its line's text as files change, and says so when its line is gone rather than moving to another.
+- Exceptions can be recorded the same way, thrown or only unhandled, with their type, message, frames and locals.
+- A pause is a breakpoint that stops: the agent gets the place, the top frames and the locals, and can evaluate expressions, step and continue.
+- Probe hits and exceptions come back in the `debug` tool's answers, and those the agent is not waiting for reach it as a message once they stop coming, so you can reproduce a problem yourself while it waits; each agent gets the hits of its own probes.
+- The agent can run a command under the debugger, with its probes set first, above all a test: `dotnet test`, and Node test runners through js-debug's auto-attach, which follows every Node process a command starts.
+- The editor shows the agent's probes and breakpoints beside yours, each with its own sign, and the line a paused app stopped at; your breakpoints are listed to the agent, and from the editor, keys toggle breakpoints, continue, step and open the debug view.
+
+### Driving apps
+
+- The agent's `ui` tool opens and drives an app's interface and reads what it shows: the screen as a list of elements with references, acting on an element by its reference, screenshots for when the look matters, and the app's logs.
+- Web front ends run in a browser of the project's own: Chrome with a profile in the project's Castro folder, so logins stay, unseen unless the agent or you show it, and driven through Playwright's core library.
+  The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps.
+- Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; the agent installs and opens the app, opens its deep links, and reads its log, and a phone reaches runs on the Mac through `adb reverse`.
+- MAUI projects have a run configuration per phone platform, for the device the run file names or the one running.
 
 ## Background commands
 
@@ -981,11 +1018,14 @@ Done when an agent's edits never fight your editor, and you review and undo its 
 
 ### Phase 4: running and debugging
 
-- Discovering run configurations, the run file, the runs tab, and the agent's run tools.
-- Debugging through the editor server, the agent's debugger tools, and sending the current debugger frame to the agent.
-- `castro runs import rider`.
+The order of work is in the [Phase 4 plan](phase-4-plan.md); running and debugging are built for the agent first ([ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md)).
 
-Done when Rider is no longer needed to run and debug the web projects.
+- Runs: discovering run configurations, the run file as the agent's notes, runs in the runs tab, and the agent's `runs` tool.
+- Debugging through the editor server for .NET and Node: probes, exceptions and pauses with the agent's `debug` tool, what the editor shows, and sending the current debugger frame to the agent; then tests and other commands under the debugger.
+- Driving apps with the agent's `ui` tool: the project's browser, with probes in front-end code, and phone apps on Android and iOS, after experiment 5.
+- Debuggers for Python, Go and Rust.
+
+Done when, on a work web project with nothing set up beforehand, the agent starts the API and the front end, reproduces a bug through the API or the browser, finds its cause from probe hits without adding logging to the code, and checks its fix the same way; and when it installs, opens and navigates the work MAUI app on an Android emulator and an iOS simulator, reading the app's logs.
 
 ### Phase 5: accounts and usage
 
