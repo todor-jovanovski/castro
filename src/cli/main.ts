@@ -73,6 +73,15 @@ switch (routeCommand(args)) {
 		await runHerdrStep(args.slice(1));
 		break;
 	}
+	case "run-step": {
+		// A run's wrapper runs as long as its pane, so an update must keep its version meanwhile.
+		const { PROCESS_TITLE, recordRunningVersion } = await import("../setup/running.ts");
+		process.title = PROCESS_TITLE;
+		recordRunningVersion();
+		const { runWrapper } = await import("../runs/wrapper.ts");
+		await runWrapper();
+		break;
+	}
 	case "pi":
 		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) {
 			await offerImport();

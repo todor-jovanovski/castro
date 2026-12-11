@@ -5,7 +5,7 @@ Castro joins herdr, Neovim and the pi agent harness into one environment for cod
 
 Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2's four steps, tasks, starting and continuing sessions, lessons and searching session history, are built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; it is done once a full day of work runs through automatic handoffs.
 Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built and were reviewed as a whole, and are released together.
-Experiment 5 waits until an Android device is at hand.
+Phase 4, running and debugging, is built for the agent first, as the [Phase 4 plan](docs/phase-4-plan.md) describes; its first step, runs, is built, and experiment 5 runs within the phase.
 Until Castro has a stable version, anything may change between releases.
 
 ## Installing
@@ -33,6 +33,7 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - Castro takes a checkpoint of the checkout as each turn starts and ends; `/review`, or Ctrl+Option+0 in herdr, opens the last turn, the session, the task or an earlier turn in the editor's diffview, where you revert changes and files, or undoes a whole turn, and your next message tells the agent what you reverted.
 - `/ask`, or Ctrl+Option+Shift+P, turns on ask before editing for the session: each edit of the agent's waits in a dialog with its diff, where Enter accepts it, `n` rejects it with what you tell the agent, and `e` opens it in the editor's diffview beside your file, to change it there, where Ctrl+Option+Y or `:CastroAccept` accepts it and Ctrl+Option+Shift+Y or `:CastroReject` rejects it, as the dialog does.
 - In the agent, `/usage` shows the limit windows of every subscription account you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
+- In herdr, the agent runs the project's apps, from its `launchSettings.json`, npm scripts, Makefile and just targets, VS Code's tasks and launch configurations, docker compose services and the run file it keeps its notes in, each in a pane of the workspace's runs tab that runs on after the agent quits; Ctrl+Option+4 goes to the runs tab, and Ctrl+Option+R restarts the run you are in, or the last one started.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
 - `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
   An agent already open says when another version becomes current; `/restart` starts it again on that version, continuing its session, and `/restart-and-clear` in a new session.

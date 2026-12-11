@@ -2,7 +2,7 @@
 
 Castro reads run configurations live from the files projects already have: `launchSettings.json`, npm scripts, Makefile and just targets, `.vscode/launch.json` and `tasks.json`, and docker compose services.
 It never copies them.
-A small run file per project holds only what those formats cannot express: run groups, readiness signals, dependencies, MAUI device targets and pane placement.
+A small run file per project holds only what those formats cannot express: run groups, readiness signals, dependencies and MAUI device targets.
 The agent writes it, as its notes on how to run the project's apps ([ADR-0025](0025-running-and-debugging-built-for-the-agent.md)).
 Its entries refer to discovered run configurations by name, and it can define new ones where a project has none.
 Runs appear in herdr panes, while debug sessions live in the editor server.

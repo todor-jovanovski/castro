@@ -11,6 +11,7 @@ import {
 	BACKGROUND_MOVED,
 	BACKGROUND_STARTED,
 	type BackgroundEndDetails,
+	RUN_MESSAGE,
 	TASK_ENTRY,
 } from "./entries.ts";
 
@@ -272,7 +273,8 @@ export function readEntry(digest: SessionDigest, entry: unknown): void {
 			}
 			return;
 		case "custom_message":
-			if (entry.customType === BACKGROUND_MESSAGE) readBackgroundEnd(digest, entry.details);
+			if (entry.customType === BACKGROUND_MESSAGE || entry.customType === RUN_MESSAGE)
+				readBackgroundEnd(digest, entry.details);
 			return;
 		case "message":
 			readMessage(digest, entry.message);
