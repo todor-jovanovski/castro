@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	truncateSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -10,6 +19,7 @@ import {
 	LEFT_OUT_BYTES,
 	resolveCommit,
 	SessionCheckpoints,
+	snapshot,
 	turnsOfSession,
 } from "./checkpoints.ts";
 
@@ -75,6 +85,22 @@ describe("checkpoints", () => {
 		expect(git("status", "--porcelain")).toBe("M tracked.txt");
 		expect(git("stash", "list")).toBe("");
 		expect(git("branch", "--format=%(refname:short)")).toBe("main");
+	});
+
+	test("see a change made in the second the checkout's index was written, which kept the file's size and times", async () => {
+		// Times git cannot tell apart, as when you change a file in the second after git add wrote it: the same size, the
+		// same modification time, and a change time git is told not to trust, as it is on some file systems.
+		git("config", "core.trustctime", "false");
+		const tracked = join(root, "tracked.txt");
+		const second = 1_700_000_000;
+		utimesSync(tracked, second + 0.2, second + 0.2);
+		git("add", "tracked.txt");
+		utimesSync(join(root, ".git", "index"), second + 0.5, second + 0.5);
+		writeFileSync(tracked, "two\n");
+		utimesSync(tracked, second + 0.2, second + 0.2);
+
+		const { tree } = await snapshot(root, index);
+		expect(show(tree, "tracked.txt")).toBe("two");
 	});
 
 	test("leave out untracked files over 10 MB, and name them", async () => {

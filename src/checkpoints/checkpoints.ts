@@ -7,7 +7,7 @@
 // seeded from the checkout's, so only the files that changed since are hashed, and your index, branches and stash are
 // never touched; none of the git commands it runs runs a hook.
 import { spawn } from "node:child_process";
-import { copyFile, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { withoutRepositoryVariables } from "../editor/workspace.ts";
@@ -135,6 +135,17 @@ async function tooLarge(root: string): Promise<LeftOut[]> {
 }
 
 /**
+ * Copies the checkout's index to be an index of its own, with the time the checkout's was written, to the second: git
+ * trusts an entry's file times only when they are older than its index, and checks the content of a file changed in
+ * the second its index was written, which a copy made later would have it trust, missing a change that kept the size.
+ */
+export async function seedIndex(checkoutIndex: string, index: string): Promise<void> {
+	const written = await stat(checkoutIndex);
+	await copyFile(checkoutIndex, index);
+	await utimes(index, written.atime, Math.floor(written.mtimeMs / 1000));
+}
+
+/**
  * The checkout's files as a tree, in an index of its own, which a first snapshot seeds from the checkout's, so only the
  * files that changed since are hashed.
  */
@@ -143,7 +154,7 @@ export async function snapshot(root: string, index: string): Promise<Snapshot> {
 	const own = await lstat(index).catch(() => undefined);
 	if (!own) {
 		const checkoutIndex = await gitText(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
-		await copyFile(checkoutIndex, index).catch(() => undefined);
+		await seedIndex(checkoutIndex, index).catch(() => rm(index, { force: true }));
 	}
 	const leftOut = await tooLarge(root);
 	const literal = (magic: string) => leftOut.map((file) => `:(${magic})${file.path}`);

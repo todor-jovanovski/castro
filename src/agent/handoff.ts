@@ -42,6 +42,7 @@ import { CARRY_ON_MESSAGE, HANDOFF_ENTRY, HANDOFF_MESSAGE, HANDOFF_REQUEST, TASK
 import { digestOf, factsText, textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, settingsFile } from "../settings.ts";
+import { setModelOnceKnown } from "./accounts/set-model.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { carriedSwitches } from "./carried-switches.ts";
 import { limitsModel, type Model } from "./routed-model.ts";
@@ -335,7 +336,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 	const goesOn = async (): Promise<string> => {
 		if (limit) return `this session goes on with ${limit.account}; send a message to carry the work on`;
 		if (!switchTo || shared.pi !== pi) return "this session goes on";
-		const moved = await pi.setModel(switchTo.model).catch(() => false);
+		const moved = await setModelOnceKnown(pi, ctx.modelRegistry, switchTo.model);
 		return moved ? `this session goes on with ${switchTo.account}` : "this session goes on";
 	};
 	shared.phase = "queued";
@@ -474,7 +475,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 				// The model and thinking level carry on before anything starts a run in the continued session.
 				const nextPi = shared.pi;
 				if (nextPi && (next.model?.provider !== nextModel.provider || next.model?.id !== nextModel.id)) {
-					const moved = await nextPi.setModel(nextModel).catch(() => false);
+					const moved = await setModelOnceKnown(nextPi, next.modelRegistry, nextModel);
 					if (!moved && switchTo) {
 						log("handoff", `the continued session could not move to ${switchTo.account}`);
 						shared.ctx?.ui.notify(`The continued session could not move to ${switchTo.account}.`, "warning");
