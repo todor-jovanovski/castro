@@ -4,8 +4,6 @@
 // them, with node --test, Vitest, and dotnet test on VSTest and on Microsoft.Testing.Platform.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { buildSync } from "esbuild";
 import { describe, expect, inject } from "vitest";
@@ -23,6 +21,7 @@ import {
 import { installedChrome } from "../../src/browser/chrome.ts";
 import { sourceMapping } from "../../src/browser/web-root.ts";
 import type { EditorServerRuntime } from "../../src/editor/server.ts";
+import { serveFolder } from "../support/static-server.ts";
 import { test as base } from "./fixtures.ts";
 
 // A first run installs js-debug and netcoredbg from their pinned releases, and builds the .NET app.
@@ -573,23 +572,6 @@ async function probed(
 	return real;
 }
 
-/** Serves a folder's files over HTTP on a free local port, as a front end's dev server does. */
-async function served(dir: string): Promise<{ url: string; close: () => void }> {
-	const server = createServer((request, response) => {
-		const path = join(dir, request.url === "/" ? "index.html" : ((request.url ?? "").split("?")[0] ?? ""));
-		try {
-			const body = readFileSync(path);
-			const type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : "text/plain";
-			response.writeHead(200, { "content-type": type }).end(body);
-		} catch {
-			response.writeHead(404).end();
-		}
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-	return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
-}
-
 describe("the debugger, on the project's browser", () => {
 	test(
 		"probes the front end's TypeScript through its source maps, and follows the browser as it starts again",
@@ -605,7 +587,7 @@ describe("the debugger, on the project's browser", () => {
 				outfile: join(web, "dist", "cart.js"),
 				logLevel: "silent",
 			});
-			const server = await served(web);
+			const server = await serveFolder(web);
 			const folder = browserFolder(join(editorServer.home, "project"));
 			const chrome = async () => {
 				const installed = installedChrome();

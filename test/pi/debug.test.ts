@@ -145,7 +145,9 @@ describe("the debug tool", () => {
 		try {
 			await agent.waitForScreen("ctx", 30_000);
 			agent.write("Debug it\r");
-			await agent.waitForScreen("moves the command to the background", 30_000);
+			// The command starts once the editor server, which starts with the call, has js-debug running, which took over
+			// 26 s on CI's Intel Mac while the rest of the suite ran.
+			await agent.waitForScreen("moves the command to the background", 90_000);
 			agent.write(MOVE_TO_BACKGROUND);
 			await agent.waitForScreen("Moved it.", 30_000);
 			// The probe's hit, after the call answered, and the command's end each reach the agent as a message.
