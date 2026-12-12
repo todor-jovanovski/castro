@@ -195,7 +195,7 @@ Done when, on a work web project with nothing set up beforehand, the agent start
   - js-debug's own path overrides for webpack's source maps come with that web root, and Turbopack's project with the nearest folder holding a lockfile, as Next.js finds it.
   - The attach keeps the network cache on, which js-debug's attach turns off by default, since it would slow the app.
   - A hit in the browser names the page's session, and leaves out a plain function's `this`, which is the window.
-- The tests are `src/browser/browser.test.ts`, who holds the browser and when it stops, `src/browser/snapshot.test.ts`, `src/browser/web-root.test.ts` and `src/agent/ui.test.ts`; `test/nvim/debug.test.ts`, a probe on TypeScript bundled with a source map, served from a folder of its own, followed as the browser starts again; and `test/pi/ui.test.ts`, the tool in an installed Castro opening, looking, acting, reading the logs, taking a screenshot and evaluating, with the browser stopped as the agent quits, and the debugger attached to the browser through the tool, with a probe's hits.
+- The tests are `src/browser/browser.test.ts`, who holds the browser and when it stops, `src/browser/snapshot.test.ts`, `src/browser/web-root.test.ts` and `src/agent/ui.test.ts`; `test/nvim/debug.test.ts`, a probe on TypeScript bundled with a source map, served from a folder of its own by `test/support/static-server.ts`, followed as the browser starts again; and `test/pi/ui.test.ts`, the tool in an installed Castro opening, looking, acting, reading the logs, taking a screenshot and evaluating, with the browser stopped as the agent quits, and the debugger attached to the browser through the tool, with a probe's hits.
 
 ## 5. Phone apps
 

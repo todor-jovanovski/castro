@@ -5,32 +5,14 @@
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { describe, expect } from "vitest";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
+import { serveFolder } from "../support/static-server.ts";
 import { castroPackage, install, test } from "./installed.ts";
 import { scriptedModel } from "./scripted-model.ts";
-
-/** Serves a folder's files on a free local port, and answers 500 for /api/, as a broken API would. */
-async function served(dir: string): Promise<{ url: string; server: Server }> {
-	const server = createServer((request, response) => {
-		const path = (request.url ?? "/").split("?")[0] ?? "/";
-		if (path.startsWith("/api/")) return response.writeHead(500).end("boom");
-		try {
-			const body = readFileSync(join(dir, path === "/" ? "index.html" : path));
-			const type = path.endsWith(".js") ? "text/javascript" : "text/html";
-			response.writeHead(200, { "content-type": type }).end(body);
-		} catch {
-			response.writeHead(404).end();
-		}
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, server };
-}
 
 interface Answer {
 	error: boolean;
@@ -101,7 +83,8 @@ function add() {
 }
 </script>`,
 		);
-		const { url, server } = await served(site);
+		const server = await serveFolder(site);
+		const url = server.url;
 		try {
 			const model = scriptedModel(sandbox, [
 				{ toolCalls: [{ name: "ui", arguments: { action: "look" } }] },
@@ -176,7 +159,8 @@ function add() {
 			readFileSync(join(web, "src", "cart.ts"), "utf8")
 				.split("\n")
 				.findIndex((each) => each.includes(text)) + 1;
-		const { url, server } = await served(web);
+		const server = await serveFolder(web);
+		const url = server.url;
 		try {
 			const model = scriptedModel(sandbox, [
 				{ toolCalls: [{ name: "ui", arguments: { action: "open", url } }] },
