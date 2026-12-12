@@ -376,11 +376,18 @@ async function answerFor(
 		}
 		case "step":
 		case "continue": {
-			const answer = await ask<{ stopped?: DebugEvent; running?: boolean; continued?: string; app?: string }>({
+			const answer = await ask<{
+				stopped?: DebugEvent;
+				running?: boolean;
+				ended?: boolean;
+				continued?: string;
+				app?: string;
+			}>({
 				how: params.how ?? "over",
 			});
 			if (answer.stopped) return limited(eventLines(answer.stopped, context).join("\n"));
 			if (answer.continued) return `${answer.continued} goes on.`;
+			if (answer.ended) return `${answer.app}'s debug session ended before it stopped again.`;
 			return `${answer.app} runs on and has not stopped again in 10 s; wait tells when it does.`;
 		}
 		case "wait":

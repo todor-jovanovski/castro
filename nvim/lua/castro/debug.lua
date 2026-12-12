@@ -1410,7 +1410,7 @@ local function step(job, params)
     vim.defer_fn(function()
       if job.done() then return end
       stepping[params.owner] = nil
-      job.finish({ result = { running = true, app = app_name(session) } })
+      job.finish({ result = { running = not session.closed, ended = session.closed, app = app_name(session) } })
     end, STEP_MS)
   end
   clear_stop(session)
