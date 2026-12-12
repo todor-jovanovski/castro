@@ -35,6 +35,8 @@ export interface BackgroundCommand {
 	moved: boolean;
 	/** The session that started it. */
 	session?: string;
+	/** Its shell's process, the leader of its process group, once it started. */
+	pid?: number;
 }
 
 /** How a command is run: pi's shell for the agent's commands, in the environment it gives them. */
@@ -62,6 +64,8 @@ export interface ForegroundRun {
 	done: Promise<{ exitCode: number | null }>;
 	/** Resolves with the command as a background one once you moved it there; never resolves otherwise. */
 	moved: Promise<BackgroundCommand>;
+	/** Its shell's process, once it started. */
+	pid?: number;
 }
 
 /** How much of each command's output the screens and messages keep in memory. */
@@ -234,6 +238,7 @@ export class BackgroundCommands {
 			options.signal?.removeEventListener("abort", abort);
 		};
 		entry.foreground = { onData: options.onData, detach, moved };
+		const pid = entry.info.pid;
 		const done = entry.ended.then(() => {
 			const wasForeground = entry.foreground !== undefined;
 			detach();
@@ -243,7 +248,7 @@ export class BackgroundCommands {
 			if (wasForeground && timedOut) throw new Error(`timeout:${options.timeout}`);
 			return { exitCode: entry.info.exitCode ?? null };
 		});
-		return { done, moved: movedPromise };
+		return { done, moved: movedPromise, ...(pid === undefined ? {} : { pid }) };
 	}
 
 	/** Moves every command running in the foreground to the background; says which. */
@@ -318,6 +323,7 @@ export class BackgroundCommands {
 		} finally {
 			entry.starting = false;
 		}
+		if (entry.child.pid !== undefined) entry.info.pid = entry.child.pid;
 		this.#watch(entry, entry.child);
 		return entry;
 	}
@@ -443,6 +449,11 @@ export class BackgroundCommands {
 		} finally {
 			if (fd !== undefined) closeSync(fd);
 		}
+	}
+
+	/** Resolves once a command ends, wherever it runs; undefined for a command it does not know. */
+	whenEnded(id: string): Promise<void> | undefined {
+		return this.#entries.get(id)?.ended;
 	}
 
 	/** Waits until a command ends, a time passes or a signal aborts; says whether it ended. */

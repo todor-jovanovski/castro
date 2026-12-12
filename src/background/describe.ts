@@ -34,9 +34,14 @@ export function stateText(command: BackgroundCommand, now: number): string {
 	}
 }
 
-/** One line about a command for the agent: its id, how it stands and what it runs. */
+/**
+ * One line about a command for the agent: its id, how it stands, its process while it runs, which the debug tool
+ * attaches to, and what it runs.
+ */
 export function describeCommand(command: BackgroundCommand, now: number): string {
-	return `${command.id}: ${stateText(command, now)}${command.moved ? ", moved from the foreground" : ""}: $ ${command.command}`;
+	const moved = command.moved ? ", moved from the foreground" : "";
+	const pid = command.state === "running" && command.pid ? `, process ${command.pid}` : "";
+	return `${command.id}: ${stateText(command, now)}${moved}${pid}: $ ${command.command}`;
 }
 
 /**

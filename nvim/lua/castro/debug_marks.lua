@@ -279,11 +279,9 @@ function M.setup(callback)
   vim.api.nvim_set_hl(0, "CastroProbe", { default = true, link = "DiagnosticInfo" })
   vim.api.nvim_set_hl(0, "CastroPause", { default = true, link = "DiagnosticWarn" })
   local group = vim.api.nvim_create_augroup("castro.debug.marks", {})
-  -- A file read again from disk, as by a git checkout or a reload, replaces every line, and with them the extmarks.
-  vim.api.nvim_create_autocmd("BufReadPre", {
-    group = group,
-    callback = function(event) M.check(event.buf) end,
-  })
+  -- A file read again from disk, as by a git checkout or a reload, replaces every line, and with them the extmarks,
+  -- which Neovim leaves where they were as it empties the buffer, before BufReadPre, so each mark is found again by
+  -- the text it last had.
   vim.api.nvim_create_autocmd("BufReadPost", {
     group = group,
     callback = function(event) refind(event.buf) end,

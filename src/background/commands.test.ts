@@ -191,8 +191,11 @@ describe("describing background commands", () => {
 		expect(stateText(command, 0)).toBe("exited with code 1 after 4m 52s");
 		expect(stateText({ ...command, state: "running", ended: undefined }, 10_000)).toBe("running for 10s");
 		expect(stateText({ ...command, state: "stopped", stoppedBy: "you" }, 0)).toBe("stopped by the user after 4m 52s");
-		expect(describeCommand(command, 0)).toBe(
+		expect(describeCommand({ ...command, pid: 4242 }, 0)).toBe(
 			"bg2: exited with code 1 after 4m 52s, moved from the foreground: $ npm run check",
+		);
+		expect(describeCommand({ ...command, state: "running", ended: undefined, moved: false, pid: 4242 }, 10_000)).toBe(
+			"bg2: running for 10s, process 4242: $ npm run check",
 		);
 	});
 

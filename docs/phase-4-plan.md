@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: steps 1 and 2, runs and the debugger for .NET and Node, are built; step 3 is next.
+Status: steps 1 to 3, runs, the debugger for .NET and Node, and commands under the debugger, are built; step 4 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -134,7 +134,25 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 - `debug run` runs a command under the debugger, with the agent's probes set before it starts, above all a test, since tests are how the agent checks most changes.
   - `dotnet test` runs with its test host waiting for the debugger, as VSTest's `VSTEST_HOST_DEBUG` and Microsoft.Testing.Platform's wait for attach provide, and Castro attaches, sets the probes and lets it go on.
   - Node commands, such as Vitest, Jest or `node --test`, run with js-debug's auto-attach, which follows every Node process the command starts.
-- The command runs as the tool's call, with bash's environment, and the key that moves bash's command to the background moves it too; its answer carries its output's last lines and the hits.
+- The command runs as the tool's call, with bash's environment, and the key that moves bash's command to the background moves it too, as `background` starts it there; its answer carries its output's last lines, the processes the debugger followed, and the hits.
+
+### How step 3 is built
+
+- `debug run` asks the editor server for the command's environment, runs the command through bash's own code, `runCommand` in `src/agent/background-tools.ts`, so its output, how it is cut, its timeout and the move to the background are bash's, tells the editor server its process as it starts, and once it ends asks which processes the debugger followed.
+  That answer comes over the same connection as the hits, after every one the command's processes had, so the tool's answer carries them all.
+- Node: the editor server launches js-debug with `console: "integratedTerminal"` and takes js-debug's request to run the program in a terminal itself.
+  The request's environment, js-debug's bootloader in `NODE_OPTIONS` and `VSCODE_INSPECTOR_OPTIONS`, goes to the agent's command, and its answer is the command's process, which js-debug watches to end with it.
+  Each Node process the command starts, through any shell or package manager, opens its inspector and waits for js-debug, which follows it in a session of its own, a child of the command's, that nvim-dap starts with the probes set.
+  js-debug's `node-terminal` type was the alternative, but it needs VS Code's own API, which the standalone adapter lacks.
+- .NET: the command's environment has `VSTEST_HOST_DEBUG` and `VSTEST_DEBUG_NOBP`, and `TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER`, so VSTest's test host and Microsoft.Testing.Platform's test apps wait, checking every second, until a debugger attaches.
+  The editor server looks through the command's processes every 500 ms and attaches netcoredbg to each .NET app among them, as to a run's; netcoredbg attaches at `configurationDone`, after the breakpoints, so the probes bind before a test runs.
+  Microsoft.Testing.Platform breaks once the debugger is attached, which netcoredbg reports as a pause, so the editor server lets a stop whose stack is in a wait for the debugger go on itself.
+  Other .NET apps a command starts are attached once they are found, so code they run in their first moments goes without probes.
+  .NET's diagnostics port, which can hold any app at its start, was the alternative, but it holds the SDK's own processes too, and MSBuild's nodes and the compiler server, which outlive the command, would carry it into later builds.
+- A .NET process the debugger cannot attach to stops the command, as stopping debugging in the editor does, since a test host would wait for the debugger forever; the agent hears why in the answer, or as a message for a command in the background.
+- The answer leaves out what the debugger makes Node print: `Debugger attached.`, `Waiting for the debugger to disconnect...`, and the error js-debug's bootloader prints in `node --test`'s own process, which has no inspector in any Node version, while the test files' processes have one.
+- A background command's line in the background tool gives its process while it runs, so the debugger can attach to one by its id.
+- The tests are `test/nvim/debug.test.ts`, `node --test`, Vitest on TypeScript, and `dotnet test` on VSTest and on Microsoft.Testing.Platform, each with a probe set before it runs, and stopping debugging while a command runs; `test/pi/debug.test.ts`, the tool in an installed Castro running a test, a command that fails, and one moved to the background, where the debugger follows it to its end; and `src/agent/debug-format.test.ts`.
 
 ## 4. The browser
 
@@ -153,6 +171,7 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 ## 5. Phone apps
 
 - Experiment 5 comes first: debugging the work MAUI app with .NET Meteor's debugger on the runtime the app uses, CoreCLR from .NET 11 or Mono before it.
+  The work app is on .NET 10, so the experiment debugs Mono, on an Android emulator, which is enough for it.
   Where it works, MAUI apps take probes through the `debug` tool; otherwise MAUI debugging is recorded as unsupported for now, and driving the app and reading its logs still work.
 - A project whose target frameworks include `-android` or `-ios` gets a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs and opens the app with `dotnet build -t:Run`, on the device the run file's `device` names, or else the one running.
 - Android goes through adb, from the Android SDK MAUI already uses; iOS through Xcode's `simctl` for simulators and `devicectl` for iPhones, with AXe, pinned in the tool lockfile, for the screen on both.
