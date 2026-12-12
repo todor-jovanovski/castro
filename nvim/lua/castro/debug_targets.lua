@@ -56,6 +56,18 @@ end
 ---@param args string
 local function program(args) return vim.fs.basename(args:match("^(%S+)") or "") end
 
+--- A process's name, as the answers give it: the program, or for `dotnet` running an app, the app's dll, without
+--- their folders, as testhost for VSTest's test host.
+---@param args string
+function M.name(args)
+  if program(args) == "dotnet" then
+    for word in args:gmatch("%S+") do
+      if word:match("%.dll$") then return (vim.fs.basename(word):gsub("%.dll$", "")) end
+    end
+  end
+  return program(args)
+end
+
 --- Whether a command line is a Node process the debugger attaches to: Node running something other than a package
 --- manager.
 ---@param args string
@@ -107,11 +119,13 @@ local function dotnet_processes(pids, callback)
   end)
 end
 
---- The processes below a process that the debugger attaches to, and with itself, the process too.
+--- The processes below a process that the debugger attaches to, and with itself, the process too; with dotnet_only,
+--- its .NET apps alone, as for a command whose Node processes js-debug follows itself.
 ---@param root integer
 ---@param itself boolean
 ---@param callback fun(targets: castro.DebugTarget[]?, err: string?)
-function M.find(root, itself, callback)
+---@param dotnet_only boolean?
+function M.find(root, itself, callback, dotnet_only)
   M.processes(function(processes, err)
     if not processes then return callback(nil, err) end
     local below = M.descendants(processes, root)
@@ -124,7 +138,7 @@ function M.find(root, itself, callback)
     for _, process in ipairs(below) do
       commands[process.pid] = process.args
       if M.is_node(process.args) then
-        table.insert(targets, { pid = process.pid, kind = "node", command = process.args })
+        if not dotnet_only then table.insert(targets, { pid = process.pid, kind = "node", command = process.args }) end
       elseif program(process.args) ~= "node" and not M.is_sdk(process.args) then
         table.insert(candidates, process.pid)
       end

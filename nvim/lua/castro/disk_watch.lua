@@ -12,6 +12,9 @@ local M = {}
 
 --- How long a file must go unchanged before its buffer is checked, so a write made in several steps is checked once.
 local SETTLE_MS = 100
+--- How long after its folder's watch is asked for a buffer is checked: macOS starts the watch a moment later, on a
+--- thread of libuv's, and a change made before it runs, or since the file was read, is told to no one.
+local STARTING_MS = 1000
 
 ---@class castro.WatchedFolder
 ---@field event uv.uv_fs_event_t
@@ -112,7 +115,9 @@ local function watch(buffer)
   unwatch(buffer)
   if not watch_folder(folder) then return end
   folders[folder].buffers[buffer] = true
-  watched[buffer] = { folder = folder, name = name, timer = assert(vim.uv.new_timer()) }
+  local entry = { folder = folder, name = name, timer = assert(vim.uv.new_timer()) }
+  watched[buffer] = entry
+  vim.defer_fn(function() check(buffer, entry) end, STARTING_MS)
 end
 
 function M.setup()

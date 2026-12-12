@@ -4,9 +4,11 @@ import {
 	type DebugEvent,
 	type DebugMark,
 	eventLines,
+	followedText,
 	listText,
 	markText,
 	renderValue,
+	withoutDebuggerNoise,
 } from "./debug-format.ts";
 
 const cwd = "/Users/you/shop";
@@ -102,6 +104,58 @@ describe("the debugger's events", () => {
 	});
 });
 
+describe("a command under the debugger", () => {
+	it("says which processes the debugger followed, those it could not attach to, and why Node went without it", () => {
+		expect(
+			followedText({
+				dotnet: [
+					{ pid: 41, name: "testhost", attached: true },
+					{ pid: 42, name: "Orders.Tests", attached: false, error: "the debugger did not attach within 30 s" },
+				],
+				node: ["vitest.mjs [7]", "forks.js [8]"],
+			}),
+		).toBe(
+			[
+				"The debugger followed 1 .NET process (testhost 41) and 2 Node processes (vitest.mjs [7], forks.js [8]).",
+				"It could not attach to Orders.Tests 42: the debugger did not attach within 30 s.",
+			].join("\n"),
+		);
+		expect(followedText({ dotnet: [], node: [], problem: "js-debug did not start within 30 s" })).toBe(
+			[
+				"The debugger found no .NET or Node process in the command to follow.",
+				"Its Node processes ran without the debugger: js-debug did not start within 30 s.",
+			].join("\n"),
+		);
+	});
+
+	it("leaves out of the command's output what the debugger made Node print", () => {
+		const output = [
+			"Error in the js-debug bootloader, please report to https://aka.ms/js-dbg-issue: Error: This Environment was initialized without a V8::Inspector",
+			"    at Object.inspectorOpen (node:inspector:191:3)",
+			"    at ml (bootloader.bundle.cdp:8:7233)",
+			"Debugger attached.",
+			"✔ total adds the lines (15.5ms)",
+			"Waiting for the debugger to disconnect...",
+			"ℹ tests 1",
+			"",
+		].join("\n");
+		expect(withoutDebuggerNoise(output)).toBe("✔ total adds the lines (15.5ms)\nℹ tests 1\n");
+	});
+
+	it("tells that Castro stopped a command the debugger could not follow", () => {
+		const stopped: DebugEvent = {
+			kind: "run-stopped",
+			run: "c1",
+			app: "dotnet test",
+			why: "the debugger could not attach to process 42: it failed",
+			at: 0,
+		};
+		expect(eventLines(stopped, context)).toEqual([
+			"Castro stopped dotnet test, which ran under the debugger: the debugger could not attach to process 42: it failed.",
+		]);
+	});
+});
+
 describe("what the debugger has set", () => {
 	const mark: DebugMark = {
 		id: "p1",
@@ -136,6 +190,14 @@ describe("what the debugger has set", () => {
 						targets: [{ pid: 7, kind: "dotnet", state: "failed", error: "the debugger could not attach" }],
 					},
 				],
+				commands: [
+					{
+						name: "dotnet test",
+						owner: "mine",
+						dotnet: [{ pid: 9, kind: "dotnet", state: "attached" }],
+						node: ["vitest.mjs [3]"],
+					},
+				],
 				marks: [mark, { ...mark, id: "b1", kind: "pause", hits: 0, condition: "id > 3" }],
 				breakpoints: [{ path: `${cwd}/src/a.cs`, line: 9, condition: "x == 1" }],
 				stops: [{ app: "npm:api/dev", reason: "yours", place: { path: `${cwd}/src/a.cs`, line: 9 } }],
@@ -146,6 +208,8 @@ describe("what the debugger has set", () => {
 		expect(text.split("\n")).toEqual([
 			"Attached:",
 			"  dotnet:Api/https: process 7 (.NET) not attached: the debugger could not attach",
+			"Commands under the debugger:",
+			"  dotnet test: process 9 (.NET) attached, 1 Node process",
 			"Probes:",
 			`  ${markText(mark, context)}`,
 			"Pauses:",

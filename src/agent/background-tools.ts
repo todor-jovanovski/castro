@@ -75,6 +75,128 @@ function movedText(command: BackgroundCommand): string {
 const BACKGROUND_PARAMETER =
 	"Run the command in the background, for a command that takes long, such as a test suite, a build, a dev server or a wait on CI: the call returns at once with the command's id, and its end reaches you as a message";
 
+/** What a caller adds to how a command runs, as the debug tool's run adds the debugger's environment. */
+export interface CommandHooks {
+	/** Changes the environment the command runs in, after it was made the one castro was started with. */
+	environment?: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
+	/** Called once the command's shell started, with its process. */
+	started?: (pid: number) => void;
+	/** Called once the command runs in the background, started there or moved there by you. */
+	inBackground?: (command: BackgroundCommand) => void;
+	/** Called once the command ended, wherever it ran. */
+	ended?: () => void;
+}
+
+type BashExecute = ToolDefinition<ReturnType<typeof bashParameters>, BashToolDetails | undefined>["execute"];
+
+/**
+ * Runs a command as the bash tool does: through pi's bash tool, in the environment castro was started with, in the
+ * foreground until you move it to the background, or in the background from the start.
+ */
+export async function runCommand(
+	shell: ShellSettings,
+	toolCallId: string,
+	params: { command: string; timeout?: number; run_in_background?: boolean },
+	signal: Parameters<BashExecute>[2],
+	onUpdate: Parameters<BashExecute>[3],
+	ctx: Parameters<BashExecute>[4],
+	hooks: CommandHooks = {},
+): Promise<AgentToolResult<BashToolDetails | undefined>> {
+	const { run_in_background: inBackground, ...bashParams } = params;
+	const settings = shell.settings();
+	const shellConfig = getShellConfig(settings.getShellPath());
+	const session = ctx.sessionManager.getSessionId();
+	const environment = (env: NodeJS.ProcessEnv) => {
+		const callers = shell.environment(env);
+		return hooks.environment ? hooks.environment(callers) : callers;
+	};
+	const bash = (operations: BashOperations) =>
+		// Built for each command, from the settings as they are, as pi builds its own bash tool.
+		createBashToolDefinition(ctx.cwd, {
+			commandPrefix: settings.getShellCommandPrefix(),
+			shellPath: settings.getShellPath(),
+			spawnHook: (context) => ({ ...context, env: environment(context.env) }),
+			operations,
+		});
+	const spec = (run: string, cwd: string, env: NodeJS.ProcessEnv | undefined): CommandSpec => ({
+		command: bashParams.command,
+		run,
+		cwd,
+		env: env ?? process.env,
+		shell: shellConfig,
+		session,
+	});
+
+	if (inBackground && keepsRunning(ctx)) {
+		// pi's tool prepares the command, its prefix and environment; it then starts in the background instead.
+		let prepared: CommandSpec | undefined;
+		await bash({
+			exec: async (run, cwd, options) => {
+				prepared = spec(run, cwd, options.env);
+				return { exitCode: 0 };
+			},
+		}).execute(toolCallId, bashParams, signal, undefined, ctx);
+		if (!prepared) throw new Error("The command could not be prepared to run in the background");
+		const started = backgroundCommands().start(prepared, bashParams.timeout);
+		if (started.state === "failed") throw new Error(`The command did not start: ${started.error}`);
+		if (started.pid) hooks.started?.(started.pid);
+		hooks.inBackground?.(started);
+		void backgroundCommands()
+			.whenEnded(started.id)
+			?.then(() => hooks.ended?.());
+		const said = [
+			`${BACKGROUND_STARTED}${started.id}; its end will reach you as a message.`,
+			"Go on with your work, or end your turn; use the background tool to read its output, wait on it or stop it.",
+			`Full output: ${started.log}`,
+		].join("\n");
+		return text(said, { output: said, truncated: false, exit_code: 0, wall_time_seconds: 0 });
+	}
+
+	let movedResolve: (command: BackgroundCommand) => void = () => {};
+	const moved = new Promise<BackgroundCommand>((resolve) => {
+		movedResolve = resolve;
+	});
+	let hasMoved = false;
+	let hint: NodeJS.Timeout | undefined;
+	const operations: BashOperations = {
+		exec: (run, cwd, options) => {
+			const foreground = backgroundCommands().runForeground(spec(run, cwd, options.env), options);
+			if (foreground.pid) hooks.started?.(foreground.pid);
+			void foreground.moved.then((command) => {
+				hooks.inBackground?.(command);
+				movedResolve(command);
+			});
+			const ended = () => hooks.ended?.();
+			void foreground.done.then(ended, ended);
+			const key = moveKey();
+			if (ctx.mode === "tui" && key) {
+				hint = setTimeout(
+					() => ctx.ui.setWorkingMessage(`Working (${key} moves the command to the background)`),
+					HINT_AFTER_MS,
+				);
+			}
+			return foreground.done;
+		},
+	};
+	const guarded: typeof onUpdate = onUpdate && ((update) => (hasMoved ? undefined : onUpdate(update)));
+	const execution = bash(operations).execute(toolCallId, bashParams, signal, guarded, ctx);
+	try {
+		const outcome = await Promise.race([
+			execution.then((result) => ({ result })),
+			moved.then((command) => ({ command })),
+		]);
+		if ("result" in outcome) return outcome.result;
+		hasMoved = true;
+		// It runs on; what pi's tool makes of its end no one reads.
+		execution.catch(() => {});
+		const said = movedText(outcome.command);
+		return text(said, { output: said, truncated: false, exit_code: 0, wall_time_seconds: 0 });
+	} finally {
+		clearTimeout(hint);
+		if (hint && !backgroundCommands().hasForeground()) ctx.ui.setWorkingMessage();
+	}
+}
+
 /**
  * pi's bash tool, with Castro's run_in_background and the move of a foreground command to the background, running each
  * command in the environment castro was started with.
@@ -102,86 +224,8 @@ export function bashWithBackground(
 		// pi's tool selection still decides whether bash is active: by default it is, while --no-builtin-tools, --tools
 		// and the defaultTools setting can leave it out, which a tool that registering activates would override.
 		defaultActive: false,
-		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			const { run_in_background: inBackground, ...bashParams } = params;
-			const settings = shell.settings();
-			const shellConfig = getShellConfig(settings.getShellPath());
-			const session = ctx.sessionManager.getSessionId();
-			const bash = (operations: BashOperations) =>
-				// Built for each command, from the settings as they are, as pi builds its own bash tool.
-				createBashToolDefinition(ctx.cwd, {
-					commandPrefix: settings.getShellCommandPrefix(),
-					shellPath: settings.getShellPath(),
-					spawnHook: (context) => ({ ...context, env: shell.environment(context.env) }),
-					operations,
-				});
-			const spec = (run: string, cwd: string, env: NodeJS.ProcessEnv | undefined): CommandSpec => ({
-				command: bashParams.command,
-				run,
-				cwd,
-				env: env ?? process.env,
-				shell: shellConfig,
-				session,
-			});
-
-			if (inBackground && keepsRunning(ctx)) {
-				// pi's tool prepares the command, its prefix and environment; it then starts in the background instead.
-				let prepared: CommandSpec | undefined;
-				await bash({
-					exec: async (run, cwd, options) => {
-						prepared = spec(run, cwd, options.env);
-						return { exitCode: 0 };
-					},
-				}).execute(toolCallId, bashParams, signal, undefined, ctx);
-				if (!prepared) throw new Error("The command could not be prepared to run in the background");
-				const started = backgroundCommands().start(prepared, bashParams.timeout);
-				if (started.state === "failed") throw new Error(`The command did not start: ${started.error}`);
-				const said = [
-					`${BACKGROUND_STARTED}${started.id}; its end will reach you as a message.`,
-					"Go on with your work, or end your turn; use the background tool to read its output, wait on it or stop it.",
-					`Full output: ${started.log}`,
-				].join("\n");
-				return text(said, { output: said, truncated: false, exit_code: 0, wall_time_seconds: 0 });
-			}
-
-			let movedResolve: (command: BackgroundCommand) => void = () => {};
-			const moved = new Promise<BackgroundCommand>((resolve) => {
-				movedResolve = resolve;
-			});
-			let hasMoved = false;
-			let hint: NodeJS.Timeout | undefined;
-			const operations: BashOperations = {
-				exec: (run, cwd, options) => {
-					const foreground = backgroundCommands().runForeground(spec(run, cwd, options.env), options);
-					void foreground.moved.then(movedResolve);
-					const key = moveKey();
-					if (ctx.mode === "tui" && key) {
-						hint = setTimeout(
-							() => ctx.ui.setWorkingMessage(`Working (${key} moves the command to the background)`),
-							HINT_AFTER_MS,
-						);
-					}
-					return foreground.done;
-				},
-			};
-			const guarded: typeof onUpdate = onUpdate && ((update) => (hasMoved ? undefined : onUpdate(update)));
-			const execution = bash(operations).execute(toolCallId, bashParams, signal, guarded, ctx);
-			try {
-				const outcome = await Promise.race([
-					execution.then((result) => ({ result })),
-					moved.then((command) => ({ command })),
-				]);
-				if ("result" in outcome) return outcome.result;
-				hasMoved = true;
-				// It runs on; what pi's tool makes of its end no one reads.
-				execution.catch(() => {});
-				const said = movedText(outcome.command);
-				return text(said, { output: said, truncated: false, exit_code: 0, wall_time_seconds: 0 });
-			} finally {
-				clearTimeout(hint);
-				if (hint && !backgroundCommands().hasForeground()) ctx.ui.setWorkingMessage();
-			}
-		},
+		execute: (toolCallId, params, signal, onUpdate, ctx) =>
+			runCommand(shell, toolCallId, params, signal, onUpdate, ctx),
 	};
 }
 

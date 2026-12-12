@@ -3,16 +3,19 @@
 // where the app's code runs and let it go on at once; exceptions are recorded the same way; pauses stop it for the
 // agent to inspect, step and continue. What the debugger records for the agent's own probes comes over its connection
 // to the editor server (ADR-0020): into the answers of wait and the other actions, or else as a message once a second
-// passes without another, so you can reproduce a problem yourself while the agent waits.
+// passes without another, so you can reproduce a problem yourself while the agent waits. run runs a command, above all
+// tests, as bash runs it, with the debugger following its .NET and Node processes (docs/phase-4-plan.md's step 3).
 import { resolve } from "node:path";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import type { BackgroundCommand } from "../background/commands.ts";
 import { workspaceOf } from "../editor/workspace.ts";
 import { herdrPlace } from "../herdr/place.ts";
 import { DEBUG_MESSAGE } from "../history/entries.ts";
 import { log } from "../log.ts";
 import { runOf } from "../runs/runs.ts";
+import { backgroundCommands, type CommandHooks, runCommand, type ShellSettings } from "./background-tools.ts";
 import {
 	attachmentText,
 	type DebugAttachment,
@@ -24,16 +27,22 @@ import {
 	eventLines,
 	eventsText,
 	type FormatContext,
+	followedText,
 	limited,
 	listText,
 	markText,
 	placeText,
+	type RunFollowed,
 	valueLines,
+	withoutDebuggerNoise,
 } from "./debug-format.ts";
 import type { EditorLink } from "./editor-link.ts";
+import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
+import { shellSettings } from "./package-environment.ts";
 
 type Action =
+	| "run"
 	| "attach"
 	| "detach"
 	| "probe"
@@ -53,10 +62,32 @@ const QUIET_MS = 1000;
 const debugParameters = Type.Object({
 	action: Type.Unsafe<Action>({
 		type: "string",
-		enum: ["attach", "detach", "probe", "break", "exceptions", "remove", "wait", "inspect", "step", "continue", "list"],
+		enum: [
+			"run",
+			"attach",
+			"detach",
+			"probe",
+			"break",
+			"exceptions",
+			"remove",
+			"wait",
+			"inspect",
+			"step",
+			"continue",
+			"list",
+		],
 		description:
-			"attach: the debugger to a run or a process, which stays attached across the run's restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
+			"run: a command, as bash runs it, with the debugger following its .NET and Node processes, so probes set before it apply from its start; attach: the debugger to a run or a process, which stays attached across the run's restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
 	}),
+	command: Type.Optional(
+		Type.String({ description: "run: the shell command, as bash takes it, such as dotnet test or npx vitest run" }),
+	),
+	background: Type.Optional(
+		Type.Boolean({
+			description:
+				"run: run the command in the background, as bash's run_in_background does; its hits and its end reach you as messages",
+		}),
+	),
 	run: Type.Optional(Type.String({ description: "attach, detach: a run's name, as the runs tool lists them" })),
 	pid: Type.Optional(Type.Integer({ description: "attach, detach: a process's id, for an app that is not a run" })),
 	file: Type.Optional(
@@ -105,7 +136,9 @@ const debugParameters = Type.Object({
 		}),
 	),
 	timeout: Type.Optional(
-		Type.Number({ description: `wait: how many seconds to wait at most, ${DEFAULT_WAIT_SECONDS} by default` }),
+		Type.Number({
+			description: `wait: how many seconds to wait at most, ${DEFAULT_WAIT_SECONDS} by default; run: seconds before the command is stopped, none by default`,
+		}),
 	),
 });
 
@@ -122,7 +155,9 @@ const shared: {
 	timer?: NodeJS.Timeout;
 	/** How many of the tool's calls are under way, whose answers take the events instead of a message. */
 	calls: number;
-} = { pending: [], sessions: new Set(), calls: 0 };
+	/** The commands running under the debugger, by the editor server's id for them, with how to stop each. */
+	runs: Map<string, { stop: () => void }>;
+} = { pending: [], sessions: new Set(), calls: 0, runs: new Map() };
 
 function formatContext(): FormatContext | undefined {
 	return shared.cwd ? { cwd: shared.cwd, sessions: shared.sessions } : undefined;
@@ -137,6 +172,7 @@ function urgent(event: DebugEvent): boolean {
 /** Takes one of the debugger's events, which the agent's editor connection received. */
 export function receiveDebugEvent(event: unknown): void {
 	const debugEvent = event as DebugEvent;
+	if (debugEvent.kind === "run-stopped") shared.runs.get(debugEvent.run)?.stop();
 	shared.pending.push(debugEvent);
 	if (shared.waiter) {
 		shared.waiter(debugEvent);
@@ -155,6 +191,7 @@ function summary(events: DebugEvent[]): string {
 		else if (event.kind === "paused")
 			add(`paused at ${event.place.path ? `${event.place.path.split("/").at(-1)}:${event.place.line}` : "?"}`);
 		else if (event.kind === "gone") add(`${event.mark}'s line gone`);
+		else if (event.kind === "run-stopped") add(`stopped ${event.app}`);
 		else add(`left ${event.app}`);
 	}
 	return [...counts].map(([what, count]) => (count > 1 ? `${what} ×${count}` : what)).join(", ");
@@ -176,10 +213,10 @@ function flush(): void {
 }
 
 /** The events the model has not been told of, which an answer carries. */
-function takePending(context: FormatContext): string {
+function takePending(context: FormatContext, heading = "Meanwhile"): string {
 	clearTimeout(shared.timer);
 	if (shared.pending.length === 0) return "";
-	return `\n\nMeanwhile:\n${eventsText(shared.pending.splice(0), context)}`;
+	return `\n\n${heading}:\n${eventsText(shared.pending.splice(0), context)}`;
 }
 
 /** Waits for the debugger's events, then a second without another, or one that cannot wait. */
@@ -256,18 +293,126 @@ interface StopResult {
 	values: DebugValue[];
 }
 
-export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefinition<typeof debugParameters> {
+type DebugParams = Parameters<ToolDefinition<typeof debugParameters>["execute"]>[1];
+type DebugExecute = ToolDefinition<typeof debugParameters>["execute"];
+
+/**
+ * The environment a command runs in under the debugger: the editor server's variables beside the command's own, with
+ * js-debug's options first in NODE_OPTIONS, before any of the command's.
+ */
+function withDebugger(env: NodeJS.ProcessEnv, debuggers: Record<string, string>): NodeJS.ProcessEnv {
+	const merged = { ...env, ...debuggers };
+	const own = env.NODE_OPTIONS?.trim();
+	if (debuggers.NODE_OPTIONS && own) merged.NODE_OPTIONS = `${debuggers.NODE_OPTIONS} ${own}`;
+	return merged;
+}
+
+/** A result's text with more after it, and the debugger's noise taken out of the command's output. */
+function runResult(result: AgentToolResult<unknown>, more: string): AgentToolResult<undefined> {
+	const said = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+	return text(`${withoutDebuggerNoise(said)}${more}`);
+}
+
+/**
+ * Runs a command under the debugger: the editor server gives the environment its debuggers need, the command runs as
+ * bash's do, and the editor server follows its processes until it ends, when the answer says which it followed, with
+ * what its probes recorded. A command the debugger cannot follow is stopped, since its test hosts would wait for it.
+ */
+async function runUnderDebugger(
+	shell: ShellSettings,
+	toolCallId: string,
+	params: DebugParams,
+	signal: Parameters<DebugExecute>[2],
+	onUpdate: Parameters<DebugExecute>[3],
+	ctx: Parameters<DebugExecute>[4],
+	editor: EditorLink,
+	context: FormatContext,
+): Promise<AgentToolResult<undefined>> {
+	const command = needs(params.command, "run needs the command to run, as bash takes it");
+	const owner = ctx.sessionManager.getSessionId();
+	const progress = progressReporter(onUpdate);
+	const prepared = await editor
+		.request<{ id: string; env: Record<string, string>; problem?: string }>(
+			"debug",
+			{ action: "run", command, cwd: ctx.cwd, owner },
+			{ signal, onProgress: progress.update },
+		)
+		.finally(() => progress.stop());
+	const id = prepared.id;
+	const stopper = new AbortController();
+	let background: BackgroundCommand | undefined;
+	// Why, the debugger's event says, which the answer or a message carries.
+	shared.runs.set(id, {
+		stop() {
+			if (background) void backgroundCommands().stop(background.id, "agent");
+			else stopper.abort();
+		},
+	});
+	let started: Promise<unknown> = Promise.resolve();
+	let ending: Promise<RunFollowed> | undefined;
+	/** Tells the editor server the command ended, after it heard it started, and has which processes it followed. */
+	const end = () => {
+		ending ??= started
+			.catch(() => undefined)
+			.then(() => editor.request<RunFollowed>("debug", { action: "run-ended", id, owner }))
+			.catch((error: Error): RunFollowed => ({ dotnet: [], node: [], problem: error.message }))
+			.finally(() => shared.runs.delete(id));
+		return ending;
+	};
+	const hooks: CommandHooks = {
+		environment: (env) => withDebugger(env, prepared.env),
+		started: (pid) => {
+			started = editor.request("debug", { action: "run-started", id, pid, owner });
+			started.catch((error: Error) => log("agent", `the debugger could not follow ${command}: ${error.message}`));
+		},
+		inBackground: (moved) => {
+			background = moved;
+		},
+		ended: () => void end(),
+	};
+	const problem = prepared.problem ? `\nIts Node processes run without the debugger: ${prepared.problem}.` : "";
+	try {
+		const result = await runCommand(
+			shell,
+			toolCallId,
+			{ command, timeout: params.timeout, run_in_background: params.background },
+			signal ? AbortSignal.any([signal, stopper.signal]) : stopper.signal,
+			onUpdate,
+			ctx,
+			hooks,
+		);
+		if (background) {
+			return runResult(
+				result,
+				`\nThe debugger follows it until it ends; its probes' hits reach you as messages.${problem}${takePending(context)}`,
+			);
+		}
+		const followed = await end();
+		return runResult(result, `\n\n${followedText(followed)}${takePending(context, "While it ran")}`);
+	} catch (error) {
+		const followed = await end();
+		const message = withoutDebuggerNoise((error as Error).message);
+		throw new Error(`${message}\n\n${followedText(followed)}${takePending(context, "While it ran")}`);
+	}
+}
+
+export function debugTool(
+	link: (ctx: ExtensionContext) => EditorLink,
+	shell: ShellSettings,
+): ToolDefinition<typeof debugParameters> {
 	return {
 		name: "debug",
 		label: "debug",
 		description:
-			"Debug the project's running .NET and Node apps with the editor's debugger, which the user sees. attach to a run (as the runs tool names it) or a process; it stays attached across the run's restarts. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
-		promptSnippet: "Attach the debugger to runs, set probes and pauses, record exceptions, inspect and step",
+			"Debug the project's .NET and Node apps and tests with the editor's debugger, which the user sees. run runs a command as bash does, such as dotnet test or npx vitest run, with the debugger following its .NET test hosts and Node processes, so probes set before it apply from its start: the answer has its output and what its probes recorded. attach to a run (as the runs tool names it) or a process; it stays attached across the run's restarts. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
+		promptSnippet:
+			"Run tests and commands under the debugger, attach it to runs, set probes and pauses, record exceptions, inspect and step",
 		promptGuidelines: [
 			"Use the debug tool's probes to see the values a running app's code works with, rather than adding logging to the code.",
+			"To see what a test's code does, set probes with the debug tool, then run the test with debug run rather than bash.",
 		],
 		parameters: debugParameters,
-		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const session = ctx.sessionManager.getSessionId();
 			shared.sessions.add(session);
 			shared.cwd = ctx.cwd;
@@ -278,6 +423,15 @@ export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefi
 				const events = shared.pending.splice(0);
 				if (events.length > 0) return text(eventsText(events, context));
 				return text(how === "stopped" ? "Stopped waiting; nothing came." : `Nothing came in ${seconds} s.`);
+			}
+			if (params.action === "run") {
+				shared.calls += 1;
+				try {
+					return await runUnderDebugger(shell, toolCallId, params, signal, onUpdate, ctx, link(ctx), context);
+				} finally {
+					shared.calls -= 1;
+					if (shared.pending.length > 0) shared.timer = setTimeout(flush, QUIET_MS);
+				}
 			}
 			const progress = progressReporter(onUpdate);
 			shared.calls += 1;
@@ -306,7 +460,7 @@ export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefi
 type Ask = <T>(request: Record<string, unknown>) => Promise<T>;
 
 async function answerFor(
-	params: Parameters<ToolDefinition<typeof debugParameters>["execute"]>[1],
+	params: DebugParams,
 	ctx: ExtensionContext,
 	context: FormatContext,
 	ask: Ask,
@@ -391,7 +545,8 @@ async function answerFor(
 			return `${answer.app} runs on and has not stopped again in 10 s; wait tells when it does.`;
 		}
 		case "wait":
-			throw new Error("wait is answered before it gets here");
+		case "run":
+			throw new Error(`${params.action} is answered before it gets here`);
 	}
 }
 
@@ -413,7 +568,7 @@ class DebugMessage implements Component {
 let listening = false;
 
 export function debugInterface(pi: ExtensionAPI, link: (ctx: ExtensionContext) => EditorLink): void {
-	pi.registerTool(debugTool(link));
+	pi.registerTool(debugTool(link, { settings: () => shellSettings(pi), environment: callersEnvironment }));
 	pi.registerMessageRenderer<{ summary: string }>(DEBUG_MESSAGE, (message, options, theme) => {
 		const content = typeof message.content === "string" ? message.content : "";
 		return new DebugMessage(() => {
