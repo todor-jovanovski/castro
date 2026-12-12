@@ -75,7 +75,10 @@ local function map(lhs, fn, description)
   local others = other and mappings_of(other) or {}
   vim.keymap.set(MODES, lhs, fn, { desc = description })
   if not other then return end
-  vim.keymap.del(MODES, other)
+  -- Only where Neovim made the second mapping: with Shift, as <M-C-S-I>, it makes none.
+  for _, mode in ipairs(MODES) do
+    pcall(vim.keymap.del, mode, other)
+  end
   for _, kept in ipairs(others) do
     vim.fn.mapset(kept)
   end

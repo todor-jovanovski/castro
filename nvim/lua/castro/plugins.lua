@@ -21,6 +21,10 @@ M.specs = {
   { src = github("stevearc/conform.nvim"), version = vim.version.range("9") },
   { src = github("folke/which-key.nvim"), version = vim.version.range("3") },
   { src = github("rose-pine/neovim"), name = "rose-pine", version = vim.version.range("3") },
+  -- Phase 4's debugger (nvim/lua/castro/debug.lua). nvim-dap's last tag, 0.10.0, is from March 2025, and its master
+  -- branch is what it supports, so the lockfile pins master.
+  { src = github("mfussenegger/nvim-dap"), version = "master" },
+  { src = github("igorlfs/nvim-dap-view"), version = vim.version.range("1") },
 }
 
 local function name_of(spec) return spec.name or spec.src:match("[^/]+$"):gsub("%.git$", "") end

@@ -1,5 +1,6 @@
 -- Sending to the agent (the spec's "Agent and editor"): the selection, the errors under the cursor, or with neither
--- the cursor's line, go into your next message in the agent the switch between the editor and the agent would go to.
+-- the cursor's line, and the current debugger frame once there is one, go into your next message in the agent the
+-- switch between the editor and the agent would go to.
 -- The agent writes what it receives into its editor; which agent that is, and taking you there, are castro's to work
 -- out from herdr, in a process of its own, so the editor server never waits on herdr.
 local agents = require("castro.agents")
@@ -15,6 +16,7 @@ local M = {}
 ---@field filetype string
 ---@field text string? the selected text
 ---@field diagnostics castro.SentDiagnostic[]
+---@field frame { path: string?, line: integer?, name: string?, app: string }? where a debugged app is stopped
 
 ---@class castro.SentDiagnostic
 ---@field line integer
@@ -48,14 +50,21 @@ local function under_cursor(buffer, row, col)
   return found
 end
 
---- What the key sends from the current window, or nil and why there is nothing.
+--- What the key sends from the current window, or nil and why there is nothing. From a window without a file, such as
+--- the debug view, it sends the line a debugged app is stopped at.
 ---@return castro.Sent?, string?
 function M.payload()
   local window = vim.api.nvim_get_current_win()
   local buffer = vim.api.nvim_win_get_buf(window)
   local path = vim.api.nvim_buf_get_name(buffer)
-  if vim.bo[buffer].buftype ~= "" or path == "" then return nil, "Only a file's lines can be sent to the agent" end
-  local sent = { path = path, filetype = vim.bo[buffer].filetype, diagnostics = {} }
+  local frame = package.loaded["castro.debug"] and require("castro.debug").current_frame() or nil
+  if vim.bo[buffer].buftype ~= "" or path == "" then
+    if frame and frame.path and frame.line then
+      return { path = frame.path, from = frame.line, to = frame.line, filetype = "", diagnostics = {}, frame = frame }
+    end
+    return nil, "Only a file's lines can be sent to the agent"
+  end
+  local sent = { path = path, filetype = vim.bo[buffer].filetype, diagnostics = {}, frame = frame }
   local mode = vim.api.nvim_get_mode().mode
   if mode:match("^[vV\22sS\19]") then
     local start, finish = vim.fn.getpos("v"), vim.fn.getpos(".")

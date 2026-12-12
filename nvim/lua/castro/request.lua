@@ -446,10 +446,31 @@ local function diagnostics_request(job, params)
   if remaining == 0 then finish(job, { result = { files = files } }) end
 end
 
+--- What the debugger needs of a request (nvim/lua/castro/debug.lua): to report progress, to answer, and to stop its
+--- work when the agent abandons it.
+---@class castro.DebugJob
+---@field channel integer
+---@field progress fun(text: string)
+---@field finish fun(message: { result: any }|{ error: string })
+---@field done fun(): boolean
+---@field on_stop fun(stop: fun())
+
+---@param job castro.Job
+---@return castro.DebugJob
+local function debug_job(job)
+  return {
+    channel = job.channel,
+    progress = function(text) progress(job, text) end,
+    finish = function(message) finish(job, message) end,
+    done = function() return job.done end,
+    on_stop = function(stop) table.insert(job.stops, stop) end,
+  }
+end
+
 --- Starts one of the agent's requests, which answers on the agent's channel, and returns at once.
 ---@param channel integer
 ---@param id integer
----@param kind "definition"|"usages"|"diagnostics"
+---@param kind "definition"|"usages"|"diagnostics"|"debug"
 ---@param params table
 function M.start(channel, id, kind, params)
   require("castro.idle").touch()
@@ -461,6 +482,8 @@ function M.start(channel, id, kind, params)
     local ok, err = pcall(function()
       if kind == "diagnostics" then
         diagnostics_request(job, params)
+      elseif kind == "debug" then
+        require("castro.debug").request(debug_job(job), params)
       else
         symbol_request(job, kind, params)
       end

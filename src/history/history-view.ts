@@ -69,6 +69,7 @@ const LABELS: Record<MessageKind, string> = {
 	handoff: "handoff",
 	background: "bg",
 	run: "run",
+	debug: "debug",
 };
 const LABEL_WIDTH = 8;
 

@@ -47,6 +47,17 @@ function commandEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	);
 }
 
+/**
+ * The environment with Node's inspector on a free port once it opens, rather than 9229, since the debugger opens it in a
+ * running Node app with SIGUSR1 (nvim/lua/castro/debug.lua), and two apps on 9229 would clash. A run that chooses its
+ * own inspector, in NODE_OPTIONS or with --inspect on its command line, keeps it.
+ */
+export function withInspectorPort(env: NodeJS.ProcessEnv, command: string): NodeJS.ProcessEnv {
+	const options = env.NODE_OPTIONS ?? "";
+	if (/--(inspect|debug)/.test(options) || /--inspect/.test(command)) return env;
+	return { ...env, NODE_OPTIONS: options ? `${options} --inspect-port=0` : "--inspect-port=0" };
+}
+
 class Wrapper {
 	readonly #dir: string;
 	readonly #env: NodeJS.ProcessEnv;
@@ -134,7 +145,7 @@ class Wrapper {
 		// as it writes it; it ends with the command's status.
 		const child = spawn("/usr/bin/script", ["-q", "-F", log, spec.shell.shell, ...spec.shell.args, spec.command], {
 			cwd: spec.cwd,
-			env: { ...this.#env, ...spec.env },
+			env: withInspectorPort({ ...this.#env, ...spec.env }, spec.command),
 			stdio: "inherit",
 		});
 		this.#child = child;

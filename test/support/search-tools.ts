@@ -3,3 +3,6 @@
  * offline, find in its tools folder already.
  */
 export const SEARCH_TOOLS = ["fd", "ripgrep"];
+
+/** The debug adapter the agent's debug tool tests use, which they find installed rather than download. */
+export const DEBUG_TOOLS = ["js-debug"];

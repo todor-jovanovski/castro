@@ -120,6 +120,21 @@ export const STARTER_KEYMAP: Readonly<Record<Section, readonly Action[]>> = {
 			description: "Send the selection, or the errors under the cursor, to the agent",
 			keys: ["ctrl+alt+k"],
 		},
+		// The debugger's: Rider puts most on function keys, which the keymap leaves alone. 8 as Rider's Toggle Line
+		// Breakpoint, Cmd+F8, and 2 as its Stop, Cmd+F2; Shift+R as its Resume, Cmd+Option+R, since Ctrl+Option+R restarts
+		// a run; N for next, as debuggers name stepping over; I for into, Shift since Ctrl+Option+I is error description;
+		// U for up, out to the caller; 5 as Rider's Debug window, Cmd+5.
+		{ name: "toggle-breakpoint", description: "Toggle a breakpoint on this line", keys: ["ctrl+alt+8"] },
+		{ name: "resume", description: "Resume the stopped app, or start debugging", keys: ["ctrl+alt+shift+r"] },
+		{ name: "step-over", description: "Step over", keys: ["ctrl+alt+n"] },
+		{ name: "step-into", description: "Step into", keys: ["ctrl+alt+shift+i"] },
+		{ name: "step-out", description: "Step out", keys: ["ctrl+alt+shift+u"] },
+		{
+			name: "stop-debugging",
+			description: "Stop debugging: detach from attached apps, and end the apps the debugger started",
+			keys: ["ctrl+alt+2"],
+		},
+		{ name: "debug-view", description: "Show or hide the debug view", keys: ["ctrl+alt+5"] },
 	],
 	// Castro's own actions in the agent, as pi shortcuts (src/agent/agent-keys.ts).
 	agent: [

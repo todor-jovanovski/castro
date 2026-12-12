@@ -1,6 +1,7 @@
 // What you send from the editor, as it lands in your next message (the spec's "Agent and editor"): a reference, then
 // the selected lines in a fenced code block, or each error under the cursor with its line of code, or the cursor's
-// line as a reference alone. The model sees what you saw, without reading the file.
+// line as a reference alone, after where a debugged app is stopped, when one is. The model sees what you saw, without
+// reading the file.
 import type { SentFromEditor } from "./editor-link.ts";
 import { displayPath } from "./location-line.ts";
 
@@ -18,6 +19,17 @@ export function fenced(code: string, language: string): string {
 }
 
 export function sentText(sent: SentFromEditor, cwd: string, home?: string): SentText {
+	const text = fileText(sent, cwd, home);
+	const { frame } = sent;
+	if (!frame) return text;
+	const at = frame.path ? `${displayPath(frame.path, cwd, home)}${frame.line ? `:${frame.line}` : ""}` : "";
+	const where = [at, frame.name && `in ${frame.name}`].filter(Boolean).join(" ");
+	const stopped = `The debugger has ${frame.app} stopped${where ? ` at ${where}` : ""}.`;
+	const fromFrame = sent.from === frame.line && sent.path === frame.path && !sent.text && sent.diagnostics.length === 0;
+	return fromFrame ? { reference: stopped } : { ...text, reference: `${stopped}\n${text.reference}` };
+}
+
+function fileText(sent: SentFromEditor, cwd: string, home?: string): SentText {
 	const file = displayPath(sent.path, cwd, home);
 	if (sent.text !== undefined) {
 		const lines = sent.from === sent.to ? `${sent.from}` : `${sent.from}-${sent.to}`;

@@ -1,38 +1,13 @@
 // castro editor, installed as you would install Castro, in a terminal.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, describe, expect, inject } from "vitest";
+import { describe, expect } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { editorServerPaths, isRecordedServerLive, liveEditorServers, readRecord } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
-import { CastroSandbox } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
+import type { CastroSandbox } from "../support/sandbox.ts";
 import { TerminalSession } from "../support/terminal.ts";
-
-const castroPackage = inject("castroPackage");
-
-const test = base.extend<{ sandbox: CastroSandbox }>({
-	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
-	sandbox: async ({}, use) => {
-		const sandbox = new CastroSandbox(castroPackage);
-		await use(sandbox);
-		for (const record of liveEditorServers(sandbox.home)) process.kill(record.pid, "SIGKILL");
-		await sandbox.dispose();
-	},
-});
-
-/** Installs castro into the sandbox's home, as you would, and returns the environment of a shell that has it. */
-async function install(sandbox: CastroSandbox): Promise<Record<string, string>> {
-	const env = {
-		PATH: `${join(sandbox.home, ".local", "bin")}:${process.env.PATH}`,
-		CASTRO_NODE_MIRROR: inject("nodeMirror"),
-		CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
-	};
-	await seedEditorPlugins(sandbox.home, castroPackage);
-	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: 120_000 });
-	expect(installed.status, installed.stderr).toBe(0);
-	return { ...sandbox.env, ...env };
-}
+import { install, test } from "./installed.ts";
 
 function openEditor(sandbox: CastroSandbox, env: Record<string, string>, args: string[] = []): TerminalSession {
 	return TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ["editor", ...args], {

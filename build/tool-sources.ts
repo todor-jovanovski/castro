@@ -1,9 +1,13 @@
 // Where npm run lock-tools finds each tool Castro configures, and what it provides (ADR-0018).
-// Versions are not chosen here: lock-tools takes each tool's newest release and pins it.
+// Versions are not chosen here: lock-tools takes each tool's newest release and pins it, and for a Mac its newest
+// release lacks a build for, the newest release that has one.
 import type { ArchiveFile, ToolCommand } from "../src/editor/tools/lockfile.ts";
 import type { Platform } from "../src/setup/runtimes.ts";
 
-/** A tool published as GitHub release assets, whose names and roots may hold the release's tag as {tag}. */
+/**
+ * A tool published as GitHub release assets, whose names and roots may hold the release's tag as {tag}; a Mac whose asset
+ * the newest release lacks takes it from the newest release that has it.
+ */
 interface GitHubSource {
 	kind: "github";
 	repository: string;
@@ -94,6 +98,26 @@ export const TOOL_SOURCES: Record<string, ToolSource> = {
 			},
 		},
 		commands: { fd: { path: "fd" } },
+	},
+	// The debug adapters of nvim/lua/castro/debug.lua: netcoredbg for .NET, and js-debug for Node and browsers.
+	// netcoredbg's own Apple silicon build came with 3.2, which dropped the Intel one, so Intel Macs take 3.1's.
+	netcoredbg: {
+		kind: "github",
+		repository: "Samsung/netcoredbg",
+		assets: {
+			"darwin-arm64": { name: "netcoredbg-osx-arm64.zip", format: "zip", root: "netcoredbg" },
+			"darwin-x64": { name: "netcoredbg-osx-amd64.tar.gz", format: "tar.gz", root: "netcoredbg" },
+		},
+		commands: { netcoredbg: { path: "netcoredbg" } },
+	},
+	"js-debug": {
+		kind: "github",
+		repository: "microsoft/vscode-js-debug",
+		assets: {
+			"darwin-arm64": { name: "js-debug-dap-{tag}.tar.gz", format: "tar.gz", root: "js-debug" },
+			"darwin-x64": { name: "js-debug-dap-{tag}.tar.gz", format: "tar.gz", root: "js-debug" },
+		},
+		commands: { "js-debug": { path: "src/dapDebugServer.js", runtime: "node" } },
 	},
 	"tree-sitter-cli": {
 		kind: "github",
