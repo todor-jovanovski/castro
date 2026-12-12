@@ -127,7 +127,7 @@ Done when, on a work web project with nothing set up beforehand, the agent start
   - exception filters are taken at the request, since nvim-dap-view sends its own after every session's configuration, and the agent's are added to yours.
 - The agent's side is `src/agent/debug.ts`, the tool and the messages, and `src/agent/debug-format.ts`, how answers read; an agent registers the sessions it has worked in with the editor server, so a continued session gets the hits of the probes the one before it set.
 - The editor's keys are Ctrl+Option+8 to toggle a breakpoint, as Rider's Cmd+F8, Ctrl+Option+Shift+R to resume, as Rider's Cmd+Option+R, Ctrl+Option+N, Ctrl+Option+Shift+I and Ctrl+Option+Shift+U to step over, into and out, Ctrl+Option+2 to stop, as Rider's Cmd+F2, and Ctrl+Option+5 for the debug view, as Rider's Cmd+5.
-- The tests are `test/nvim/debug.test.ts`, the debugger against a real Node app and a real .NET app, with a stand-in for a run that restarts, `test/pi/debug.test.ts`, the tool in an installed Castro, and `src/agent/debug-format.test.ts`.
+- The tests are `test/nvim/debug.test.ts`, the debugger against a real Node app and a real .NET app, with a stand-in for a run that restarts, `test/pi/debug.test.ts`, the tool in an installed Castro, `test/e2e/runs.test.ts`, an agent in herdr attaching to a run it started, and `src/agent/debug-format.test.ts`.
 
 ## 3. Commands under the debugger
 

@@ -36,6 +36,8 @@ local STEP_MS = 10000
 local WATCH_MS = 1000
 --- How often an attachment looks for new processes of its run, in watch ticks.
 local SCAN_TICKS = 3
+--- How long after a process of a run ends its attachment looks for the next every second.
+local RESTART_MS = 30000
 
 ---@class castro.SentLine
 ---@field line integer
@@ -374,9 +376,10 @@ local function tick(attachment)
       end
     end
   end
+  -- A process that ended, as at a restart, is soon followed by the next.
   local waiting = false
   for _, target in pairs(attachment.targets) do
-    if target.state == "ended" then waiting = true end
+    if target.state == "ended" and now_ms() - target.since < RESTART_MS then waiting = true end
   end
   if waiting or next(attachment.targets) == nil or attachment.ticks % SCAN_TICKS == 0 then scan(attachment) end
 end
@@ -689,6 +692,7 @@ local function at_breakpoint(session, stopped, pass_on, expected)
         if mark then return record_hit(session, mark, thread, frames, next_probe) end
         if user then return pass_on() end
         if pause then
+          pause.hits = pause.hits + 1
           return stop_for_agent(session, stopped, pass_on, pause.owner, frames, { pause = pause.id })
         end
         if expected then return stop_for_agent(session, stopped, pass_on, expected, frames) end
@@ -1041,6 +1045,7 @@ local function listen()
       vim.schedule(function()
         if target.session == session and target.state == "attached" then
           target.state = "ended"
+          target.since = now_ms()
           changed(attachment)
         end
       end)
@@ -1089,7 +1094,10 @@ local function describe_mark(mark)
           verified = verified + 1
         else
           pending = pending + 1
-          if entry.message then messages[entry.message] = true end
+          -- js-debug's message names its translation, as it has none of its own.
+          local message = entry.message == "breakpoint.provisionalBreakpoint" and "waiting for its code to load"
+            or entry.message
+          if message then messages[message] = true end
         end
         return
       end
@@ -1128,7 +1136,13 @@ local function stopped_app(owner)
       end
     elseif session.stopped_thread_id then
       local thread = session.threads[session.stopped_thread_id]
-      yours = yours or { session, { thread = session.stopped_thread_id, frames = thread and thread.frames, reason = "yours" } }
+      local frames = vim.tbl_map(
+        function(frame)
+          return { id = frame.id, name = frame.name, path = frame.source and frame.source.path, line = frame.line }
+        end,
+        thread and thread.frames or {}
+      )
+      yours = yours or { session, { thread = session.stopped_thread_id, frames = frames, reason = "yours" } }
     end
   end)
   local found = mine or others or yours
