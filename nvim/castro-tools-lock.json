@@ -403,6 +403,29 @@
 				}
 			}
 		},
+		"chrome-for-testing": {
+			"source": "archive",
+			"version": "159.0.8154.59",
+			"commands": {
+				"chrome": {
+					"path": "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-arm64/chrome-mac-arm64.zip",
+					"sha256": "f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4",
+					"format": "zip",
+					"root": "chrome-mac-arm64"
+				},
+				"darwin-x64": {
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-x64/chrome-mac-x64.zip",
+					"sha256": "e1d5e822c1d4041ca189a316996476d88f1925169d6f8398e1d2234f55eece05",
+					"format": "zip",
+					"root": "chrome-mac-x64"
+				}
+			}
+		},
 		"tree-sitter-cli": {
 			"source": "archive",
 			"version": "0.27.2",

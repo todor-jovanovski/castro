@@ -97,6 +97,7 @@ function* previousFiles(lockfile: ToolLockfile | undefined): Generator<PinnedFil
 
 async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 	if (source.kind === "npm") return lockNpm(name, source.package, source.commands);
+	if (source.kind === "chrome-for-testing") return lockChromeForTesting(source.roots, source.commands);
 	if (source.kind === "github") {
 		const latest = await githubRelease(source.repository, "latest");
 		const version = (release: GitHubRelease) => release.tag_name.replace(/^v/, "");
@@ -132,6 +133,28 @@ async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 		files[platform] = { url, sha256: await hashOf(url), format: "zip", root };
 	}
 	return { source: "archive", version, commands: source.commands, files };
+}
+
+/** Chrome for Testing's newest Stable release, whose archives Google publishes without hashes, so they are hashed here. */
+async function lockChromeForTesting(
+	roots: Record<Platform, string>,
+	commands: ArchiveTool["commands"],
+): Promise<ArchiveTool> {
+	const releases = (await getJson(
+		"https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json",
+	)) as {
+		channels: { Stable: { version: string; downloads: { chrome: { platform: string; url: string }[] } } };
+	};
+	const stable = releases.channels.Stable;
+	// The names Chrome for Testing gives each Mac.
+	const names: Record<Platform, string> = { "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64" };
+	const files = {} as ArchiveTool["files"];
+	for (const platform of PLATFORMS) {
+		const url = stable.downloads.chrome.find((each) => each.platform === names[platform])?.url;
+		if (!url) throw new Error(`Chrome for Testing ${stable.version} has no build for ${platform}`);
+		files[platform] = { url, sha256: await hashOf(url), format: "zip", root: roots[platform] };
+	}
+	return { source: "archive", version: stable.version, commands, files };
 }
 
 /** An npm tool at its newest version, with the lockfile Castro's own npm writes for it. */

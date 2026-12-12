@@ -21,3 +21,4 @@ We chose this because Castro's code then runs as plain modules in the same modul
   Castro's own version lives in Castro's `package.json`.
 - Castro's code inside pi is written as an ordinary pi extension that imports pi's packages, so moving to pi's prebuilt bundle later is a build change, not a rewrite.
 - Commands that do not start an agent must still not load pi, so the bundle's `castro` entry imports pi lazily.
+- A dependency that bundling breaks, as Playwright's core library, which reads files beside its own through `__dirname`, ships unbundled in the package's `node_modules`, and loads with `createRequire` only when something needs it (`src/unbundled.ts`).
