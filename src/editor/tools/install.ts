@@ -89,6 +89,13 @@ async function installArchive(tool: ArchiveTool, staging: string, platform: Plat
 	// Zip files, such as NuGet's packages, keep no Unix permissions, and a tool can start programs of its own besides
 	// its commands, as Roslyn's daemon does.
 	if (file.format === "zip") markProgramsExecutable(root);
+	// Node takes a script for a module of the kind the nearest package.json above it names, which outside the tool's own
+	// folder is anyone's, as a checkout's with "type": "module" is for a tools folder inside it. js-debug's archive has
+	// none of its own, and its scripts are CommonJS.
+	const runsOnNode = Object.values(tool.commands).some((command) => command.runtime === "node");
+	if (runsOnNode && !existsSync(join(root, "package.json"))) {
+		writeFileSync(join(root, "package.json"), `${JSON.stringify({ type: "commonjs" })}\n`);
+	}
 	return root;
 }
 

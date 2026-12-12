@@ -44,6 +44,16 @@ describe("what the editor sends", () => {
 	it("is the cursor's line as a reference alone, with neither", () => {
 		expect(sentText({ ...base, from: 42, to: 42, column: 3 }, cwd)).toEqual({ reference: "src/app.ts:42:3" });
 	});
+
+	it("says first where a debugged app is stopped, and alone when what is sent is that line", () => {
+		const frame = { path: `${cwd}/src/orders.ts`, line: 9, name: "total", app: "npm:api/dev, process 42" };
+		expect(sentText({ ...base, from: 42, to: 42, column: 3, frame }, cwd)).toEqual({
+			reference: "The debugger has npm:api/dev, process 42 stopped at src/orders.ts:9 in total.\nsrc/app.ts:42:3",
+		});
+		expect(sentText({ ...base, path: frame.path, from: 9, to: 9, frame }, cwd)).toEqual({
+			reference: "The debugger has npm:api/dev, process 42 stopped at src/orders.ts:9 in total.",
+		});
+	});
 });
 
 describe("fenced", () => {

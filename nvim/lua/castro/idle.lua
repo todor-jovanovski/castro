@@ -47,7 +47,7 @@ function M.yours()
       if job and vim.fn.jobwait({ job }, 0)[1] == -1 then return "a running terminal job" end
     end
   end
-  if package.loaded.dap and require("dap").session() then return "a debug session" end
+  if package.loaded["castro.debug"] and require("castro.debug").running() then return "a debug session" end
   return nil
 end
 

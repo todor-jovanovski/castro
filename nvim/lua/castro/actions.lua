@@ -177,6 +177,14 @@ local actions = {
   ["reject-edit"] = { run = function() require("castro.proposed_edit").reject() end },
   ["switch-solution"] = { run = function() require("castro.csharp").choose() end },
   ["send-to-agent"] = { run = function() require("castro.send").run() end, insert = true, selection = true },
+  -- The debugger's, on nvim-dap's sessions, the agent's included (castro.debug).
+  ["toggle-breakpoint"] = { run = function() require("dap").toggle_breakpoint() end, insert = true },
+  resume = { run = function() require("dap").continue() end, insert = true },
+  ["step-over"] = { run = function() require("dap").step_over() end, insert = true },
+  ["step-into"] = { run = function() require("dap").step_into() end, insert = true },
+  ["step-out"] = { run = function() require("dap").step_out() end, insert = true },
+  ["stop-debugging"] = { run = function() require("castro.debug").stop() end, insert = true },
+  ["debug-view"] = { run = function() require("dap-view").toggle() end },
   -- The searches the global section's shortcuts open here, from any pane, with Castro's own fd and ripgrep.
   ["go-to-file"] = { run = function() search(function() snacks().picker.files() end) end },
   ["find-in-files"] = { run = function() search(function() snacks().picker.grep() end) end },

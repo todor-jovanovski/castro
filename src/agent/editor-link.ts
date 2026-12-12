@@ -1,9 +1,9 @@
 // Each agent's one connection to its workspace's editor server (ADR-0020): the editor server of the workspace its
 // session's folder is in, as castro editor run in that folder would use. The agent connects whenever that editor
 // server runs, watching for one to start and never starting one for that alone, and registers there, with its herdr
-// pane. Over the connection the editor server pushes your location, delivers what you send from the editor and your
-// answers to proposed edits given there, and the agent's editor tools make their requests, starting the editor server
-// when there is none.
+// pane and its session. Over the connection the editor server pushes your location, delivers what you send from the
+// editor, your answers to proposed edits given there and what the debugger recorded for the agent's session, and the
+// agent's editor tools make their requests, starting the editor server when there is none.
 import { unwatchFile, watchFile } from "node:fs";
 import { EditorConnection, EditorRequestAbandonedError } from "../editor/rpc.ts";
 import {
@@ -31,6 +31,8 @@ export interface SentFromEditor {
 	/** The selected text. */
 	text?: string;
 	diagnostics: SentDiagnostic[];
+	/** Where a debugged app is stopped, when one is. */
+	frame?: { path?: string; line?: number; name?: string; app: string };
 }
 
 export interface SentDiagnostic {
@@ -96,6 +98,8 @@ export interface EditorLinkOptions {
 	onSend: (sent: SentFromEditor) => void;
 	/** Your answer to a proposed edit open in the editor, given there. */
 	onEditAnswer: (answer: EditAnswerFromEditor) => void;
+	/** What the debugger recorded for the agent's session, such as a probe's hit (nvim/lua/castro/debug.lua). */
+	onDebug?: (event: unknown) => void;
 }
 
 /** How long an editor server may take to answer before the agent says it may be busy, as a claim allows. */
@@ -161,6 +165,8 @@ export class EditorLink {
 	#watching = false;
 	#stopped = false;
 	#retry: NodeJS.Timeout | undefined;
+	/** The sessions the agent has worked in, whose probes' hits the editor server sends it. */
+	readonly #sessions = new Set<string>();
 
 	constructor(options: EditorLinkOptions) {
 		this.#options = options;
@@ -191,6 +197,20 @@ export class EditorLink {
 	/** Whether the agent is connected to its workspace's editor server. */
 	get connected(): boolean {
 		return this.#connection !== undefined;
+	}
+
+	/**
+	 * Tells the editor server of a session the agent works in, whose probes' hits it gets beside those of the sessions it
+	 * worked in before, as a continued session gets those of the one before it.
+	 */
+	setSession(session: string): void {
+		if (this.#sessions.has(session)) return;
+		this.#sessions.add(session);
+		const connection = this.#connection;
+		connection?.notify("nvim_exec_lua", [
+			"local ok, agents = pcall(require, 'castro.agents') if ok and agents.set_session then agents.set_session(...) end",
+			[connection.channel, session],
+		]);
 	}
 
 	/** Tells the editor server you sent this agent a message, which makes it the one to send to outside herdr. */
@@ -407,12 +427,13 @@ export class EditorLink {
 		connection.onNotification("castro_request", ([id, message]) =>
 			this.#requests.get(id as number)?.answer(message as RequestMessage),
 		);
+		connection.onNotification("castro_debug", ([event]) => this.#options.onDebug?.(event));
 		let registered: false | { location: EditorState; sends: SentFromEditor[] };
 		try {
 			registered = await withTimeout(
 				connection.request<typeof registered>("nvim_exec_lua", [
 					REGISTER,
-					[connection.channel, { pid: process.pid, herdr: this.#options.herdr ?? null }],
+					[connection.channel, { pid: process.pid, sessions: [...this.#sessions], herdr: this.#options.herdr ?? null }],
 				]),
 				NOT_ANSWERING_MS,
 				busy,

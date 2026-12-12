@@ -16,6 +16,7 @@ import { log } from "../log.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { answerFromEditor, editAsker } from "./ask-before-editing.ts";
 import { carrySwitch } from "./carried-switches.ts";
+import { debugInterface, receiveDebugEvent } from "./debug.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
 import { registerEditorTools } from "./editor-tools.ts";
 import { registerFileTools } from "./file-tools.ts";
@@ -88,6 +89,7 @@ export function linkFor(cwd: string, watch = false): EditorLink {
 			},
 			onSend: (sent) => shared.runtime?.onSend(sent),
 			onEditAnswer: answerFromEditor,
+			onDebug: receiveDebugEvent,
 		});
 	}
 	if (watch) shared.link.start();
@@ -139,6 +141,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 	};
 
 	registerEditorTools(pi, (ctx) => linkFor(ctx.cwd, false));
+	debugInterface(pi, (ctx) => linkFor(ctx.cwd, false));
 	registerFileTools(
 		pi,
 		(ctx) => linkFor(ctx.cwd, false),
@@ -180,7 +183,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		}
 		lastSent = lastLocationLine(ctx);
 		templateLine = undefined;
-		if (ctx.mode === "tui") linkFor(ctx.cwd, true);
+		linkFor(ctx.cwd, ctx.mode === "tui").setSession(ctx.sessionManager.getSessionId());
 		refreshStatus();
 	});
 
