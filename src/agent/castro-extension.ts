@@ -24,6 +24,7 @@ import { runsInterface } from "./runs.ts";
 import { secondWriter } from "./second-writer.ts";
 import { sessionsCommand } from "./sessions-command.ts";
 import { tasksInterface } from "./tasks.ts";
+import { uiInterface } from "./ui.ts";
 import { usageCommand } from "./usage-command.ts";
 import { trackUsage } from "./usage-tracking.ts";
 
@@ -47,6 +48,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	restartCommands(pi);
 	backgroundInterface(pi);
 	runsInterface(pi);
+	uiInterface(pi);
 	agentAndEditor(pi);
 	askBeforeEditing(pi);
 	// After the location line's, which its line goes before.
