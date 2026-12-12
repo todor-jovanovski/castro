@@ -166,7 +166,7 @@ local function javascript(session) return JAVASCRIPT[root_of(session).config.typ
 
 ---@class castro.Target
 ---@field pid integer
----@field kind "dotnet"|"node"
+---@field kind "dotnet"|"node"|"browser"
 ---@field command string
 ---@field state "attaching"|"attached"|"failed"|"ended"
 ---@field error string?
@@ -180,6 +180,7 @@ local function javascript(session) return JAVASCRIPT[root_of(session).config.typ
 ---@field dir string? a run's folder
 ---@field pid integer? a process attached by its id
 ---@field command string? the id of the command under the debugger it follows, whose .NET processes alone it attaches to
+---@field browser castro.BrowserAttachment? the project's browser it follows, by its record
 ---@field on_end fun()? what follows its end
 ---@field root integer? the process its targets are below
 ---@field generation integer?
@@ -191,6 +192,12 @@ local function javascript(session) return JAVASCRIPT[root_of(session).config.typ
 ---@field scanned boolean? whether it has looked for its run's processes once
 ---@field ended string? why it ended
 ---@field listeners fun()[] what waits for its targets to change
+
+---@class castro.BrowserAttachment
+---@field record string the browser's record, browser.json, which a new Chrome rewrites
+---@field webRoot string the folder its scripts map to
+---@field sourceMapPathOverrides table<string, string>
+---@field port integer? the port of the Chrome attached to
 
 ---@type table<string, castro.Attachment>
 local attachments = {}
@@ -272,10 +279,15 @@ local function define_adapters()
       executable = { command = command[1], args = { command[2], "${port}", "127.0.0.1" } },
     }
   end)
-  -- VS Code's name for js-debug's Node configurations, as launch.json files have them.
-  dap.adapters.node = function(callback, config)
-    if config.type == "node" then config.type = "pwa-node" end
-    dap.adapters["pwa-node"](callback, config)
+  -- js-debug debugs browsers too, as the project's browser (docs/phase-4-plan.md's step 4).
+  dap.adapters["pwa-chrome"] = dap.adapters["pwa-node"]
+  dap.adapters["pwa-msedge"] = dap.adapters["pwa-node"]
+  -- VS Code's names for js-debug's configurations, as launch.json files have them.
+  for name, type in pairs({ node = "pwa-node", chrome = "pwa-chrome", msedge = "pwa-msedge" }) do
+    dap.adapters[name] = function(callback, config)
+      if config.type == name then config.type = type end
+      dap.adapters[type](callback, config)
+    end
   end
 end
 
@@ -300,6 +312,21 @@ local function attach_target(attachment, target)
       if not folder then return fail(attachment, entry, "Castro could not install " .. tool .. ": " .. tostring(err)) end
       if target.kind == "dotnet" then
         return run({ type = "coreclr", request = "attach", processId = target.pid })
+      end
+      local browser = attachment.browser
+      if target.kind == "browser" and browser then
+        -- Every page of the browser, each in a session of its own, without the cache off, which js-debug's attach
+        -- turns off by default and would slow the app.
+        return run({
+          type = "pwa-chrome",
+          request = "attach",
+          address = "127.0.0.1",
+          port = browser.port,
+          webRoot = browser.webRoot,
+          sourceMapPathOverrides = browser.sourceMapPathOverrides,
+          disableNetworkCache = false,
+          targetSelection = "automatic",
+        })
       end
       targets.open_inspector(target.pid, function(port, problem)
         vim.schedule(function()
@@ -355,9 +382,36 @@ local function end_attachment(attachment, why, by_agent)
   if attachment.on_end then attachment.on_end() end
 end
 
+--- Follows the project's browser by its record: a Chrome started again, as to show or hide the browser, has the
+--- debugger attach to it as it did to the one before, and a browser that stopped for good ends the attachment.
+---@param attachment castro.Attachment
+local function follow_browser(attachment)
+  local browser = assert(attachment.browser)
+  local read, lines = pcall(vim.fn.readfile, browser.record)
+  local decoded, record = false, nil
+  if read then
+    decoded, record = pcall(vim.json.decode, table.concat(lines, "\n"))
+  end
+  if not decoded or type(record) ~= "table" or type(record.pid) ~= "number" then
+    return end_attachment(attachment, "the browser was closed")
+  end
+  attachment.scanned = true
+  if record.pid == attachment.root and record.port == browser.port then return end
+  -- The Chrome before ends with its session.
+  attachment.targets[attachment.root or -1] = nil
+  attachment.root = record.pid
+  browser.port = record.port
+  if alive(record.pid) then
+    local program = type(record.program) == "table" and record.program.name or "Chrome"
+    attach_target(attachment, { pid = record.pid, kind = "browser", command = program })
+  end
+  changed(attachment)
+end
+
 --- Looks for the processes of an attachment's run, and attaches to those it is not attached to.
 ---@param attachment castro.Attachment
 local function scan(attachment)
+  if attachment.browser and not attachment.ended then return follow_browser(attachment) end
   if attachment.scanning or attachment.ended or not attachment.root then return end
   attachment.scanning = true
   targets.find(attachment.root, attachment.pid ~= nil, function(found)
@@ -385,6 +439,7 @@ end
 local function tick(attachment)
   if attachment.ended then return end
   attachment.ticks = attachment.ticks + 1
+  if attachment.browser then return follow_browser(attachment) end
   if attachment.pid then
     -- A command's end is the agent's to tell.
     if not alive(attachment.pid) then return end_attachment(attachment, "its process ended", attachment.command ~= nil) end
@@ -510,6 +565,10 @@ local function app_name(session)
   local castro = root.config.castro
   local attachment = castro and castro.attachment and attachments[castro.attachment]
   if attachment and attachment.pid and not attachment.command then return attachment.name end
+  -- js-debug's session for each page of the browser names the page.
+  if attachment and attachment.browser and session ~= root and session.config.name then
+    return string.format("%s, process %d, %s", attachment.name, castro.pid, session.config.name)
+  end
   if attachment then return string.format("%s, process %d", attachment.name, castro.pid) end
   -- js-debug's session for each Node process of a command names the process.
   if castro and castro.command and session ~= root then
@@ -1314,12 +1373,38 @@ end
 ---@param params table
 local function attach(job, params)
   local key, name
+  local browser = params.browser ~= vim.NIL and params.browser or nil
   if params.run then
     key, name = "run:" .. params.run.dir, params.run.name
+  elseif browser then
+    key, name = "browser:" .. browser.dir, "the browser"
   else
     key, name = "pid:" .. params.pid, "process " .. params.pid
   end
   local attachment = attachments[key]
+  -- Its scripts map to another folder now.
+  if attachment and browser and attachment.browser.webRoot ~= browser.webRoot then
+    end_attachment(attachment, "attached again", true)
+    attachment = nil
+  end
+  if not attachment and browser then
+    attachment = {
+      key = key,
+      name = name,
+      owner = params.owner,
+      browser = {
+        record = browser.record,
+        webRoot = browser.webRoot,
+        sourceMapPathOverrides = browser.sourceMapPathOverrides,
+      },
+      targets = {},
+      ticks = 0,
+      scanning = false,
+      listeners = {},
+    }
+    attachments[key] = attachment
+    follow(attachment)
+  end
   if not attachment then
     attachment = {
       key = key,
@@ -1395,9 +1480,11 @@ end
 local function detach(job, params)
   local detached = {}
   for key, attachment in pairs(attachments) do
+    local browser = params.browser ~= vim.NIL and params.browser or nil
     local wanted = params.run and key == "run:" .. params.run.dir
       or params.pid and key == "pid:" .. params.pid
-      or not params.run and not params.pid
+      or browser and key == "browser:" .. browser.dir
+      or not params.run and not params.pid and not browser
     -- A command's test hosts wait for the debugger, so it follows the command until the command ends.
     if wanted and not attachment.command then
       table.insert(detached, attachment.name)

@@ -4,10 +4,24 @@
 // them, with node --test, Vitest, and dotnet test on VSTest and on Microsoft.Testing.Platform.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
+import { buildSync } from "esbuild";
 import { describe, expect, inject } from "vitest";
 import type { DebugEvent, DebugList, DebugMark, RunFollowed } from "../../src/agent/debug-format.ts";
 import { EditorLink, EditorToolError } from "../../src/agent/editor-link.ts";
+import {
+	browserFolder,
+	connectBrowser,
+	ensureBrowser,
+	liveRecord,
+	profileContext,
+	releaseBrowser,
+	restartBrowser,
+} from "../../src/browser/browser.ts";
+import { installedChrome } from "../../src/browser/chrome.ts";
+import { sourceMapping } from "../../src/browser/web-root.ts";
 import type { EditorServerRuntime } from "../../src/editor/server.ts";
 import { test as base } from "./fixtures.ts";
 
@@ -558,6 +572,100 @@ async function probed(
 	await agent.debug({ action: "probe", path, line, text });
 	return real;
 }
+
+/** Serves a folder's files over HTTP on a free local port, as a front end's dev server does. */
+async function served(dir: string): Promise<{ url: string; close: () => void }> {
+	const server = createServer((request, response) => {
+		const path = join(dir, request.url === "/" ? "index.html" : ((request.url ?? "").split("?")[0] ?? ""));
+		try {
+			const body = readFileSync(path);
+			const type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : "text/plain";
+			response.writeHead(200, { "content-type": type }).end(body);
+		} catch {
+			response.writeHead(404).end();
+		}
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return { url: `http://127.0.0.1:${port}/`, close: () => server.close() };
+}
+
+describe("the debugger, on the project's browser", () => {
+	test(
+		"probes the front end's TypeScript through its source maps, and follows the browser as it starts again",
+		SLOW,
+		async ({ editorServer, agent }) => {
+			// The front end in a folder of its own, served as a dev server serves it, its TypeScript bundled with a source map.
+			const web = join(realpathSync(editorServer.home), "web");
+			cpSync(join(FIXTURES, "web"), web, { recursive: true });
+			buildSync({
+				entryPoints: [join(web, "src", "cart.ts")],
+				bundle: true,
+				sourcemap: true,
+				outfile: join(web, "dist", "cart.js"),
+				logLevel: "silent",
+			});
+			const server = await served(web);
+			const folder = browserFolder(join(editorServer.home, "project"));
+			const chrome = async () => {
+				const installed = installedChrome();
+				if (!installed) throw new Error("The browser's tests need Google Chrome installed");
+				return installed;
+			};
+			const record = await ensureBrowser(folder, chrome);
+			let browser = await connectBrowser(record);
+			try {
+				const page = profileContext(browser).pages()[0] ?? (await profileContext(browser).newPage());
+				await page.goto(server.url);
+				const mapping = await sourceMapping(realpathSync(editorServer.home));
+				expect(mapping.webRoot).toBe(web);
+				const attached = await agent.debug<{ attachment: { targets: { kind: string; state: string }[] } }>({
+					action: "attach",
+					browser: {
+						dir: folder.dir,
+						record: folder.record,
+						webRoot: mapping.webRoot,
+						sourceMapPathOverrides: mapping.sourceMapPathOverrides,
+					},
+				});
+				expect(attached.attachment.targets).toEqual([
+					expect.objectContaining({ pid: record.pid, kind: "browser", state: "attached" }),
+				]);
+				const file = join(web, "src", "cart.ts");
+				const text = "const sum = lines.reduce((all, line) => all + line.price * line.quantity, 0);";
+				await agent.debug({ action: "probe", path: file, line: lineOf(file, text), text, hits: 500 });
+				const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
+				expect(hit).toMatchObject({
+					app: expect.stringMatching(/^the browser, process \d+/),
+					frames: expect.arrayContaining([
+						expect.objectContaining({ name: expect.stringContaining("total"), path: file }),
+					]),
+				});
+				expect(JSON.stringify(hit?.values)).toContain("tea");
+
+				// Shown or hidden, the browser starts again, and the debugger attaches to the new Chrome with the probe.
+				const restarted = await restartBrowser(folder, browser, false, chrome);
+				browser = restarted.browser;
+				expect(restarted.record.pid).not.toBe(record.pid);
+				const [after] = await agent.until(
+					(event) =>
+						event.kind === "hit" && event.probe === "p1" && event.app.includes(`process ${restarted.record.pid}`),
+				);
+				expect(after).toMatchObject({ frames: expect.arrayContaining([expect.objectContaining({ path: file })]) });
+				// Detaching leaves the browser running, with its page.
+				const detached = await agent.debug<{ detached: string[] }>({ action: "detach", browser: { dir: folder.dir } });
+				expect(detached.detached).toEqual(["the browser"]);
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				expect(liveRecord(folder)?.pid).toBe(restarted.record.pid);
+				expect(await profileContext(browser).pages()[0]?.title()).toBe("Cart");
+			} finally {
+				await browser.close().catch(() => undefined);
+				releaseBrowser(folder);
+				server.close();
+			}
+		},
+	);
+});
 
 describe("tests under the debugger", () => {
 	test(
