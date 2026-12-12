@@ -72,7 +72,27 @@ function portAnswers(port: number): Promise<boolean> {
 	return attempt("127.0.0.1").then((answered) => answered || attempt("::1"));
 }
 
-/** Whether an address answers with anything at all, an error status included, since a server that answers is up. */
+/**
+ * What a TLS handshake that got as far as the server's certificate fails with where the check does not trust it, as a
+ * development server's own certificate, which only the browser that trusts it would accept: the server answered.
+ */
+const UNTRUSTED_CERTIFICATE = new Set([
+	"DEPTH_ZERO_SELF_SIGNED_CERT",
+	"SELF_SIGNED_CERT_IN_CHAIN",
+	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+	"UNABLE_TO_GET_ISSUER_CERT",
+	"UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+	"CERT_UNTRUSTED",
+	"CERT_HAS_EXPIRED",
+	"CERT_NOT_YET_VALID",
+	"ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+/**
+ * Whether an address answers with anything at all, an error status or a certificate the check does not trust
+ * included, since a server that answers is up. The certificate is checked as any other, so nothing is sent to a server
+ * whose certificate is not trusted.
+ */
 function urlAnswers(url: string): Promise<boolean> {
 	return new Promise((resolve) => {
 		let address: URL;
@@ -83,8 +103,7 @@ function urlAnswers(url: string): Promise<boolean> {
 		}
 		const request = (address.protocol === "https:" ? httpsRequest : httpRequest)(
 			address,
-			// Development servers use certificates of their own, which only the browser that trusts them would accept.
-			{ method: "GET", timeout: CHECK_TIMEOUT_MS, rejectUnauthorized: false, agent: false },
+			{ method: "GET", timeout: CHECK_TIMEOUT_MS, agent: false },
 			(response) => {
 				response.resume();
 				request.destroy();
@@ -92,7 +111,7 @@ function urlAnswers(url: string): Promise<boolean> {
 			},
 		);
 		request.once("timeout", () => request.destroy());
-		request.on("error", () => resolve(false));
+		request.on("error", (error: NodeJS.ErrnoException) => resolve(UNTRUSTED_CERTIFICATE.has(error.code ?? "")));
 		request.end();
 	});
 }

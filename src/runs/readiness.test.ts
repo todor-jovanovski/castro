@@ -1,4 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttpsServer } from "node:https";
 import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { answers, readyLine } from "./readiness.ts";
 
@@ -54,5 +59,33 @@ describe("answers", () => {
 		await new Promise((resolve) => server?.close(resolve));
 		expect(await answers({ port: closed })).toBe(false);
 		expect(await answers({ url: `http://127.0.0.1:${closed}/` })).toBe(false);
+	});
+
+	it("counts a server whose certificate it does not trust, as a development server's own, as answering", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "castro-readiness-"));
+		try {
+			const made = spawnSync(
+				"/usr/bin/openssl",
+				["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-days", "1"].concat([
+					"-keyout",
+					join(dir, "key.pem"),
+					"-out",
+					join(dir, "cert.pem"),
+				]),
+				{ encoding: "utf8" },
+			);
+			expect(made.status, made.stderr).toBe(0);
+			const server = createHttpsServer(
+				{ key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
+				(_request, response) => response.end("ok"),
+			);
+			servers.push(server);
+			const port = await new Promise<number>((resolve) =>
+				server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)),
+			);
+			expect(await answers({ url: `https://localhost:${port}/` })).toBe(true);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
