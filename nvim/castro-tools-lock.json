@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-10-brainy-peen",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-10-brainy-peen/registry.json.zip",
-		"sha256": "9cfe7217ef4dbb1f08a0f69f3c8c73e933bb509cccf4da0818a0ce1eb5853100"
+		"tag": "2026-12-11-cruel-body",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-11-cruel-body/registry.json.zip",
+		"sha256": "e18ec1db1597a0f6d1d8b4ea78781cb58a42116b8007213728ad54b883b1c196"
 	},
 	"tools": {
 		"roslyn-language-server": {
