@@ -473,6 +473,7 @@ end
 local function app_name(session)
   local castro = root_of(session).config.castro
   local attachment = castro and attachments[castro.attachment]
+  if attachment and attachment.pid then return attachment.name end
   if attachment then return string.format("%s, process %d", attachment.name, castro.pid) end
   return root_of(session).config.name or "a debug session"
 end
@@ -580,13 +581,15 @@ local function record_hit(session, mark, thread, frames, done)
   local frame = frames[1]
   local request = private(session)
   local function delivered(recorded)
+    local place = marks.place(mark)
+    place.name = frame.name
     deliver(mark.owner, {
       kind = "hit",
       probe = mark.id,
       number = number,
       count = mark.count,
       last = last,
-      place = marks.place(mark),
+      place = place,
       app = app_name(session),
       thread = thread,
       values = recorded,
@@ -838,6 +841,8 @@ local function on_stopped(session, stopped, pass_on)
   if not thread then return pass_on() end
   local expected = state.expect[thread]
   state.expect[thread] = nil
+  -- Nothing of the agent's to decide: the stop is yours, at once.
+  if not expected and next(marks.buffers()) == nil and next(recorders) == nil then return pass_on() end
   if stopped.reason == "exception" then return at_exception(session, stopped, pass_on, expected) end
   if stopped.reason == "breakpoint" or stopped.reason == "function breakpoint" then
     return at_breakpoint(session, stopped, pass_on, expected)

@@ -234,6 +234,45 @@ describe("the debugger, on a Node app", () => {
 		}
 	});
 
+	test(
+		"stops for your breakpoint on a probed line after recording the probe's hit, and lets the agent look",
+		SLOW,
+		async ({ editorServer, editor, agent }) => {
+			const app = nodeApp(editorServer.home);
+			try {
+				await printed(app, "order 1 ");
+				const text = "const sum = order.lines.reduce((a, b) => a + b, 0);";
+				// Your breakpoint, with a condition, set in the editor before the debugger attaches.
+				await editor.request("nvim_exec_lua", [
+					"local file, line = ... local buffer = vim.fn.bufadd(file) vim.fn.bufload(buffer) require('dap.breakpoints').set({ condition = 'order.id % 2 === 1' }, buffer, line)",
+					[app.file, app.line(text)],
+				]);
+				await agent.debug({ action: "attach", pid: app.process.pid });
+				await agent.debug({ action: "probe", path: app.file, line: app.line(text), text, hits: 3 });
+				await agent.until(hits("p1"));
+				const deadline = Date.now() + 20_000;
+				let yours: DebugList["stops"][number] | undefined;
+				while (!yours) {
+					const list = await agent.debug<DebugList>({ action: "list" });
+					yours = list.stops.find((each) => each.reason === "yours");
+					if (!yours && Date.now() > deadline) throw new Error(`not stopped for you: ${JSON.stringify(list)}`);
+					await new Promise((resolve) => setTimeout(resolve, 200));
+				}
+				expect(yours).toMatchObject({ place: { line: app.line(text) } });
+				// Your condition held where the app stopped, and the probe recorded that hit too.
+				const inspected = await agent.debug<{ values: { name: string; value: string }[] }>({
+					action: "inspect",
+					expressions: ["order.id % 2"],
+				});
+				expect(inspected.values[0]).toMatchObject({ value: "1" });
+				await editor.request("nvim_exec_lua", ["require('dap').clear_breakpoints() require('dap').continue()", []]);
+				await printed(app, `order ${lastOrder(app) + 2} `);
+			} finally {
+				stop(app);
+			}
+		},
+	);
+
 	test("records exceptions as they are thrown, and the app goes on", SLOW, async ({ editorServer, agent }) => {
 		const app = nodeApp(editorServer.home);
 		try {

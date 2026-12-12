@@ -120,7 +120,9 @@ const shared: {
 	pending: DebugEvent[];
 	waiter?: (event: DebugEvent) => void;
 	timer?: NodeJS.Timeout;
-} = { pending: [], sessions: new Set() };
+	/** How many of the tool's calls are under way, whose answers take the events instead of a message. */
+	calls: number;
+} = { pending: [], sessions: new Set(), calls: 0 };
 
 function formatContext(): FormatContext | undefined {
 	return shared.cwd ? { cwd: shared.cwd, sessions: shared.sessions } : undefined;
@@ -162,7 +164,7 @@ function summary(events: DebugEvent[]): string {
 function flush(): void {
 	const { pi } = shared;
 	const context = formatContext();
-	if (!pi || !context || shared.waiter || shared.pending.length === 0) return;
+	if (!pi || !context || shared.waiter || shared.calls > 0 || shared.pending.length === 0) return;
 	if (handoffUnderWay()) return;
 	const events = shared.pending.splice(0);
 	const text = eventsText(events, context);
@@ -278,6 +280,7 @@ export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefi
 				return text(how === "stopped" ? "Stopped waiting; nothing came." : `Nothing came in ${seconds} s.`);
 			}
 			const progress = progressReporter(onUpdate);
+			shared.calls += 1;
 			const ask = <T>(request: Record<string, unknown>) =>
 				link(ctx).request<T>(
 					"debug",
@@ -292,6 +295,9 @@ export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefi
 				return text(`${answer}${takePending(context)}`);
 			} finally {
 				progress.stop();
+				shared.calls -= 1;
+				// What came after the answer took the rest.
+				if (shared.pending.length > 0) shared.timer = setTimeout(flush, QUIET_MS);
 			}
 		},
 	};

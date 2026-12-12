@@ -17,6 +17,7 @@ M.FRAMES = 5
 ---@field ref integer? its variablesReference, for reading deeper while the app stays stopped
 ---@field children castro.Value[]?
 ---@field more integer? how many of its children were left out
+---@field error string? why an expression has no value
 
 ---@class castro.Frame
 ---@field name string
@@ -26,8 +27,8 @@ M.FRAMES = 5
 
 ---@alias castro.Request fun(command: string, arguments: table, callback: fun(err: table?, response: table?))
 
---- Names that only repeat what every value has: prototypes, and the type a C# record keeps of itself.
-local NOISE = { ["[[Prototype]]"] = true, ["__proto__"] = true, ["EqualityContract"] = true }
+--- Names that only repeat what every value has: the type a C# record keeps of itself, and JavaScript's prototype.
+local NOISE = { ["__proto__"] = true, ["EqualityContract"] = true }
 
 ---@param text string?
 ---@return string
@@ -41,6 +42,10 @@ end
 ---@param variable table
 local function shown(variable)
   if NOISE[variable.name] then return false end
+  -- JavaScript's internal slots, such as [[Prototype]] and a function's [[Scopes]].
+  if (variable.name or ""):match("^%[%[") then return false end
+  -- Functions, which say nothing of what the code did.
+  if variable.type == "function" or variable.type == "Function" then return false end
   -- JavaScript's this outside a method, as in a plain function.
   if variable.name == "this" and (variable.type == "global" or variable.value == "undefined") then return false end
   return true

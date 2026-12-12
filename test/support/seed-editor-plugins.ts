@@ -30,8 +30,13 @@ export async function seedEditorPlugins(home: string, castroPackage: string): Pr
  * to tools already installed, find them.
  */
 export async function seedSearchTools(home: string, castroPackage: string): Promise<void> {
+	await seedTools(home, castroPackage, SEARCH_TOOLS);
+}
+
+/** Puts tools the tests' global setup installed into a home folder's ~/.castro/tools, as Castro would install them. */
+export async function seedTools(home: string, castroPackage: string, names: readonly string[]): Promise<void> {
 	const tools = readToolLockfile(castroPackage);
-	for (const name of SEARCH_TOOLS) {
+	for (const name of names) {
 		const tool = tools.tools[name];
 		if (!tool) throw new Error(`The built package's tool lockfile has no ${name}`);
 		const folder = toolFolderName(name, tool);

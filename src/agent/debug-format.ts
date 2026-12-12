@@ -245,6 +245,7 @@ export function markText(mark: DebugMark, context: FormatContext): string {
 		parts.push(`${mark.hits} stops`);
 	}
 	if (mark.gone) parts.push(`its line is gone: ${mark.gone}`);
+	else if (mark.count && mark.hits >= mark.count) parts.push("removed after its hits");
 	else if (mark.sessions === 0) parts.push("no debugger is attached yet");
 	else if (mark.pending > 0) {
 		const why = mark.messages.length > 0 ? `: ${mark.messages.join("; ")}` : "";

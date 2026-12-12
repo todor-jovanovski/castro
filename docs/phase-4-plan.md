@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: step 1, runs, is built; step 2 is next.
+Status: steps 1 and 2, runs and the debugger for .NET and Node, are built; step 3 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -88,23 +88,46 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 - Debug sessions live in the editor server, through nvim-dap, as the specification's Neovim configuration has it, so they outlive the agent's restarts and the editor shows them.
   netcoredbg debugs .NET, and js-debug Node, both pinned in Castro's tool lockfile from their GitHub releases, netcoredbg's own build for Apple silicon included.
   A debug adapter client of Castro's own in the agent was the alternative, but its sessions would end with the agent and the editor would not show them (ADR-0025).
-- `debug attach` attaches to a run without restarting it, and `debug detach` leaves it running.
+- `debug attach` attaches to a run without restarting it, or to a process by its id, as one the agent started in the background, and `debug detach` leaves it running.
   - A .NET run is attached by its process id, the app's own process under `dotnet run`; a Node run by opening its inspector, as js-debug's attach by process id does.
   - An attached run stays attached across its restarts, by you, the agent or `dotnet watch`: Castro attaches again to its new process and sets the same probes.
-  - A `launch.json` configuration starts under the debugger, as VS Code would start it.
+  - A `launch.json` configuration runs as a run, as step 1 has it, and the debugger attaches to it as to any other; in the editor, resume starts one under the debugger, as VS Code would, through nvim-dap.
   Launching every run under the debugger was the alternative, but a run then pays for a debugger it rarely needs, and attaching needs no restart.
-- `debug probe` sets a probe at a file and line, with the line's text, so a stale line number fails instead of probing the wrong line, the expressions to record, or else the locals of its frame, an optional condition, and how many hits, five by default.
+- `debug probe` sets a probe at a file and line, with the line's text, the expressions to record, or else the locals of its frame, an optional condition, and how many hits, five by default.
+  A line that does not hold the text sets the probe on the nearest line that does, and says so, and with none, or two as near, the probe is refused, so a stale line number never probes the wrong line.
   - The editor server records each hit's values and the top frames of the stack, and continues at once, so a hit costs the app milliseconds whether or not the agent is connected; values are cut short, strings at 200 characters, collections at 10 items and objects at two levels deep.
   - The editor server keeps the probe's file loaded, so edits through it, the agent's own included, move the probe with its line; a file changed on disk finds its line again by its text, and a probe whose line is gone says so rather than moving to another.
   - Probes are plain breakpoints that Castro continues itself, for every adapter: netcoredbg has no logpoints, and one way for all keeps the hits the same everywhere.
 - `debug exceptions` records thrown exceptions, or only unhandled ones, as a probe records hits: the exception's type and message, the frames and the locals where it was thrown; then the app goes on.
 - `debug break` sets a pause: when the app stops there, the agent gets the place, the top frames and the locals, and `debug inspect` evaluates expressions and reads deeper into values, `debug step` steps over, into or out, and `debug continue` lets the app go on.
 - Probe hits and exceptions come back in the answers of `debug wait`, which waits for hits, a pause or a time, and of the other actions; those the agent is not waiting for reach it as a message once a second passes without a new one, or a probe reaches its count, so you can reproduce a problem yourself while it waits.
-  Each agent gets the hits of its own probes, over its connection to the editor server ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)).
+  Each agent gets the hits of its own probes, over its connection to the editor server ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)), and a continued session those of the session it carries on.
 - `debug list` gives the debug sessions, the probes with their hit counts, the pauses, and your breakpoints, and `debug remove` takes off a probe or pause.
 - In the editor, the agent's probes and pauses show beside your breakpoints, each with its own sign, a paused app shows its line, and nvim-dap-view shows the session.
   Editor shortcuts toggle a breakpoint, continue, step over, into and out, stop, and open the debug view, as Ctrl+Option chords ([ADR-0019](adr/0019-ctrl-option-chords-rather-than-cmd.md)).
+  Stopping detaches from the apps the debugger is attached to, which run on, and ends those it started.
   Sending from the editor adds the current debugger frame, as the specification's "Agent and editor" has it.
+
+### How step 2 is built
+
+- nvim-dap and nvim-dap-view are in the plugin lockfile, nvim-dap at its master branch, since its last tag is from March 2025; netcoredbg and js-debug are in the tool lockfile.
+  netcoredbg 3.2 brought its own build for Apple silicon and dropped the Intel one, so `npm run lock-tools` takes, for each Mac, the newest release that has its build, and the lockfile names the release an Intel Mac's file comes from.
+  js-debug runs on Castro's Node, and its archive has no `package.json`, so its folder gets one saying CommonJS; without it, Node takes the kind of module the nearest `package.json` above names, as a checkout's `"type": "module"` does for a tools folder inside it.
+- The debugger is `nvim/lua/castro/debug.lua`, with `debug_targets.lua`, which finds a run's processes, `debug_marks.lua`, the probes and pauses, and `debug_values.lua`, what a stopped app shows.
+  The agent's requests come through `castro.request`, as the editor tools' do, and what the debugger records goes to the agents of the session that asked, through `castro.agents`, which keeps it while none is connected.
+- A run's processes are those below its command, from `ps`.
+  .NET apps are told by the diagnostics socket every .NET runtime opens in its temporary folder, read with `lsof`, which also gives that folder: netcoredbg finds an app's debugging pipes there, and attaching fails when its own temporary folder differs, as the editor server's may.
+  The .NET SDK's own commands, such as `dotnet run` and MSBuild's nodes, and the package managers that run Node scripts are left out.
+- A Node app's inspector opens with SIGUSR1, as js-debug's attach by process id opens it, and Castro attaches js-debug to its port; runs get `--inspect-port=0` in `NODE_OPTIONS`, unless they choose their own inspector, so the inspector opens on a free port rather than 9229, where a second app would fail.
+- An attachment watches its run's record every second, and looks for new processes every three seconds and whenever one of its sessions ends, so it attaches to the new process after a restart, `dotnet watch`'s included, and the breakpoints nvim-dap sends a new session carry the probes.
+- Castro wraps nvim-dap's Session:
+  - its breakpoints requests carry the probes and pauses of each file beside your breakpoints, one breakpoint a line; where several share a line, the breakpoint has no condition, and Castro decides each one's at the stop, yours with its hit condition and log message;
+  - a stopped event is Castro's to look at first: a stop at a probe records the hit and goes on without nvim-dap hearing of it, and Castro's own requests are answered without nvim-dap's listeners, so neither your cursor nor the debug view moves;
+  - a stop for the agent goes on to nvim-dap with its focus hint, so your cursor stays, and Castro shows the line with a sign of its own;
+  - exception filters are taken at the request, since nvim-dap-view sends its own after every session's configuration, and the agent's are added to yours.
+- The agent's side is `src/agent/debug.ts`, the tool and the messages, and `src/agent/debug-format.ts`, how answers read; an agent registers the sessions it has worked in with the editor server, so a continued session gets the hits of the probes the one before it set.
+- The editor's keys are Ctrl+Option+8 to toggle a breakpoint, as Rider's Cmd+F8, Ctrl+Option+Shift+R to resume, as Rider's Cmd+Option+R, Ctrl+Option+N, Ctrl+Option+Shift+I and Ctrl+Option+Shift+U to step over, into and out, Ctrl+Option+2 to stop, as Rider's Cmd+F2, and Ctrl+Option+5 for the debug view, as Rider's Cmd+5.
+- The tests are `test/nvim/debug.test.ts`, the debugger against a real Node app and a real .NET app, with a stand-in for a run that restarts, `test/pi/debug.test.ts`, the tool in an installed Castro, and `src/agent/debug-format.test.ts`.
 
 ## 3. Commands under the debugger
 
