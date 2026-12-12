@@ -46,7 +46,7 @@ export function commandsInCallersEnvironment(pi: ExtensionAPI): void {
 }
 
 /** The shell settings as pi reads them, with a path such as ~/bin/bash expanded. */
-function shellSettings(pi: ExtensionAPI): SettingsManager {
+export function shellSettings(pi: ExtensionAPI): SettingsManager {
 	return SettingsManager.inMemory(pi.getSettings());
 }
 
@@ -54,7 +54,7 @@ function shellSettings(pi: ExtensionAPI): SettingsManager {
  * The environment pi gives ! commands: Castro's, with pi's bin folder, where pi keeps tools such as fd and rg, first on
  * the PATH. pi builds it with getShellEnv, which its package does not export.
  */
-function shellEnvironment(): NodeJS.ProcessEnv {
+export function shellEnvironment(): NodeJS.ProcessEnv {
 	const bin = join(getAgentDir(), "bin");
 	const path = process.env.PATH ?? "";
 	const withBin = path.split(delimiter).includes(bin) ? path : [bin, path].filter(Boolean).join(delimiter);

@@ -68,6 +68,7 @@ const LABELS: Record<MessageKind, string> = {
 	shell: "shell",
 	handoff: "handoff",
 	background: "bg",
+	run: "run",
 };
 const LABEL_WIDTH = 8;
 
