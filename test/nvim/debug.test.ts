@@ -57,8 +57,12 @@ const test = base.extend<{ agent: DebugAgent }>({
 					const found = events.filter(done);
 					if (found.length >= count) return found;
 					if (Date.now() > deadline) {
+						// What the debugger has set and where apps stopped, for a failure that happened once and cannot be had again.
+						const list = await link
+							.request("debug", { action: "list", owner: SESSION })
+							.catch((error: Error) => error.message);
 						throw new Error(
-							`${found.length} of ${count} events after ${ms} ms: ${JSON.stringify(events).slice(0, 2000)}`,
+							`${found.length} of ${count} events after ${ms} ms: ${JSON.stringify(events).slice(0, 2000)}\nThe debugger: ${JSON.stringify(list).slice(0, 4000)}`,
 						);
 					}
 					await new Promise((resolve) => setTimeout(resolve, 100));
