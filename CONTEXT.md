@@ -273,6 +273,10 @@ _Avoid_: breakpoint (one you set in the editor)
 A command the agent runs as bash runs it, above all a test, with the debugger following its .NET and Node processes from their start.
 _Avoid_: debug run (a run is a started run configuration)
 
+**Project's browser**:
+The Chrome Castro runs for a project, with a profile of its own in the project's Castro folder, unseen unless shown, which the agent drives with its ui tool and the debugger attaches to.
+_Avoid_: headless browser, test browser, your browser (your own Chrome is another)
+
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
 _Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)

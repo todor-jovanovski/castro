@@ -139,7 +139,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
 - Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
 - Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, `~/.castro/session-index.db`, with each session's line for briefings and the history index's words, and usage.
-- Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file and C# solution choice, created only when there is something to keep in it.
+- Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file, C# solution choice and its browser's profile, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
   A task keeps its state in `tasks/<name>/task.md` there, each idea is a file of its own in `ideas`, and each lesson, and each lesson or preference proposed and waiting for review, is a file of its own in `lessons`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
@@ -404,7 +404,10 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 - The agent's `ui` tool opens and drives an app's interface and reads what it shows: the screen as a list of elements with references, acting on an element by its reference, screenshots for when the look matters, and the app's logs.
 - Web front ends run in a browser of the project's own: Chrome with a profile in the project's Castro folder, so logins stay, unseen unless the agent or you show it, and driven through Playwright's core library.
-  The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps.
+  Showing it, with `ui show` or `/browser`, starts it again as a window with its tabs and cookies, as to log in, and hiding it makes it unseen the same way.
+  Every agent of the project shares it, each in a tab of its own, and the last agent that used it stops it as it quits.
+- An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full.
+  The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps, mapped to the folder of the front end's dev server.
 - Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; the agent installs and opens the app, opens its deep links, and reads its log, and a phone reaches runs on the Mac through `adb reverse`.
 - MAUI projects have a run configuration per phone platform, for the device the run file names or the one running.
 

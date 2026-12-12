@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: steps 1 to 3, runs, the debugger for .NET and Node, and commands under the debugger, are built; step 4 is next.
+Status: steps 1 to 4, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built; step 5 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -157,16 +157,45 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 ## 4. The browser
 
 - Castro opens a browser of the project's own: the Chrome you have installed, or Chrome for Testing from the tool lockfile where you have none, with a profile in the project's Castro folder, so logins stay, and remote debugging on a free local port.
-  It runs unseen, unless the agent or you show it, which starts it again as a window on the same profile, to log in or watch.
+  It runs unseen, unless the agent or you show it, which starts it again as a window on the same profile, to log in or watch, with its tabs and its cookies, the session's own too; `ui show` and `ui hide` do it for the agent, and `/browser` and `/browser hide` for you.
   Your own Chrome profile was the alternative, but Chrome refuses remote debugging on it, and the agent would act in your tabs.
+- Every agent of the project shares the browser, each with a tab of its own, and it runs while one of them holds it: the last agent that used it stops it as it quits.
 - The `ui` tool drives it through Playwright's core library, connected over the Chrome DevTools Protocol:
   - `ui open` opens an address;
   - `ui look` gives the page as Playwright's snapshot for AI, its elements with references;
   - `ui act` clicks, types, selects, presses keys and scrolls, on an element by its reference, waiting until it can, as Playwright does, and answers with the page as it then is;
   - `ui screenshot` gives an image, for when the look matters;
-  - `ui logs` gives the console's messages and the failed network requests since the agent last asked.
+  - `ui logs` gives the console's messages and the failed network requests since the agent last asked;
+  - `ui evaluate` runs JavaScript in the page, as to read its storage, and `ui show` and `ui hide` show the browser and make it unseen again.
   Chrome DevTools MCP or agent-browser, each a program of its own, was the alternative, but each brings its own tools and lifetime, and `ui` keeps one shape for the browser and phones.
-- The front end's code takes probes like any other: js-debug attaches to the same browser and maps its scripts to the source files through their source maps, so a probe on a `.tsx` line works as one on a C# line.
+- The front end's code takes probes like any other: `debug attach` with `browser` attaches js-debug to the same browser, which maps its scripts to the source files through their source maps, so a probe on a `.tsx` line works as one on a C# line.
+
+### How step 4 is built
+
+- The browser is `src/browser/browser.ts`, with `chrome.ts`, which finds the Chrome to run.
+  Its folder in the project's Castro folder holds Chrome's profile, its record, `browser.json`, with Chrome's process, its port and whether it is shown, what Chrome wrote, and a file for each agent holding it.
+  - Chrome starts detached from the agent, with `--remote-debugging-port=0`, so it takes a free port and writes it into the profile's `DevToolsActivePort`, and `--headless` while unseen; the agents of the project find it by its record, and start it under the folder's lock.
+  - It runs with `--use-mock-keychain`, so cookies are encrypted with a key of Chrome's own rather than one in your keychain: Chrome for Testing asks before it reads the keychain, in a dialog an unseen Chrome may never show, and a Chrome whose home folder has no keychain, as in the tests, waited forever on its first request.
+    The profile is the project's alone, in a folder only you can read.
+  - Showing or hiding the browser starts Chrome again, since a Chrome cannot leave headless mode; Castro takes every cookie, the session's included, which Chrome keeps only while it runs, sets them in the new Chrome before its tabs open again at their addresses, and the agents find their tabs by their place or address.
+  - Each agent that connects writes a file named by its pid, and as it exits it removes it and stops Chrome with SIGTERM unless another live agent holds it; an agent a restart replaced keeps its pid, and finds its file as it starts.
+    Stopping the browser after a while unused was the alternative, but nothing would be left running to do it, as no background service runs (ADR-0011).
+- Playwright's core library, `playwright-core`, is a dependency the bundle leaves out: bundled, it fails on reading files beside its own through `__dirname`, which an ES module lacks, so the build copies it into the package's `node_modules` with what it depends on, which is nothing, and the agent loads it with `createRequire` only when the `ui` tool or the debugger needs the browser (`src/unbundled.ts`).
+- Chrome for Testing is a tool of the tool lockfile, its newest Stable release from Google's JSON API, whose archives `npm run lock-tools` downloads and hashes, since Google publishes no hashes; it is installed the first time a project needs a browser on a Mac without Google Chrome.
+- The `ui` tool is `src/agent/ui.ts`, connected to the browser over the Chrome DevTools Protocol with `connectOverCDP`, which leaves Chrome running as it disconnects.
+  - The agent acts in a tab of its own, the one it opened or went to, and in the tabs its actions open; the tab Chrome opens with is the first agent's.
+  - `look` is `page.ariaSnapshot({ mode: "ai" })`, and an element's reference is `page.getByRef`; a reference the page no longer has is refused at once rather than waited on, and an action waits 10 seconds for its element by default.
+  - An action answers once what it started settles: the requests it made, five seconds at most, and a navigation's load; then it gives what changed on the page since the agent last saw it (`src/browser/snapshot.ts`), the lines that are new or changed with the elements holding them, and the elements that went, or the whole page after a navigation or where most of it changed, with how many errors, warnings and failed requests the logs gathered meanwhile.
+    Lines are matched by their text, without the mark of the focused element, which moves with every action, and a change inside an element without a reference of its own, as an option's or a text's, marks the element holding it.
+  - Dialogs an action opens are accepted, or dismissed as it asks, and its answer says what they said; in an unseen browser, the agent's other dialogs are accepted and logged, as no one could answer them, and in a shown one they are yours.
+  - The logs are the console's messages, uncaught errors, failed requests and answers of 400 and above, of the agent's tabs; Chrome's own console line for a failed request is left out, since the request's entry says it better.
+  - A screenshot goes through pi's image resizing, as images the read tool gives do.
+- Front-end probes: `debug attach` with `browser` starts the browser if it does not run and asks the editor server to attach js-debug to it, `pwa-chrome` attach to its port, which takes every page in a session of its own; the editor server follows the browser's record every second, so a new Chrome, as after showing or hiding it, gets the debugger as a run's new process does, and a browser that stopped ends the attachment.
+  - js-debug maps a script's address to a file under its web root, so a dev server's `/src/App.tsx` is the web root's `src/App.tsx`, and only the folder the dev server serves makes that right: Castro takes the folder of the package that uses a front end's dev server or framework, such as Vite, Next.js or Angular's builder, or the one the agent names with `root`, and the answer names the checkout's other front ends (`src/browser/web-root.ts`).
+  - js-debug's own path overrides for webpack's source maps come with that web root, and Turbopack's project with the nearest folder holding a lockfile, as Next.js finds it.
+  - The attach keeps the network cache on, which js-debug's attach turns off by default, since it would slow the app.
+  - A hit in the browser names the page's session, and leaves out a plain function's `this`, which is the window.
+- The tests are `src/browser/browser.test.ts`, who holds the browser and when it stops, `src/browser/snapshot.test.ts`, `src/browser/web-root.test.ts` and `src/agent/ui.test.ts`; `test/nvim/debug.test.ts`, a probe on TypeScript bundled with a source map, served from a folder of its own, followed as the browser starts again; and `test/pi/ui.test.ts`, the tool in an installed Castro opening, looking, acting, reading the logs, taking a screenshot and evaluating, with the browser stopped as the agent quits, and the debugger attached to the browser through the tool, with a probe's hits.
 
 ## 5. Phone apps
 
