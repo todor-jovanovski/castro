@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-11-cruel-body",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-11-cruel-body/registry.json.zip",
-		"sha256": "e18ec1db1597a0f6d1d8b4ea78781cb58a42116b8007213728ad54b883b1c196"
+		"tag": "2026-12-12-savory-earth",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-12-savory-earth/registry.json.zip",
+		"sha256": "41102ad94f5f7d55e1be2add465e098352f25b34f4fd3c30007b06158b175c24"
 	},
 	"tools": {
 		"roslyn-language-server": {
