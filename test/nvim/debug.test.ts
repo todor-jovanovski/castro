@@ -3,7 +3,7 @@
 // process id, as the debug tool attaches to a process; and tests run under the debugger, as the debug tool's run runs
 // them, with node --test, Vitest, and dotnet test on VSTest and on Microsoft.Testing.Platform.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import type { DebugEvent, DebugList, DebugMark, RunFollowed } from "../../src/agent/debug-format.ts";
@@ -197,6 +197,39 @@ describe("the debugger, on a Node app", () => {
 					const customer = Number(/customer-(\d+)/.exec(hit.values[0]?.value ?? "")?.[1]);
 					expect(customer % 2).toBe(0);
 				}
+			} finally {
+				stop(app);
+			}
+		},
+	);
+
+	test(
+		"finds a probe's line again by its text when its file is read again from disk, and goes on recording",
+		SLOW,
+		async ({ editorServer, editor, agent }) => {
+			const app = nodeApp(editorServer.home);
+			try {
+				await printed(app, "order 1 ");
+				await agent.debug({ action: "attach", pid: app.process.pid });
+				const text = "return sum * (1 - discount);";
+				const line = app.line(text);
+				await agent.debug({ action: "probe", path: app.file, line, text, condition: "order.id % 2 === 0", hits: 100 });
+				await agent.until(hits("p1"));
+				const readAgain = () => editor.request("nvim_exec_lua", ["vim.cmd.checktime(vim.fn.bufnr(...))", [app.file]]);
+				const place = async () => (await agent.debug<DebugList>({ action: "list" })).marks[0]?.place;
+				// Touched, as a checkout that writes the same text does: read again, the probe on its line, still hit.
+				utimesSync(app.file, new Date(), new Date(Date.now() + 5_000));
+				await readAgain();
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				expect(await place()).toMatchObject({ line, text });
+				const seen = agent.events.length;
+				await agent.until((event) => event.kind === "hit" && agent.events.indexOf(event) >= seen);
+				// Two lines written above it on disk: it moves down with its text.
+				writeFileSync(app.file, `// one\n// two\n${readFileSync(app.file, "utf8")}`);
+				utimesSync(app.file, new Date(), new Date(Date.now() + 10_000));
+				await readAgain();
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				expect(await place()).toMatchObject({ line: line + 2, text });
 			} finally {
 				stop(app);
 			}
