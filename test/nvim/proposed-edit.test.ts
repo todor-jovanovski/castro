@@ -120,9 +120,12 @@ describe("a proposed edit in the editor", () => {
 		expect(await lua(screen, "return require('castro.proposed_edit').take(...)", file)).toBe(true);
 		expect(readFileSync(file, "utf8")).toBe("ONE\nTWO\nTHREE\n");
 		// Written whole beside the file and renamed over it, never over it in place, so the agent never reads it half
-		// written, and nothing is left beside it.
+		// written, and nothing is left beside it, once the write the change itself makes, as Neovim tells of it a moment
+		// later, is done too.
 		expect(statSync(file).ino).not.toBe(written);
-		expect(existsSync(`${file}.writing`)).toBe(false);
+		await waitFor("Nothing left beside the edit's file", async () =>
+			existsSync(`${file}.writing`) ? undefined : true,
+		);
 		expect(readFileSync(notes, "utf8")).toBe("one\ntwo\nthree\n");
 
 		// Closing its tab keeps what you changed, which opening it again shows.
