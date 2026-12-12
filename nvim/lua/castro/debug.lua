@@ -11,6 +11,10 @@
 --   - a stop at a pause of the agent's, or after the agent steps, goes on to nvim-dap without moving your cursor, and
 --     the editor shows the line it stopped at;
 --   - exception filters carry the agent's beside yours.
+--
+-- The agent also runs commands under the debugger, above all tests (docs/phase-4-plan.md's step 3): the command runs in
+-- the agent, as bash's do, in an environment Castro gives it, where js-debug follows every Node process and .NET test
+-- hosts wait for the debugger, which Castro attaches to them, as to a run's apps.
 local log = require("castro.log")
 local marks = require("castro.debug_marks")
 local targets = require("castro.debug_targets")
@@ -38,6 +42,17 @@ local WATCH_MS = 1000
 local SCAN_TICKS = 3
 --- How long after a process of a run ends its attachment looks for the next every second.
 local RESTART_MS = 30000
+--- How often a command under the debugger is looked through for new .NET processes, since its test hosts wait.
+local COMMAND_WATCH_MS = 500
+--- How long js-debug has to start for a command.
+local JS_DEBUG_MS = 30000
+--- How long the agent has to start a command once it has its environment, and to ask what the debugger followed once
+--- the command ended, before the editor server forgets the command.
+local COMMAND_AGENT_MS = 30000
+--- What a command's environment holds so its .NET test hosts wait for the debugger: VSTest's test host, without the
+--- break it makes once the debugger is attached, and Microsoft.Testing.Platform's test apps, whose break Castro
+--- continues itself.
+local DOTNET_COMMAND_ENV = { VSTEST_HOST_DEBUG = "1", VSTEST_DEBUG_NOBP = "1", TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER = "1" }
 
 ---@class castro.SentLine
 ---@field line integer
@@ -164,6 +179,8 @@ local function javascript(session) return JAVASCRIPT[root_of(session).config.typ
 ---@field owner string the agent that attached it last
 ---@field dir string? a run's folder
 ---@field pid integer? a process attached by its id
+---@field command string? the id of the command under the debugger it follows, whose .NET processes alone it attaches to
+---@field on_end fun()? what follows its end
 ---@field root integer? the process its targets are below
 ---@field generation integer?
 ---@field mtime integer?
@@ -192,6 +209,17 @@ local function fail(attachment, target, why)
   target.state = "failed"
   target.error = why
   changed(attachment)
+  -- A command's test host waits until the debugger attaches, so the agent stops a command the debugger cannot follow;
+  -- one whose process ended as the debugger attached has nothing waiting.
+  if attachment.command and not attachment.ended and vim.uv.kill(target.pid, 0) == 0 then
+    deliver(attachment.owner, {
+      kind = "run-stopped",
+      run = attachment.command,
+      app = attachment.name,
+      why = string.format("the debugger could not attach to process %d: %s", target.pid, why),
+      at = now_ms(),
+    })
+  end
 end
 
 --- The full environment with another temporary folder, for netcoredbg, which finds a .NET app's debugging pipes in the
@@ -258,7 +286,7 @@ local function attach_target(attachment, target)
   local entry = { pid = target.pid, kind = target.kind, command = target.command, state = "attaching", since = now_ms() }
   attachment.targets[target.pid] = entry
   changed(attachment)
-  local castro = { attachment = attachment.key, pid = target.pid, tmpdir = target.tmpdir }
+  local castro = { attachment = attachment.key, pid = target.pid, tmpdir = target.tmpdir, command = attachment.command }
   local name = string.format("%s (process %d)", attachment.name, target.pid)
   local function run(config)
     config.castro = castro
@@ -324,6 +352,7 @@ local function end_attachment(attachment, why, by_agent)
   end
   if attachments[attachment.key] == attachment then attachments[attachment.key] = nil end
   changed(attachment)
+  if attachment.on_end then attachment.on_end() end
 end
 
 --- Looks for the processes of an attachment's run, and attaches to those it is not attached to.
@@ -348,7 +377,7 @@ local function scan(attachment)
       attachment.scanned = true
       changed(attachment)
     end)
-  end)
+  end, attachment.command ~= nil)
 end
 
 --- Follows an attachment's run: its restarts, as by you, the agent or `dotnet watch`, and its new processes.
@@ -357,7 +386,8 @@ local function tick(attachment)
   if attachment.ended then return end
   attachment.ticks = attachment.ticks + 1
   if attachment.pid then
-    if not alive(attachment.pid) then return end_attachment(attachment, "its process ended") end
+    -- A command's end is the agent's to tell.
+    if not alive(attachment.pid) then return end_attachment(attachment, "its process ended", attachment.command ~= nil) end
   else
     local stat = vim.uv.fs_stat(vim.fs.joinpath(attachment.dir, "run.json"))
     if not stat then return end_attachment(attachment, "its run was closed") end
@@ -381,14 +411,16 @@ local function tick(attachment)
   for _, target in pairs(attachment.targets) do
     if target.state == "ended" and now_ms() - target.since < RESTART_MS then waiting = true end
   end
-  if waiting or next(attachment.targets) == nil or attachment.ticks % SCAN_TICKS == 0 then scan(attachment) end
+  local looking = attachment.command or waiting or next(attachment.targets) == nil
+  if looking or attachment.ticks % SCAN_TICKS == 0 then scan(attachment) end
 end
 
 ---@param attachment castro.Attachment
 local function follow(attachment)
   if attachment.timer then return end
+  local every = attachment.command and COMMAND_WATCH_MS or WATCH_MS
   attachment.timer = assert(vim.uv.new_timer())
-  attachment.timer:start(WATCH_MS, WATCH_MS, vim.schedule_wrap(function() tick(attachment) end))
+  attachment.timer:start(every, every, vim.schedule_wrap(function() tick(attachment) end))
 end
 
 -- Breakpoints: yours and the agent's, one a line.
@@ -474,11 +506,16 @@ end
 
 ---@param session table
 local function app_name(session)
-  local castro = root_of(session).config.castro
-  local attachment = castro and attachments[castro.attachment]
-  if attachment and attachment.pid then return attachment.name end
+  local root = root_of(session)
+  local castro = root.config.castro
+  local attachment = castro and castro.attachment and attachments[castro.attachment]
+  if attachment and attachment.pid and not attachment.command then return attachment.name end
   if attachment then return string.format("%s, process %d", attachment.name, castro.pid) end
-  return root_of(session).config.name or "a debug session"
+  -- js-debug's session for each Node process of a command names the process.
+  if castro and castro.command and session ~= root then
+    return string.format("%s, %s", root.config.name, session.config.name)
+  end
+  return root.config.name or "a debug session"
 end
 
 local STOPPED_NAMESPACE
@@ -835,6 +872,18 @@ local function at_exception(session, stopped, pass_on, expected)
   end)
 end
 
+--- Whether a stop is a test platform's break once the debugger attached: Microsoft.Testing.Platform's wait for the
+--- debugger always breaks after it, and VSTest's where it is too old to be told not to.
+---@param frames castro.Frame[]?
+local function waited_for_debugger(frames)
+  for index = 1, math.min(#(frames or {}), 10) do
+    if (frames[index].name or ""):find("WaitForDebugger", 1, true) then return true end
+  end
+  return false
+end
+
+local decide_stop
+
 --- What Castro does with a stopped event before nvim-dap hears of it, if anything.
 ---@param session table
 ---@param stopped table
@@ -845,6 +894,22 @@ local function on_stopped(session, stopped, pass_on)
   if not thread then return pass_on() end
   local expected = state.expect[thread]
   state.expect[thread] = nil
+  local castro = root_of(session).config.castro
+  if not expected and stopped.reason == "pause" and castro and castro.command then
+    return values.frames(private(session), thread, function(frames)
+      if waited_for_debugger(frames) then return resume(session, thread) end
+      decide_stop(session, stopped, pass_on, nil)
+    end)
+  end
+  decide_stop(session, stopped, pass_on, expected)
+end
+
+---@param session table
+---@param stopped table
+---@param pass_on fun(changed: boolean?)
+---@param expected string?
+decide_stop = function(session, stopped, pass_on, expected)
+  local thread = stopped.threadId
   -- Nothing of the agent's to decide: the stop is yours, at once.
   if not expected and next(marks.buffers()) == nil and next(recorders) == nil then return pass_on() end
   if stopped.reason == "exception" then return at_exception(session, stopped, pass_on, expected) end
@@ -904,6 +969,87 @@ function M.refilter()
       }, function() end)
     end
   end)
+end
+
+-- Commands under the debugger.
+
+---@class castro.Command
+---@field id string
+---@field owner string
+---@field name string the command, as the answers name it
+---@field env table<string, string>? what js-debug asks the command's environment to hold for its Node processes
+---@field problem string? why its Node processes go without the debugger
+---@field ready fun()? answers the agent with the environment, once js-debug asked for it or could not
+---@field prepared boolean? whether the agent has the environment
+---@field session table? js-debug's session, whose children are the command's Node processes
+---@field terminal table? js-debug's request to run the command, answered with its process once it started
+---@field answered boolean? whether that request has its answer
+---@field pid integer? the command's process, its shell
+---@field attachment castro.Attachment? what attaches to its .NET processes
+---@field dotnet table<integer, { pid: integer, name: string, attached: boolean, error: string? }>
+---@field node table<integer, string> the Node processes js-debug followed, by their session's id
+
+---@type table<string, castro.Command>
+local commands = {}
+local next_command = 1
+
+--- The environment js-debug gives the command's Node processes, from what it asked the terminal to run with: its
+--- bootloader first in NODE_OPTIONS, without the editor server's own, which js-debug adds and the command has its own of.
+---@param env table<string, string>
+---@return table<string, string>
+local function node_env(env)
+  local options = env.NODE_OPTIONS or ""
+  local own = vim.env.NODE_OPTIONS
+  if own and own ~= "" then
+    local at = options:find(own, 1, true)
+    if at then options = options:sub(1, at - 1) .. options:sub(at + #own) end
+  end
+  local found = {}
+  for name, value in pairs(env) do
+    if type(value) == "string" then found[name] = value end
+  end
+  found.NODE_OPTIONS = vim.trim((options:gsub("%s+", " ")))
+  return found
+end
+
+--- Ends what the debugger does for a command: it leaves the command's processes, which have ended or run on.
+---@param command castro.Command
+local function end_command(command)
+  if commands[command.id] ~= command then return end
+  commands[command.id] = nil
+  if command.attachment and not command.attachment.ended then
+    end_attachment(command.attachment, "its command ended", true)
+  end
+  local session = command.session
+  if session and not session.closed then
+    if command.terminal and not command.answered then
+      command.answered = true
+      session:response(command.terminal, { success = false, message = "the command did not start" })
+    end
+    session:disconnect({ terminateDebuggee = false })
+  end
+end
+
+--- Takes js-debug's request to run a command in a terminal, for a command the agent runs itself: the agent gets the
+--- environment js-debug asks for, and js-debug the command's process once it started, which it watches to end with.
+---@param session table
+---@param request table
+---@return boolean whether it was a command's
+local function command_terminal(session, request)
+  local castro = session.config.castro
+  if session.parent or not castro or not castro.command then return false end
+  local command = commands[castro.command]
+  -- One that came too late finds the command running without it.
+  if not command or command.prepared then
+    session:response(request, { success = false, message = "the command is no longer under the debugger" })
+    session:disconnect({ terminateDebuggee = false })
+    return true
+  end
+  command.session = session
+  command.terminal = request
+  command.env = node_env(type(request.arguments) == "table" and request.arguments.env or {})
+  command.ready()
+  return true
 end
 
 -- Around nvim-dap's Session.
@@ -991,6 +1137,7 @@ local function wrap_session()
       end
       return
     end
+    if decoded.type == "request" and decoded.command == "runInTerminal" and command_terminal(self, decoded) then return end
     if decoded.type == "event" and decoded.event == "continued" and state and type(decoded.body) == "table" then
       local thread = decoded.body.threadId
       if thread and state.swallow[thread] then
@@ -1061,6 +1208,19 @@ local function listen()
     target.session = nil
     fail(attachment, target, why)
     session:disconnect({ terminateDebuggee = false })
+  end
+  -- js-debug follows each Node process of a command in a session of its own, a child of the command's, which it
+  -- launches.
+  dap.listeners.after.launch[id] = function(session, err)
+    local castro = root_of(session).config.castro
+    local command = castro and castro.command and commands[castro.command]
+    if not command then return end
+    if session.parent then
+      if not err then command.node[session.id] = session.config.name or ("Node session " .. session.id) end
+    elseif err and not command.prepared then
+      command.problem = "js-debug could not start: " .. tostring(err.message or err)
+      command.ready()
+    end
   end
   for _, event in ipairs({ "event_continued", "event_terminated" }) do
     dap.listeners.after[event][id] = function(session) clear_stop(session) end
@@ -1238,7 +1398,8 @@ local function detach(job, params)
     local wanted = params.run and key == "run:" .. params.run.dir
       or params.pid and key == "pid:" .. params.pid
       or not params.run and not params.pid
-    if wanted then
+    -- A command's test hosts wait for the debugger, so it follows the command until the command ends.
+    if wanted and not attachment.command then
       table.insert(detached, attachment.name)
       end_attachment(attachment, "detached", true)
     end
@@ -1314,9 +1475,19 @@ end
 local function list(job, params)
   local attached = {}
   for _, attachment in pairs(attachments) do
-    table.insert(attached, describe_attachment(attachment))
+    if not attachment.command then table.insert(attached, describe_attachment(attachment)) end
   end
   table.sort(attached, function(a, b) return a.name < b.name end)
+  local running = {}
+  for _, command in pairs(commands) do
+    table.insert(running, {
+      name = command.name,
+      owner = command.owner,
+      dotnet = command.attachment and describe_attachment(command.attachment).targets or {},
+      node = vim.tbl_values(command.node),
+    })
+  end
+  table.sort(running, function(a, b) return a.name < b.name end)
   local yours = {}
   for buffer, bps in pairs(breakpoints.get()) do
     for _, bp in ipairs(bps) do
@@ -1354,6 +1525,7 @@ local function list(job, params)
       breakpoints = yours,
       stops = stops,
       exceptions = recording,
+      commands = running,
     },
   })
 end
@@ -1422,7 +1594,138 @@ local function step(job, params)
   if command == "continue" then job.finish({ result = { continued = app_name(session) } }) end
 end
 
+--- A command's name in the answers: its first line, cut short.
+---@param text string
+local function command_name(text)
+  local first = vim.trim((text or ""):match("^[^\n]*") or "")
+  if vim.fn.strchars(first) > 60 then first = vim.fn.strcharpart(first, 0, 59) .. "…" end
+  return first
+end
+
+--- Runs a command under the debugger, its first part: the environment the agent runs it in, once js-debug, which
+--- follows its Node processes, asked for its own, and the .NET test hosts' wait for the debugger.
+---@param job castro.DebugJob
+---@param params table
+local function run(job, params)
+  local id = "c" .. next_command
+  next_command = next_command + 1
+  ---@type castro.Command
+  local command = { id = id, owner = params.owner, name = command_name(params.command), dotnet = {}, node = {} }
+  commands[id] = command
+  command.ready = function()
+    if command.prepared then return end
+    command.prepared = true
+    local env = vim.deepcopy(DOTNET_COMMAND_ENV)
+    for name, value in pairs(command.env or {}) do
+      env[name] = value
+    end
+    job.finish({ result = { id = id, env = env, problem = command.problem } })
+    -- The agent starts the command at once; one it never starts leaves no debug session behind.
+    vim.defer_fn(function()
+      if commands[id] == command and not command.pid then end_command(command) end
+    end, COMMAND_AGENT_MS)
+  end
+  job.on_stop(function()
+    if not command.prepared then end_command(command) end
+  end)
+  job.progress("starting js-debug, which follows the command's Node processes")
+  local tools = require("castro.tools")
+  tools.ensure("js-debug", function(folder, err)
+    vim.schedule(function()
+      if commands[id] ~= command or command.prepared then return end
+      if not folder then
+        command.problem = "Castro could not install js-debug: " .. tostring(err)
+        return command.ready()
+      end
+      local started, problem = pcall(dap.run, {
+        type = "pwa-node",
+        request = "launch",
+        name = command.name,
+        console = "integratedTerminal",
+        runtimeExecutable = tools.command("js-debug")[1],
+        cwd = params.cwd,
+        autoAttachChildProcesses = true,
+        skipFiles = { "<node_internals>/**" },
+        castro = { command = id },
+      }, { new = true, filetype = "javascript" })
+      if not started then
+        command.problem = "js-debug could not start: " .. tostring(problem)
+        return command.ready()
+      end
+      vim.defer_fn(function()
+        if commands[id] == command and not command.prepared then
+          command.problem = string.format("js-debug did not start within %d s", JS_DEBUG_MS / 1000)
+          command.ready()
+        end
+      end, JS_DEBUG_MS)
+    end)
+  end)
+end
+
+--- The command started, as the agent's process: js-debug watches it to end with it, and Castro attaches to its .NET
+--- processes as they start.
+---@param job castro.DebugJob
+---@param params table
+local function run_started(job, params)
+  local command = commands[params.id]
+  if not command then return job.finish({ error = "The debugger no longer follows that command" }) end
+  command.pid = params.pid
+  local session = command.session
+  if session and not session.closed and command.terminal and not command.answered then
+    command.answered = true
+    session:response(command.terminal, { success = true, body = { processId = params.pid } })
+  end
+  ---@type castro.Attachment
+  local attachment = {
+    key = "command:" .. command.id,
+    name = command.name,
+    owner = command.owner,
+    pid = params.pid,
+    root = params.pid,
+    command = command.id,
+    targets = {},
+    ticks = 0,
+    scanning = false,
+    listeners = {},
+  }
+  table.insert(attachment.listeners, function()
+    for pid, target in pairs(attachment.targets) do
+      local seen = command.dotnet[pid] or { pid = pid, name = targets.name(target.command), attached = false }
+      command.dotnet[pid] = seen
+      if target.state == "attached" then seen.attached = true end
+      seen.error = target.error
+    end
+  end)
+  -- The agent asks which processes the debugger followed once the command ended, unless it ended with the command.
+  attachment.on_end = function()
+    vim.defer_fn(function() end_command(command) end, COMMAND_AGENT_MS)
+  end
+  attachments[attachment.key] = attachment
+  command.attachment = attachment
+  follow(attachment)
+  scan(attachment)
+  job.finish({ result = {} })
+end
+
+--- The command ended: the debugger leaves it, and the agent hears which processes it followed. Its answer comes after
+--- every hit the command's processes had, which went to the agent before it.
+---@param job castro.DebugJob
+---@param params table
+local function run_ended(job, params)
+  local command = commands[params.id]
+  if not command then return job.finish({ result = { dotnet = {}, node = {} } }) end
+  end_command(command)
+  local dotnet = vim.tbl_values(command.dotnet)
+  table.sort(dotnet, function(a, b) return a.pid < b.pid end)
+  local node = vim.tbl_values(command.node)
+  table.sort(node)
+  job.finish({ result = { dotnet = dotnet, node = node, problem = command.problem } })
+end
+
 local ACTIONS = {
+  run = run,
+  ["run-started"] = run_started,
+  ["run-ended"] = run_ended,
   attach = attach,
   detach = detach,
   probe = function(job, params) add_mark(job, params, "probe") end,
@@ -1448,11 +1751,26 @@ end
 --- Stops debugging, as the editor's key asks: the debugger leaves the runs and processes it is attached to, which run
 --- on, and ends the apps it started itself, as for your own launch configurations.
 function M.stop()
+  -- The agent's commands under the debugger end too, since their test hosts would wait for it.
+  for _, command in pairs(commands) do
+    deliver(command.owner, {
+      kind = "run-stopped",
+      run = command.id,
+      app = command.name,
+      why = "the user stopped debugging in the editor",
+      at = now_ms(),
+    })
+    end_command(command)
+  end
   for _, attachment in pairs(attachments) do
     end_attachment(attachment, "you stopped debugging in the editor")
   end
   for _, session in pairs(dap.sessions()) do
-    if not session.closed then session:disconnect({ terminateDebuggee = session.config.request == "launch" }) end
+    if not session.closed then
+      local castro = session.config.castro
+      local started = session.config.request == "launch" and not (castro and castro.command)
+      session:disconnect({ terminateDebuggee = started })
+    end
   end
 end
 

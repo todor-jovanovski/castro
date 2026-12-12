@@ -1,11 +1,12 @@
-// The debugger in the editor server (docs/phase-4-plan.md's step 2), driven as the agent drives it, through its
+// The debugger in the editor server (docs/phase-4-plan.md's steps 2 and 3), driven as the agent drives it, through its
 // EditorLink, against real apps: a Node app through js-debug and a .NET app through netcoredbg, each attached by its
-// process id, as the debug tool attaches to a process.
+// process id, as the debug tool attaches to a process; and tests run under the debugger, as the debug tool's run runs
+// them, with node --test, Vitest, and dotnet test on VSTest and on Microsoft.Testing.Platform.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, inject } from "vitest";
-import type { DebugEvent, DebugList, DebugMark } from "../../src/agent/debug-format.ts";
+import type { DebugEvent, DebugList, DebugMark, RunFollowed } from "../../src/agent/debug-format.ts";
 import { EditorLink, EditorToolError } from "../../src/agent/editor-link.ts";
 import type { EditorServerRuntime } from "../../src/editor/server.ts";
 import { test as base } from "./fixtures.ts";
@@ -452,3 +453,170 @@ describe("the debugger, on a .NET app", () => {
 		}
 	});
 });
+
+interface CommandRun {
+	output: string;
+	code: number | null;
+	followed: RunFollowed;
+}
+
+/**
+ * Runs a command under the debugger as the debug tool's run does: with the environment the editor server gives, the
+ * editor server told of its process as it starts and of its end once it ended. stopped stops it on the debugger's word.
+ */
+async function underDebugger(agent: DebugAgent, command: string, cwd: string): Promise<CommandRun> {
+	const prepared = await agent.debug<{ id: string; env: Record<string, string>; problem?: string }>({
+		action: "run",
+		command,
+		cwd,
+	});
+	expect(prepared.problem).toBeUndefined();
+	const node = inject("nodeProgram");
+	const child = spawn("/bin/sh", ["-c", command], {
+		cwd,
+		env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH}`, ...prepared.env },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	let output = "";
+	child.stdout?.on("data", (chunk) => {
+		output += chunk;
+	});
+	child.stderr?.on("data", (chunk) => {
+		output += chunk;
+	});
+	const ended = new Promise<number | null>((resolve) => child.on("exit", resolve));
+	await agent.debug({ action: "run-started", id: prepared.id, pid: child.pid });
+	const stopping = setInterval(() => {
+		if (agent.events.some((event) => event.kind === "run-stopped" && event.run === prepared.id)) child.kill();
+	}, 100);
+	const killer = setTimeout(() => child.kill("SIGKILL"), 150_000);
+	const code = await ended;
+	clearInterval(stopping);
+	clearTimeout(killer);
+	const followed = await agent.debug<RunFollowed>({ action: "run-ended", id: prepared.id });
+	return { output, code, followed };
+}
+
+/** A fixture's folder in the workspace, built with build when it needs building, and a probe on a line of its file. */
+async function probed(
+	editorServer: { home: string },
+	agent: DebugAgent,
+	fixture: string,
+	file: string,
+	text: string,
+	build?: string[],
+): Promise<string> {
+	const dir = join(editorServer.home, fixture);
+	cpSync(join(FIXTURES, fixture), dir, { recursive: true });
+	const real = realpathSync(dir);
+	if (build) {
+		const built = spawnSync(build[0] ?? "", build.slice(1), { cwd: real, encoding: "utf8" });
+		expect(built.status, built.stdout + built.stderr).toBe(0);
+	}
+	const path = join(real, file);
+	const line =
+		readFileSync(path, "utf8")
+			.split("\n")
+			.findIndex((each) => each.includes(text)) + 1;
+	await agent.debug({ action: "probe", path, line, text });
+	return real;
+}
+
+describe("tests under the debugger", () => {
+	test(
+		"node --test: the probe set before records its hit in the test file's process",
+		SLOW,
+		async ({ editorServer, agent }) => {
+			const text = "const sum = lines.reduce((a, b) => a + b, 0);";
+			const cwd = await probed(editorServer, agent, "node-tests", "orders.test.js", text);
+			const run = await underDebugger(agent, `'${inject("nodeProgram")}' --test orders.test.js`, cwd);
+			expect(run.code, run.output).toBe(0);
+			expect(run.followed.node).toEqual([expect.stringMatching(/^orders\.test\.js \[\d+\]$/)]);
+			const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
+			expect(hit?.values.find((value) => value.name === "lines")?.value).toContain("[3, 4]");
+			expect(hit?.frames[1]).toMatchObject({
+				line: lineOf(join(cwd, "orders.test.js"), "const result = total(lines);"),
+			});
+		},
+	);
+
+	test(
+		"Vitest: a probe in TypeScript records its hit in Vitest's worker, through the source map",
+		SLOW,
+		async ({ editorServer, agent }) => {
+			const text = "const sum = order.lines.reduce((a, b) => a + b, 0);";
+			const cwd = await probed(editorServer, agent, "node-tests", "orders.spec.ts", text);
+			const vitest = join(import.meta.dirname, "..", "..", "node_modules", "vitest", "vitest.mjs");
+			const run = await underDebugger(
+				agent,
+				`'${inject("nodeProgram")}' '${vitest}' run --globals --root . orders.spec.ts`,
+				cwd,
+			);
+			expect(run.code, run.output).toBe(0);
+			expect(run.followed.node.length).toBeGreaterThan(1);
+			const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
+			expect(hit?.place.line).toBe(lineOf(join(cwd, "orders.spec.ts"), text));
+			expect(hit?.values.find((value) => value.name === "order")?.children?.map((child) => child.name)).toEqual(
+				expect.arrayContaining(["id", "lines"]),
+			);
+		},
+	);
+
+	for (const [platform, fixture, host] of [
+		["VSTest", "dotnet-vstest", "testhost"],
+		["Microsoft.Testing.Platform", "dotnet-mtp", "Orders.Tests"],
+	] as const) {
+		test(
+			`dotnet test on ${platform}: the test host waits for the debugger, which records the probe's hit`,
+			SLOW,
+			async ({ editorServer, agent }) => {
+				const text = "var total = lines.Sum();";
+				const cwd = await probed(editorServer, agent, fixture, "OrderTests.cs", text, ["dotnet", "build", "-v", "q"]);
+				const run = await underDebugger(agent, "dotnet test", cwd);
+				expect(run.code, run.output).toBe(0);
+				expect(run.followed.dotnet).toEqual([expect.objectContaining({ name: host, attached: true })]);
+				const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
+				expect(hit).toMatchObject({
+					place: { line: lineOf(join(cwd, "OrderTests.cs"), text) },
+					app: expect.stringContaining("dotnet test"),
+				});
+				expect(hit?.values.map((value) => value.name)).toEqual(expect.arrayContaining(["lines", "total"]));
+				// Microsoft.Testing.Platform's break once the debugger attached went on without stopping for anyone.
+				const list = await agent.debug<DebugList>({ action: "list" });
+				expect(list.stops).toEqual([]);
+			},
+		);
+	}
+
+	test(
+		"stopping debugging in the editor tells the agent to stop its command, which js-debug leaves",
+		SLOW,
+		async ({ editorServer, editor, agent }) => {
+			const cwd = realpathSync(editorServer.home);
+			const running = underDebugger(agent, `'${inject("nodeProgram")}' -e "setTimeout(() => {}, 60000)"`, cwd);
+			const deadline = Date.now() + 30_000;
+			for (;;) {
+				const list = await agent.debug<DebugList>({ action: "list" });
+				if (list.commands[0]?.node.length) break;
+				if (Date.now() > deadline) throw new Error(`js-debug followed nothing: ${JSON.stringify(list.commands)}`);
+				await new Promise((resolve) => setTimeout(resolve, 200));
+			}
+			await editor.request("nvim_exec_lua", ["require('castro.debug').stop()", []]);
+			const [stopped] = await agent.until((event) => event.kind === "run-stopped");
+			expect(stopped).toMatchObject({ why: "the user stopped debugging in the editor" });
+			const run = await running;
+			expect(run.code).not.toBe(0);
+			const list = await agent.debug<DebugList>({ action: "list" });
+			expect(list.commands).toEqual([]);
+		},
+	);
+});
+
+/** The line of a file holding text. */
+function lineOf(file: string, text: string): number {
+	return (
+		readFileSync(file, "utf8")
+			.split("\n")
+			.findIndex((each) => each.includes(text)) + 1
+	);
+}

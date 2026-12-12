@@ -5,7 +5,7 @@ Castro joins herdr, Neovim and the pi agent harness into one environment for cod
 
 Status: Phase 0 experiments 1 to 4 and Phase 1 are done, and Phase 2's four steps, tasks, starting and continuing sessions, lessons and searching session history, are built, as the [Phase 2 plan](docs/phase-2-plan.md) describes; it is done once a full day of work runs through automatic handoffs.
 Phase 3 starts with per-project accounts, as the [Phase 3 plan](docs/phase-3-plan.md) describes; its six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built and were reviewed as a whole, and are released together.
-Phase 4, running and debugging, is built for the agent first, as the [Phase 4 plan](docs/phase-4-plan.md) describes; its first step, runs, is built, and experiment 5 runs within the phase.
+Phase 4, running and debugging, is built for the agent first, as the [Phase 4 plan](docs/phase-4-plan.md) describes; its first three steps, runs, the debugger for .NET and Node, and commands under the debugger, are built, and experiment 5 runs within the phase.
 Until Castro has a stable version, anything may change between releases.
 
 ## Installing

@@ -14,5 +14,5 @@
 		"types": ["node"]
 	},
 	"include": ["src", "build", "test", "vitest.config.ts"],
-	"exclude": ["build/pi"]
+	"exclude": ["build/pi", "test/fixtures"]
 }
