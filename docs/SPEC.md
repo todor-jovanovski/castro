@@ -389,15 +389,15 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ### Debugging
 
 - Debug sessions live in the editor server, through nvim-dap, where they outlive the agent's restarts and the editor shows them, so breakpoints, probes, stepping and variables are shared between you and the agent.
-- The agent attaches the debugger to a run when it needs one, without restarting it, and detaches afterwards; an attached run stays attached across its restarts.
-  .NET apps use netcoredbg and Node apps js-debug, and `launch.json` entries start under the debugger where Castro ships their debug adapter; Python, Go and Rust use debugpy, Delve and CodeLLDB.
+- The agent attaches the debugger to a run when it needs one, without restarting it, or to any process by its id, and detaches afterwards; an attached run stays attached across its restarts.
+  .NET apps use netcoredbg and Node apps js-debug, and in the editor `launch.json` entries start under the debugger where Castro ships their debug adapter; Python, Go and Rust use debugpy, Delve and CodeLLDB.
 - A probe records chosen values, or the locals where it is, and the top of the stack, each time it is hit, then lets the app go on at once, so a hit costs the app milliseconds; it is removed after its last hit, five by default.
-  It stays on its line's text as files change, and says so when its line is gone rather than moving to another.
+  It is set on the line holding the text the agent gives, stays on its line as files change, and says so when its line is gone rather than moving to another.
 - Exceptions can be recorded the same way, thrown or only unhandled, with their type, message, frames and locals.
 - A pause is a breakpoint that stops: the agent gets the place, the top frames and the locals, and can evaluate expressions, step and continue.
 - Probe hits and exceptions come back in the `debug` tool's answers, and those the agent is not waiting for reach it as a message once they stop coming, so you can reproduce a problem yourself while it waits; each agent gets the hits of its own probes.
 - The agent can run a command under the debugger, with its probes set first, above all a test: `dotnet test`, and Node test runners through js-debug's auto-attach, which follows every Node process a command starts.
-- The editor shows the agent's probes and breakpoints beside yours, each with its own sign, and the line a paused app stopped at; your breakpoints are listed to the agent, and from the editor, keys toggle breakpoints, continue, step and open the debug view.
+- The editor shows the agent's probes and pauses beside your breakpoints, each with its own sign, and the line a paused app stopped at, without moving your cursor; your breakpoints are listed to the agent, and from the editor, keys toggle breakpoints, continue, step, stop and open the debug view, stopping detaching from attached apps, which run on.
 
 ### Driving apps
 

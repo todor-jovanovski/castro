@@ -1,15 +1,18 @@
 // Runs in herdr, with castro installed as you would have it (the spec's "Running and debugging"): each in its pane in the
 // herdr workspace's runs tab, ready when it says so, restarted by the shortcut or by r once it ended, stopped, and
-// forgotten once its pane closes; and an agent's runs tool, whose run's end reaches the agent as a message.
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// forgotten once its pane closes; an agent's runs tool, whose run's end reaches the agent as a message; and its debug
+// tool, attached to a run it started.
+import { copyFileSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, describe, expect } from "vitest";
+import { test as base, describe, expect, inject } from "vitest";
 import { HerdrApi } from "../../src/herdr/api.ts";
 import type { RunConfiguration } from "../../src/runs/configuration.ts";
 import type { RunRecord } from "../../src/runs/records.ts";
 import { liveRuns, type RunsContext, startRun, stopRun, waitFor } from "../../src/runs/runs.ts";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
 import { TestHerdr } from "../support/herdr.ts";
+import { DEBUG_TOOLS } from "../support/search-tools.ts";
+import { seedTools } from "../support/seed-editor-plugins.ts";
 import { castroTest, installCastro } from "./fixtures.ts";
 import { invoke, newWorkspace, panes, tabs } from "./herdr-session.ts";
 
@@ -193,6 +196,55 @@ describe("the agent's runs tool", () => {
 			rmSync(join(folder, ".castro"), { recursive: true, force: true });
 		},
 	);
+});
+
+describe("the agent's debug tool", () => {
+	agentTest("attaches to a run the agent started, and records a probe's hit there", async ({ herdr, script }) => {
+		await seedTools(herdr.home, inject("castroPackage"), DEBUG_TOOLS);
+		const { pane, folder } = await newWorkspace(herdr, "project");
+		const app = join(import.meta.dirname, "..", "fixtures", "debug", "node", "orders.js");
+		copyFileSync(app, join(folder, "orders.js"));
+		mkdirSync(join(folder, ".castro"), { recursive: true });
+		writeFileSync(
+			join(folder, ".castro", "runs.toml"),
+			`[runs.orders]\ncommand = "'${inject("nodeProgram")}' orders.js"\nready = "order 1 "\n`,
+		);
+		const text = "const discount = order.id % 3 === 0 ? 0.1 : 0;";
+		const line =
+			readFileSync(app, "utf8")
+				.split("\n")
+				.findIndex((each) => each.includes(text)) + 1;
+		script([
+			{ toolCalls: [{ name: "runs", arguments: { action: "start", name: "orders" } }] },
+			{ toolCalls: [{ name: "runs", arguments: { action: "wait", name: "orders" } }] },
+			{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "orders" } }] },
+			{ toolCalls: [{ name: "debug", arguments: { action: "probe", file: "orders.js", line, text, hits: 1 } }] },
+			// The hit comes in the probe's answer or the wait's, as soon as it comes.
+			{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 5 } }] },
+			{ text: "Found it." },
+		]);
+		await herdr.cli(
+			"pane",
+			"run",
+			pane,
+			`CASTRO_TEST_SCRIPT=${herdr.env.CASTRO_TEST_SCRIPT} castro --model castro-test/scripted`,
+		);
+		await expectSoon(async () => ((await paneAgent(herdr, pane)) === "castro" ? true : undefined), "castro");
+		await herdr.cli("agent", "wait", pane, "--until", "idle", "--timeout", "60000");
+		await herdr.cli("pane", "send-text", pane, "Why is the total off?");
+		await herdr.cli("pane", "send-keys", pane, "enter");
+		await expectSoon(async () => {
+			const screen = await herdr.cliText("pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60");
+			return screen.includes("Found it.") ? true : undefined;
+		}, "the agent's answer");
+		const sessions = globSync("**/*.jsonl", { cwd: join(herdr.home, ".castro", "agent", "sessions") });
+		const told = sessions
+			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
+			.join("\n");
+		expect(told).toContain("orders: process");
+		expect(told).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
+		rmSync(join(folder, ".castro"), { recursive: true, force: true });
+	});
 });
 
 async function paneAgent(herdr: TestHerdr, pane: string): Promise<string | undefined> {

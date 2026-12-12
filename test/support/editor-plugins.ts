@@ -13,7 +13,7 @@ import { editorPluginsId, installEditorPlugins } from "../../src/editor/plugins.
 import { ensureTool } from "../../src/editor/tools/install.ts";
 import { type LockedTool, readToolLockfile } from "../../src/editor/tools/lockfile.ts";
 import { pruneTools } from "../../src/editor/tools/prune.ts";
-import { SEARCH_TOOLS } from "./search-tools.ts";
+import { DEBUG_TOOLS, SEARCH_TOOLS } from "./search-tools.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
@@ -39,7 +39,9 @@ export default async function setup(project: TestProject): Promise<void> {
 			await installEditorPlugins(installer, target, dir);
 			// The editor's searches install these the first time; tests that search find them here.
 			const tools = readToolLockfile(configHome);
-			for (const name of SEARCH_TOOLS) await ensureTool(installer, name, tools.tools[name] as LockedTool);
+			for (const name of [...SEARCH_TOOLS, ...DEBUG_TOOLS]) {
+				await ensureTool(installer, name, tools.tools[name] as LockedTool);
+			}
 			// What earlier lockfiles installed.
 			for (const entry of readdirSync(dir)) {
 				if (!entry.startsWith(".") && join(dir, entry) !== target) rmSync(join(dir, entry), { recursive: true });

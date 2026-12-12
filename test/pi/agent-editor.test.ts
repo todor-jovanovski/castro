@@ -5,38 +5,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { test as base, describe, expect, inject } from "vitest";
+import { describe, expect } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { liveEditorServers } from "../../src/editor/server.ts";
-import { CastroSandbox } from "../support/sandbox.ts";
-import { seedEditorPlugins, seedSearchTools } from "../support/seed-editor-plugins.ts";
+import type { CastroSandbox } from "../support/sandbox.ts";
+import { seedSearchTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
+import { castroPackage, install, test } from "./installed.ts";
 import { scriptedModel } from "./scripted-model.ts";
-
-const castroPackage = inject("castroPackage");
-
-const test = base.extend<{ sandbox: CastroSandbox }>({
-	// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
-	sandbox: async ({}, use) => {
-		const sandbox = new CastroSandbox(castroPackage);
-		await use(sandbox);
-		for (const record of liveEditorServers(sandbox.home)) process.kill(record.pid, "SIGKILL");
-		await sandbox.dispose();
-	},
-});
-
-/** Installs castro into the sandbox's home, as you would, and returns the environment of a shell that has it. */
-async function install(sandbox: CastroSandbox): Promise<Record<string, string>> {
-	const env = {
-		PATH: `${join(sandbox.home, ".local", "bin")}:${process.env.PATH}`,
-		CASTRO_NODE_MIRROR: inject("nodeMirror"),
-		CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
-	};
-	await seedEditorPlugins(sandbox.home, castroPackage);
-	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: 120_000 });
-	expect(installed.status, installed.stderr).toBe(0);
-	return { ...sandbox.env, ...env };
-}
 
 /** The text of each message you sent in the sandbox's one session. */
 function userMessages(sandbox: CastroSandbox): string[] {

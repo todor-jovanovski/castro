@@ -1,0 +1,438 @@
+// The agent's debug tool (the spec's "Debugging", docs/phase-4-plan.md's step 2): the debugger of the workspace's
+// editor server, which you see in the editor, attached to the project's runs or to processes. Probes record values
+// where the app's code runs and let it go on at once; exceptions are recorded the same way; pauses stop it for the
+// agent to inspect, step and continue. What the debugger records for the agent's own probes comes over its connection
+// to the editor server (ADR-0020): into the answers of wait and the other actions, or else as a message once a second
+// passes without another, so you can reproduce a problem yourself while the agent waits.
+import { resolve } from "node:path";
+import type { AgentToolResult, ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
+import { workspaceOf } from "../editor/workspace.ts";
+import { herdrPlace } from "../herdr/place.ts";
+import { DEBUG_MESSAGE } from "../history/entries.ts";
+import { log } from "../log.ts";
+import { runOf } from "../runs/runs.ts";
+import {
+	attachmentText,
+	type DebugAttachment,
+	type DebugEvent,
+	type DebugList,
+	type DebugMark,
+	type DebugPlace,
+	type DebugValue,
+	eventLines,
+	eventsText,
+	type FormatContext,
+	limited,
+	listText,
+	markText,
+	placeText,
+	valueLines,
+} from "./debug-format.ts";
+import type { EditorLink } from "./editor-link.ts";
+import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
+
+type Action =
+	| "attach"
+	| "detach"
+	| "probe"
+	| "break"
+	| "exceptions"
+	| "remove"
+	| "wait"
+	| "inspect"
+	| "step"
+	| "continue"
+	| "list";
+
+const DEFAULT_WAIT_SECONDS = 600;
+/** How long the debugger's events gather, after the last, before the agent hears of them. */
+const QUIET_MS = 1000;
+
+const debugParameters = Type.Object({
+	action: Type.Unsafe<Action>({
+		type: "string",
+		enum: ["attach", "detach", "probe", "break", "exceptions", "remove", "wait", "inspect", "step", "continue", "list"],
+		description:
+			"attach: the debugger to a run or a process, which stays attached across the run's restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
+	}),
+	run: Type.Optional(Type.String({ description: "attach, detach: a run's name, as the runs tool lists them" })),
+	pid: Type.Optional(Type.Integer({ description: "attach, detach: a process's id, for an app that is not a run" })),
+	file: Type.Optional(
+		Type.String({ description: "probe, break: the file, relative to the working folder or absolute" }),
+	),
+	line: Type.Optional(Type.Integer({ minimum: 1, description: "probe, break: the 1-based line" })),
+	text: Type.Optional(
+		Type.String({
+			description: "probe, break: the line's text, by which a moved line is found and a stale line number refused",
+		}),
+	),
+	expressions: Type.Optional(
+		Type.Array(Type.String(), {
+			description:
+				"probe: what to record at each hit, the frame's locals if none; inspect: what to evaluate where the app is stopped",
+		}),
+	),
+	condition: Type.Optional(
+		Type.String({ description: "probe, break: an expression in the app's language; it applies only where it holds" }),
+	),
+	hits: Type.Optional(
+		Type.Integer({
+			minimum: 1,
+			description: "probe: how many hits it records before it is removed, 5 by default; exceptions: how many, 10",
+		}),
+	),
+	mode: Type.Optional(
+		Type.Unsafe<"thrown" | "unhandled" | "off">({
+			type: "string",
+			enum: ["thrown", "unhandled", "off"],
+			description: "exceptions: every exception thrown, only those nothing handles, or none",
+		}),
+	),
+	id: Type.Optional(
+		Type.String({ description: 'remove: a probe\'s or pause\'s id, as p1 or b1, "exceptions", or "all" of yours' }),
+	),
+	ref: Type.Optional(
+		Type.Integer({ description: "inspect: a value's #reference from a paused answer, to read its members" }),
+	),
+	frame: Type.Optional(Type.Integer({ minimum: 1, description: "inspect: which frame of the stack, 1 for the top" })),
+	how: Type.Optional(
+		Type.Unsafe<"over" | "into" | "out">({
+			type: "string",
+			enum: ["over", "into", "out"],
+			description: "step: over the line (the default), into its call, or out of the function",
+		}),
+	),
+	timeout: Type.Optional(
+		Type.Number({ description: `wait: how many seconds to wait at most, ${DEFAULT_WAIT_SECONDS} by default` }),
+	),
+});
+
+/**
+ * The debugger's events the model has not been told of, the agent waiting for them, if one is, and the sessions this
+ * agent has worked in, whose probes' hits it gets, as a continued session gets those of the session it carries on.
+ */
+const shared: {
+	pi?: ExtensionAPI;
+	cwd?: string;
+	sessions: Set<string>;
+	pending: DebugEvent[];
+	waiter?: (event: DebugEvent) => void;
+	timer?: NodeJS.Timeout;
+	/** How many of the tool's calls are under way, whose answers take the events instead of a message. */
+	calls: number;
+} = { pending: [], sessions: new Set(), calls: 0 };
+
+function formatContext(): FormatContext | undefined {
+	return shared.cwd ? { cwd: shared.cwd, sessions: shared.sessions } : undefined;
+}
+
+/** Whether an event should reach the agent at once rather than after a second without another. */
+function urgent(event: DebugEvent): boolean {
+	if (event.kind === "hit" || event.kind === "exception") return event.last;
+	return true;
+}
+
+/** Takes one of the debugger's events, which the agent's editor connection received. */
+export function receiveDebugEvent(event: unknown): void {
+	const debugEvent = event as DebugEvent;
+	shared.pending.push(debugEvent);
+	if (shared.waiter) {
+		shared.waiter(debugEvent);
+		return;
+	}
+	clearTimeout(shared.timer);
+	shared.timer = setTimeout(flush, urgent(debugEvent) ? 0 : QUIET_MS);
+}
+
+function summary(events: DebugEvent[]): string {
+	const counts = new Map<string, number>();
+	const add = (what: string) => counts.set(what, (counts.get(what) ?? 0) + 1);
+	for (const event of events) {
+		if (event.kind === "hit") add(`${event.probe} hit`);
+		else if (event.kind === "exception") add("exception");
+		else if (event.kind === "paused")
+			add(`paused at ${event.place.path ? `${event.place.path.split("/").at(-1)}:${event.place.line}` : "?"}`);
+		else if (event.kind === "gone") add(`${event.mark}'s line gone`);
+		else add(`left ${event.app}`);
+	}
+	return [...counts].map(([what, count]) => (count > 1 ? `${what} ×${count}` : what)).join(", ");
+}
+
+/** Tells the model of the debugger's events, as a message that starts a turn when the agent is idle. */
+function flush(): void {
+	const { pi } = shared;
+	const context = formatContext();
+	if (!pi || !context || shared.waiter || shared.calls > 0 || shared.pending.length === 0) return;
+	if (handoffUnderWay()) return;
+	const events = shared.pending.splice(0);
+	const text = eventsText(events, context);
+	log("agent", `the debugger told the agent: ${summary(events)}`);
+	pi.sendMessage(
+		{ customType: DEBUG_MESSAGE, content: text, display: true, details: { summary: summary(events) } },
+		{ triggerTurn: true, deliverAs: "steer" },
+	);
+}
+
+/** The events the model has not been told of, which an answer carries. */
+function takePending(context: FormatContext): string {
+	clearTimeout(shared.timer);
+	if (shared.pending.length === 0) return "";
+	return `\n\nMeanwhile:\n${eventsText(shared.pending.splice(0), context)}`;
+}
+
+/** Waits for the debugger's events, then a second without another, or one that cannot wait. */
+function waitForEvents(seconds: number, signal: AbortSignal | undefined): Promise<"events" | "timeout" | "stopped"> {
+	clearTimeout(shared.timer);
+	return new Promise((done) => {
+		let quiet: NodeJS.Timeout | undefined;
+		const finish = (how: "events" | "timeout" | "stopped") => {
+			clearTimeout(quiet);
+			clearTimeout(overall);
+			signal?.removeEventListener("abort", abort);
+			shared.waiter = undefined;
+			done(how);
+		};
+		const heard = (event: DebugEvent) => {
+			clearTimeout(quiet);
+			if (urgent(event)) return finish("events");
+			quiet = setTimeout(() => finish("events"), QUIET_MS);
+		};
+		const overall = setTimeout(() => finish("timeout"), seconds * 1000);
+		const abort = () => finish("stopped");
+		signal?.addEventListener("abort", abort, { once: true });
+		shared.waiter = heard;
+		const last = shared.pending.at(-1);
+		if (last) heard(last);
+	});
+}
+
+function text(value: string): AgentToolResult<undefined> {
+	return { content: [{ type: "text", text: value }], details: undefined };
+}
+
+/** A run of the agent's herdr workspace, by its name. */
+async function runFolder(ctx: ExtensionContext, name: string): Promise<{ name: string; dir: string }> {
+	const place = await herdrPlace(process.env);
+	if (!place) throw new Error("Runs need herdr, and this agent does not run in herdr; attach to a process by its pid");
+	const run = runOf(
+		{ place: { session: place.session, workspace: place.workspace, root: workspaceOf(ctx.cwd).root } },
+		name,
+	);
+	if (!run) throw new Error(`No run of ${name} is in this herdr workspace; start it with the runs tool`);
+	return { name, dir: run.dir };
+}
+
+function needs<T>(value: T | undefined, what: string): T {
+	if (value === undefined || value === "") throw new Error(what);
+	return value;
+}
+
+/** Reports what a request waits for, with the seconds it has waited, once a second. */
+function progressReporter(onUpdate: ((result: AgentToolResult<undefined>) => void) | undefined) {
+	const started = Date.now();
+	let current: string | undefined;
+	const report = () => {
+		if (!current || !onUpdate) return;
+		const seconds = Math.round((Date.now() - started) / 1000);
+		onUpdate(text(seconds >= 1 ? `${current}, ${seconds} s` : current));
+	};
+	const timer = setInterval(report, 1000);
+	return {
+		update(progress: string) {
+			current = progress;
+			report();
+		},
+		stop() {
+			clearInterval(timer);
+		},
+	};
+}
+
+interface StopResult {
+	app: string;
+	place?: DebugPlace;
+	values: DebugValue[];
+}
+
+export function debugTool(link: (ctx: ExtensionContext) => EditorLink): ToolDefinition<typeof debugParameters> {
+	return {
+		name: "debug",
+		label: "debug",
+		description:
+			"Debug the project's running .NET and Node apps with the editor's debugger, which the user sees. attach to a run (as the runs tool names it) or a process; it stays attached across the run's restarts. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
+		promptSnippet: "Attach the debugger to runs, set probes and pauses, record exceptions, inspect and step",
+		promptGuidelines: [
+			"Use the debug tool's probes to see the values a running app's code works with, rather than adding logging to the code.",
+		],
+		parameters: debugParameters,
+		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+			const session = ctx.sessionManager.getSessionId();
+			shared.sessions.add(session);
+			shared.cwd = ctx.cwd;
+			const context: FormatContext = { cwd: ctx.cwd, sessions: shared.sessions };
+			if (params.action === "wait") {
+				const seconds = params.timeout ?? DEFAULT_WAIT_SECONDS;
+				const how = shared.pending.length > 0 ? "events" : await waitForEvents(seconds, signal);
+				const events = shared.pending.splice(0);
+				if (events.length > 0) return text(eventsText(events, context));
+				return text(how === "stopped" ? "Stopped waiting; nothing came." : `Nothing came in ${seconds} s.`);
+			}
+			const progress = progressReporter(onUpdate);
+			shared.calls += 1;
+			const ask = <T>(request: Record<string, unknown>) =>
+				link(ctx).request<T>(
+					"debug",
+					{ ...request, action: params.action, owner: session },
+					{
+						signal,
+						onProgress: progress.update,
+					},
+				);
+			try {
+				const answer = await answerFor(params, ctx, context, ask);
+				return text(`${answer}${takePending(context)}`);
+			} finally {
+				progress.stop();
+				shared.calls -= 1;
+				// What came after the answer took the rest.
+				if (shared.pending.length > 0) shared.timer = setTimeout(flush, QUIET_MS);
+			}
+		},
+	};
+}
+
+type Ask = <T>(request: Record<string, unknown>) => Promise<T>;
+
+async function answerFor(
+	params: Parameters<ToolDefinition<typeof debugParameters>["execute"]>[1],
+	ctx: ExtensionContext,
+	context: FormatContext,
+	ask: Ask,
+): Promise<string> {
+	switch (params.action) {
+		case "attach": {
+			const target =
+				params.pid !== undefined
+					? { pid: params.pid }
+					: { run: await runFolder(ctx, needs(params.run, "attach needs a run's name or a pid")) };
+			const answer = await ask<{ attachment: DebugAttachment; marks: number }>(target);
+			const marks = answer.marks > 0 ? `; its ${answer.marks} probes and pauses apply` : "";
+			return `${attachmentText(answer.attachment)}${marks}. It stays attached across restarts until you detach.`;
+		}
+		case "detach": {
+			const target =
+				params.pid !== undefined ? { pid: params.pid } : params.run ? { run: await runFolder(ctx, params.run) } : {};
+			const answer = await ask<{ detached: string[] }>(target);
+			return answer.detached.length > 0
+				? `Detached from ${answer.detached.join(", ")}; the apps run on.`
+				: "The debugger was attached to none of them.";
+		}
+		case "probe":
+		case "break": {
+			const file = needs(params.file, `${params.action} needs a file, a line and the line's text`);
+			const answer = await ask<{ mark: DebugMark; note?: string }>({
+				path: resolve(ctx.cwd, file.startsWith("@") ? file.slice(1) : file),
+				line: needs(params.line, `${params.action} needs the line`),
+				text: needs(params.text, `${params.action} needs the line's text`),
+				condition: params.condition ?? null,
+				expressions: params.action === "probe" && params.expressions?.length ? params.expressions : null,
+				hits: params.hits ?? null,
+			});
+			const note = answer.note ? ` (${answer.note})` : "";
+			const what = params.action === "probe" ? "Probe" : "Pause";
+			const after =
+				params.action === "probe"
+					? "Its hits come back in wait's answer, or as a message."
+					: "It stops the app there until you continue it; wait tells when it does.";
+			return `${what} ${markText(answer.mark, context)}${note}. ${after}`;
+		}
+		case "exceptions": {
+			const mode = params.mode ?? "thrown";
+			const answer = await ask<{ mode: string; count?: number; sessions: number }>({
+				mode,
+				hits: params.hits ?? null,
+			});
+			if (mode === "off") return "No longer recording exceptions.";
+			const where = answer.sessions === 0 ? "; no debugger is attached yet" : ` in ${answer.sessions} debug sessions`;
+			return `Recording the next ${answer.count} exceptions ${mode === "thrown" ? "thrown" : "nothing handles"}${where}; the app goes on after each.`;
+		}
+		case "remove": {
+			const answer = await ask<{ removed: string[] }>({ id: needs(params.id, "remove needs an id, as list shows") });
+			return `Removed ${answer.removed.join(", ")}.`;
+		}
+		case "list":
+			return listText(await ask<DebugList>({}), context);
+		case "inspect": {
+			const answer = await ask<StopResult>({
+				expressions: params.expressions?.length ? params.expressions : null,
+				ref: params.ref ?? null,
+				frame: params.frame ?? null,
+			});
+			const at = answer.place ? ` at ${placeText(answer.place, context)}` : "";
+			const shown = valueLines(answer.values, true);
+			return limited([`${answer.app}${at}:`, ...(shown.length > 0 ? shown : ["  (nothing)"])].join("\n"));
+		}
+		case "step":
+		case "continue": {
+			const answer = await ask<{
+				stopped?: DebugEvent;
+				running?: boolean;
+				ended?: boolean;
+				continued?: string;
+				app?: string;
+			}>({
+				how: params.how ?? "over",
+			});
+			if (answer.stopped) return limited(eventLines(answer.stopped, context).join("\n"));
+			if (answer.continued) return `${answer.continued} goes on.`;
+			if (answer.ended) return `${answer.app}'s debug session ended before it stopped again.`;
+			return `${answer.app} runs on and has not stopped again in 10 s; wait tells when it does.`;
+		}
+		case "wait":
+			throw new Error("wait is answered before it gets here");
+	}
+}
+
+/** A message of the debugger's in the transcript: one line, with what it recorded when you expand tool output. */
+class DebugMessage implements Component {
+	readonly #lines: (width: number) => string[];
+
+	constructor(lines: (width: number) => string[]) {
+		this.#lines = lines;
+	}
+
+	invalidate(): void {}
+
+	render(width: number): string[] {
+		return this.#lines(width).map((line) => truncateToWidth(line, width, "…"));
+	}
+}
+
+let listening = false;
+
+export function debugInterface(pi: ExtensionAPI, link: (ctx: ExtensionContext) => EditorLink): void {
+	pi.registerTool(debugTool(link));
+	pi.registerMessageRenderer<{ summary: string }>(DEBUG_MESSAGE, (message, options, theme) => {
+		const content = typeof message.content === "string" ? message.content : "";
+		return new DebugMessage(() => {
+			const pad = " ".repeat(options.outputPad);
+			const head = `${pad}${theme.fg("accent", "◇ debug")} ${theme.fg("muted", message.details?.summary ?? "")}`;
+			if (!options.expanded) return [head];
+			return [head, ...content.split("\n").map((line) => theme.fg("dim", `${pad}  ${line}`))];
+		});
+	});
+	pi.on("session_start", (_event, ctx) => {
+		shared.pi = pi;
+		shared.cwd = ctx.cwd;
+		shared.sessions.add(ctx.sessionManager.getSessionId());
+		flush();
+		if (listening) return;
+		listening = true;
+		onHandoffEnd(flush);
+	});
+	pi.on("session_shutdown", () => {
+		if (shared.pi === pi) shared.pi = undefined;
+	});
+}

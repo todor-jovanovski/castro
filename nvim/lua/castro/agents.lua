@@ -9,6 +9,7 @@ local M = {}
 ---@class castro.ConnectedAgent
 ---@field channel integer
 ---@field pid integer
+---@field sessions table<string, boolean> the sessions the agent has worked in, whose probes' hits it gets
 ---@field herdr { session: string, pane: string }?
 ---@field registered integer when it registered, in milliseconds since the epoch
 ---@field messaged integer? when you last sent it a message
@@ -21,6 +22,10 @@ local pushed
 local held = {}
 --- How long what you sent waits for the agent opened to take it, which takes a few seconds to start.
 local HOLD_MS = 2 * 60 * 1000
+---@type table<string, table[]> what the debugger has for sessions whose agent is not connected, by session
+local undelivered = {}
+--- How many of the debugger's events wait for an agent at most, the latest kept.
+local UNDELIVERED = 500
 --- How long the location waits for you to stop moving before it is pushed.
 local DEBOUNCE_MS = 100
 local timer = assert(vim.uv.new_timer())
@@ -70,13 +75,32 @@ local function schedule_push()
   timer:start(DEBOUNCE_MS, 0, vim.schedule_wrap(push))
 end
 
+--- Delivers to the agent on a channel what the debugger kept for its session while it was not connected.
+---@param agent castro.ConnectedAgent
+local function deliver_undelivered(agent)
+  for session in pairs(agent.sessions) do
+    local waiting = undelivered[session]
+    undelivered[session] = nil
+    for _, event in ipairs(waiting or {}) do
+      notify(agent, "castro_debug", event)
+    end
+  end
+end
+
 --- Registers the agent on a channel, and answers where you are and what waits for it.
 ---@param channel integer
----@param info { pid: integer, herdr: { session: string, pane: string }? }
+---@param info { pid: integer, sessions: string[]?, herdr: { session: string, pane: string }? }
 ---@return { location: { attached: boolean, location: castro.Location? }, sends: table[] }
 function M.register(channel, info)
   local herdr = info.herdr ~= vim.NIL and info.herdr or nil
-  agents[channel] = { channel = channel, pid = info.pid, herdr = herdr, registered = now_ms() }
+  local sessions = {}
+  for _, session in ipairs(info.sessions ~= vim.NIL and info.sessions or {}) do
+    sessions[session] = true
+  end
+  agents[channel] = { channel = channel, pid = info.pid, sessions = sessions, herdr = herdr, registered = now_ms() }
+  vim.schedule(function()
+    if agents[channel] then deliver_undelivered(agents[channel]) end
+  end)
   pushed = state()
   local sends = {}
   local now = now_ms()
@@ -90,6 +114,33 @@ function M.register(channel, info)
     end
   end
   return { location = pushed, sends = sends }
+end
+
+--- Notes a session the agent on a channel works in now, as after a handoff, beside those it worked in before, so a
+--- continued session gets the hits of the probes the session before it set.
+---@param channel integer
+---@param session string
+function M.set_session(channel, session)
+  local agent = agents[channel]
+  if not agent or agent.sessions[session] then return end
+  agent.sessions[session] = true
+  deliver_undelivered(agent)
+end
+
+--- Sends the debugger's event to the agents working in a session, or keeps it until one connects.
+---@param session string
+---@param event table
+function M.notify_session(session, event)
+  prune()
+  local delivered = false
+  for _, agent in pairs(agents) do
+    if agent.sessions[session] and notify(agent, "castro_debug", event) then delivered = true end
+  end
+  if delivered then return end
+  local waiting = undelivered[session] or {}
+  undelivered[session] = waiting
+  table.insert(waiting, event)
+  if #waiting > UNDELIVERED then table.remove(waiting, 1) end
 end
 
 --- Notes that you sent the agent on a channel a message, which makes it the one to send to outside herdr.

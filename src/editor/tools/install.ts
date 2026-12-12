@@ -17,7 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
-import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName } from "./lockfile.ts";
+import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName, toolVersion } from "./lockfile.ts";
 import { makeStagingFolder } from "./staging.ts";
 
 export interface ToolInstaller {
@@ -43,16 +43,18 @@ export async function ensureTool(installer: ToolInstaller, name: string, tool: L
 	});
 	try {
 		if (existsSync(folder)) return folder;
-		installer.log?.(`Installing ${name} ${tool.version}`);
+		const platform = installer.platform ?? currentPlatform();
+		const version = toolVersion(tool, platform);
+		installer.log?.(`Installing ${name} ${version}`);
 		const staging = makeStagingFolder(installer.toolsDir);
 		try {
 			const installed =
 				tool.source === "archive"
-					? await installArchive(tool, staging, installer.platform ?? currentPlatform())
+					? await installArchive(tool, staging, platform)
 					: installNpm(tool, staging, installer.node);
 			for (const command of Object.values(tool.commands)) {
 				const path = join(installed, command.path);
-				if (!existsSync(path)) throw new Error(`${name} ${tool.version} has no ${command.path}`);
+				if (!existsSync(path)) throw new Error(`${name} ${version} has no ${command.path}`);
 				if (!command.runtime) chmodSync(path, 0o755);
 			}
 			renameSync(installed, folder);
@@ -87,6 +89,13 @@ async function installArchive(tool: ArchiveTool, staging: string, platform: Plat
 	// Zip files, such as NuGet's packages, keep no Unix permissions, and a tool can start programs of its own besides
 	// its commands, as Roslyn's daemon does.
 	if (file.format === "zip") markProgramsExecutable(root);
+	// Node takes a script for a module of the kind the nearest package.json above it names, which outside the tool's own
+	// folder is anyone's, as a checkout's with "type": "module" is for a tools folder inside it. js-debug's archive has
+	// none of its own, and its scripts are CommonJS.
+	const runsOnNode = Object.values(tool.commands).some((command) => command.runtime === "node");
+	if (runsOnNode && !existsSync(join(root, "package.json"))) {
+		writeFileSync(join(root, "package.json"), `${JSON.stringify({ type: "commonjs" })}\n`);
+	}
 	return root;
 }
 

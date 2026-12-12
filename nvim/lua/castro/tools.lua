@@ -19,6 +19,17 @@ function M.setup(settings)
   lockfile = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
 end
 
+local PLATFORM = vim.uv.os_uname().machine == "arm64" and "darwin-arm64" or "darwin-x64"
+
+--- The version of a tool this Mac installs, which for an archive may come from an earlier release than the tool's.
+---@param name string
+---@return string
+local function version(name)
+  local tool = lockfile.tools[name]
+  local file = tool.files and tool.files[PLATFORM]
+  return file and file.version or tool.version
+end
+
 --- The parsers whose sources the tool lockfile pins.
 ---@return table<string, unknown>
 function M.parsers() return lockfile.parsers end
@@ -45,7 +56,7 @@ function M.ensure(name, callback)
   waiting[name] = { callback }
   -- castro answers at once for a tool it installed before, which is no news.
   vim.defer_fn(function()
-    if waiting[name] then vim.notify("Installing " .. name .. " " .. lockfile.tools[name].version, vim.log.levels.INFO) end
+    if waiting[name] then vim.notify("Installing " .. name .. " " .. version(name), vim.log.levels.INFO) end
   end, 500)
   M.run_castro({ "ensure-tools", name }, function(result, err)
     if result then folders[name] = result[name] end
@@ -63,7 +74,7 @@ end
 function M.installing()
   local names = {}
   for name in pairs(waiting) do
-    table.insert(names, name .. " " .. lockfile.tools[name].version)
+    table.insert(names, name .. " " .. version(name))
   end
   table.sort(names)
   return names

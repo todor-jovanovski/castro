@@ -93,6 +93,22 @@ describe("ensureTool", { timeout: 30_000 }, () => {
 		expect(statSync(join(folder, "notes.txt")).mode & 0o111).toBe(0);
 	});
 
+	it("runs a Node tool's scripts as CommonJS, whatever package.json sits above its folder", async () => {
+		const build = join(root, "build", "tool-1.0");
+		mkdirSync(build, { recursive: true });
+		writeFileSync(join(build, "server.js"), "console.log(typeof require);\n");
+		const archive = join(root, "tool.tar.gz");
+		spawnSync("/usr/bin/tar", ["-czf", archive, "-C", join(root, "build"), "tool-1.0"]);
+		// The tools folder sits in a checkout of an ES module package, as Castro's own tests keep theirs.
+		writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module" }));
+		const tool: ArchiveTool = {
+			...archiveTool({ url: pathToFileURL(archive).href, sha256: sha256(archive), format: "tar.gz", root: "tool-1.0" }),
+			commands: { server: { path: "server.js", runtime: "node" } },
+		};
+		const folder = await ensureTool(installer(), "tool", tool);
+		expect(spawnSync(process.execPath, [join(folder, "server.js")], { encoding: "utf8" }).stdout).toBe("function\n");
+	});
+
 	it("refuses a download that does not match its pinned hash, and installs nothing", async () => {
 		const tool = archiveTool({ ...release("tar.gz"), sha256: "0".repeat(64) });
 		await expect(ensureTool(installer(), "tool", tool)).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the 0{64}/);
