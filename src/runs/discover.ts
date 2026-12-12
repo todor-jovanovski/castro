@@ -161,8 +161,8 @@ function withRunFile(
 	return { configurations, groups: [...groups.values()], problems, runFiles };
 }
 
-/** The files run configurations come from, absolute, in a stable order. */
-async function sourceFiles(root: string): Promise<string[]> {
+/** The files of a checkout run configurations come from, such as its package.json files, absolute, in a stable order. */
+export async function sourceFiles(root: string): Promise<string[]> {
 	const listed = await gitFiles(root);
 	const files = listed ?? walk(root);
 	return files

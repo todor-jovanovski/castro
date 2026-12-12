@@ -7,7 +7,8 @@
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
 //                    its dist/bundle holds pi and Castro, built by pi's own build script, and pi-tui's native helper
 //                    for macOS, which reads the clipboard and the modifier keys
-//   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
+//   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile, and Castro's own that
+//                    bundling breaks, from Castro's lockfile (src/unbundled.ts)
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
 //   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
@@ -31,6 +32,7 @@ import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { editorPluginsId } from "../src/editor/plugins.ts";
 import type { RuntimePin } from "../src/setup/runtimes.ts";
+import { UNBUNDLED_PACKAGES } from "../src/unbundled.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
 import { thirdPartyNotices } from "./notices.ts";
@@ -52,11 +54,15 @@ await withBuildLock(() => {
 	copyPiPackage(join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent"), join(staging, "pi"));
 	runPiBuildScript(piBuild, bundleDir, { withCastro: true });
 	copyNativeHelpers(piBuild.installDir, bundleDir);
-	const runtimePackages = copyRuntimePackages(
-		runtimeSpecifiers(piBuild, bundleDir),
-		piBuild.installDir,
-		join(staging, "node_modules"),
-	);
+	const runtimePackages = [
+		...copyRuntimePackages(runtimeSpecifiers(piBuild, bundleDir), piBuild.installDir, join(staging, "node_modules")),
+		...copyRuntimePackages(new Set(UNBUNDLED_PACKAGES), repoDir, join(staging, "node_modules")),
+	];
+	for (const name of UNBUNDLED_PACKAGES) {
+		if (!existsSync(join(staging, "node_modules", name, "package.json"))) {
+			throw new Error(`${name}, which Castro loads unbundled, is not installed; run npm ci`);
+		}
+	}
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
 	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));

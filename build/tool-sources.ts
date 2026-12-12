@@ -30,7 +30,15 @@ interface NpmSource {
 	commands: Record<string, ToolCommand>;
 }
 
-export type ToolSource = GitHubSource | NuGetSource | NpmSource;
+/** Chrome for Testing, whose newest Stable release Google's JSON API names, with a zip archive for each Mac. */
+interface ChromeForTestingSource {
+	kind: "chrome-for-testing";
+	/** The folder inside each Mac's archive holding the app. */
+	roots: Record<Platform, string>;
+	commands: Record<string, ToolCommand>;
+}
+
+export type ToolSource = GitHubSource | NuGetSource | NpmSource | ChromeForTestingSource;
 
 export const TOOL_SOURCES: Record<string, ToolSource> = {
 	"roslyn-language-server": {
@@ -118,6 +126,12 @@ export const TOOL_SOURCES: Record<string, ToolSource> = {
 			"darwin-x64": { name: "js-debug-dap-{tag}.tar.gz", format: "tar.gz", root: "js-debug" },
 		},
 		commands: { "js-debug": { path: "src/dapDebugServer.js", runtime: "node" } },
+	},
+	// The project's browser, where no Chrome is installed (src/browser/chrome.ts).
+	"chrome-for-testing": {
+		kind: "chrome-for-testing",
+		roots: { "darwin-arm64": "chrome-mac-arm64", "darwin-x64": "chrome-mac-x64" },
+		commands: { chrome: { path: "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" } },
 	},
 	"tree-sitter-cli": {
 		kind: "github",

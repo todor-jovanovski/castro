@@ -5,11 +5,12 @@
 // to the editor server (ADR-0020): into the answers of wait and the other actions, or else as a message once a second
 // passes without another, so you can reproduce a problem yourself while the agent waits. run runs a command, above all
 // tests, as bash runs it, with the debugger following its .NET and Node processes (docs/phase-4-plan.md's step 3).
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { BackgroundCommand } from "../background/commands.ts";
+import { sourceMapping } from "../browser/web-root.ts";
 import { workspaceOf } from "../editor/workspace.ts";
 import { herdrPlace } from "../herdr/place.ts";
 import { DEBUG_MESSAGE } from "../history/entries.ts";
@@ -40,6 +41,7 @@ import type { EditorLink } from "./editor-link.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
 import { shellSettings } from "./package-environment.ts";
+import { openProjectBrowser, projectBrowserFolder, workspaceFor } from "./ui.ts";
 
 type Action =
 	| "run"
@@ -77,7 +79,7 @@ const debugParameters = Type.Object({
 			"list",
 		],
 		description:
-			"run: a command, as bash runs it, with the debugger following its .NET and Node processes, so probes set before it apply from its start; attach: the debugger to a run or a process, which stays attached across the run's restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
+			"run: a command, as bash runs it, with the debugger following its .NET and Node processes, so probes set before it apply from its start; attach: the debugger to a run, a process or the project's browser, which stays attached across their restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
 	}),
 	command: Type.Optional(
 		Type.String({ description: "run: the shell command, as bash takes it, such as dotnet test or npx vitest run" }),
@@ -90,6 +92,18 @@ const debugParameters = Type.Object({
 	),
 	run: Type.Optional(Type.String({ description: "attach, detach: a run's name, as the runs tool lists them" })),
 	pid: Type.Optional(Type.Integer({ description: "attach, detach: a process's id, for an app that is not a run" })),
+	browser: Type.Optional(
+		Type.Boolean({
+			description:
+				"attach, detach: the project's browser, which the ui tool drives, so probes apply to the front end's code through its source maps",
+		}),
+	),
+	root: Type.Optional(
+		Type.String({
+			description:
+				"attach browser: the folder the front end's dev server serves, relative to the working folder, which its scripts map to; found by itself where the checkout has one front end",
+		}),
+	),
 	file: Type.Optional(
 		Type.String({ description: "probe, break: the file, relative to the working folder or absolute" }),
 	),
@@ -404,7 +418,7 @@ export function debugTool(
 		name: "debug",
 		label: "debug",
 		description:
-			"Debug the project's .NET and Node apps and tests with the editor's debugger, which the user sees. run runs a command as bash does, such as dotnet test or npx vitest run, with the debugger following its .NET test hosts and Node processes, so probes set before it apply from its start: the answer has its output and what its probes recorded. attach to a run (as the runs tool names it) or a process; it stays attached across the run's restarts. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
+			"Debug the project's .NET and Node apps, its front end in the browser, and its tests with the editor's debugger, which the user sees. run runs a command as bash does, such as dotnet test or npx vitest run, with the debugger following its .NET test hosts and Node processes, so probes set before it apply from its start: the answer has its output and what its probes recorded. attach to a run (as the runs tool names it), a process, or the project's browser, which the ui tool drives, where probes on the front end's source files (.tsx, .vue and the like) apply through its source maps; it stays attached across restarts. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
 		promptSnippet:
 			"Run tests and commands under the debugger, attach it to runs, set probes and pauses, record exceptions, inspect and step",
 		promptGuidelines: [
@@ -467,6 +481,7 @@ async function answerFor(
 ): Promise<string> {
 	switch (params.action) {
 		case "attach": {
+			if (params.browser) return attachBrowser(params, ctx, ask);
 			const target =
 				params.pid !== undefined
 					? { pid: params.pid }
@@ -477,7 +492,13 @@ async function answerFor(
 		}
 		case "detach": {
 			const target =
-				params.pid !== undefined ? { pid: params.pid } : params.run ? { run: await runFolder(ctx, params.run) } : {};
+				params.pid !== undefined
+					? { pid: params.pid }
+					: params.run
+						? { run: await runFolder(ctx, params.run) }
+						: params.browser
+							? { browser: { dir: projectBrowserFolder(ctx.cwd).dir } }
+							: {};
 			const answer = await ask<{ detached: string[] }>(target);
 			return answer.detached.length > 0
 				? `Detached from ${answer.detached.join(", ")}; the apps run on.`
@@ -548,6 +569,31 @@ async function answerFor(
 		case "run":
 			throw new Error(`${params.action} is answered before it gets here`);
 	}
+}
+
+/**
+ * Attaches the debugger to the project's browser, starting it unseen if it does not run: js-debug maps its scripts to
+ * the front end's folder through their source maps, so probes on its source files apply.
+ */
+async function attachBrowser(params: DebugParams, ctx: ExtensionContext, ask: Ask): Promise<string> {
+	const { folder } = await openProjectBrowser(ctx.cwd, () => {});
+	const root = workspaceFor(ctx.cwd).root;
+	const mapping = await sourceMapping(root, params.root ? resolve(ctx.cwd, params.root) : undefined);
+	const answer = await ask<{ attachment: DebugAttachment; marks: number }>({
+		browser: {
+			dir: folder.dir,
+			record: folder.record,
+			webRoot: mapping.webRoot,
+			sourceMapPathOverrides: mapping.sourceMapPathOverrides,
+		},
+	});
+	const shown = (folder: string) => relative(ctx.cwd, folder) || ".";
+	const marks = answer.marks > 0 ? `; its ${answer.marks} probes and pauses apply` : "";
+	const others =
+		mapping.others.length > 0
+			? ` The checkout's other front ends are in ${mapping.others.map(shown).join(", ")}; attach with root to map to one.`
+			: "";
+	return `${attachmentText(answer.attachment)}${marks}. Its pages' scripts map to ${shown(mapping.webRoot)} through their source maps; it stays attached as the browser is shown or hidden, until you detach.${others}`;
 }
 
 /** A message of the debugger's in the transcript: one line, with what it recorded when you expand tool output. */

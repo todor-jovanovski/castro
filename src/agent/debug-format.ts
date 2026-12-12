@@ -69,7 +69,7 @@ export interface RunFollowed {
 
 export interface DebugTarget {
 	pid: number;
-	kind: "dotnet" | "node";
+	kind: "dotnet" | "node" | "browser";
 	state: "attaching" | "attached" | "failed" | "ended";
 	error?: string;
 }
@@ -117,7 +117,7 @@ export interface FormatContext {
 }
 
 const LINE_CHARS = 1000;
-const KINDS = { dotnet: ".NET", node: "Node" } as const;
+const KINDS = { dotnet: ".NET", node: "Node", browser: "Chrome" } as const;
 /** Types every value of its kind has, which say nothing. */
 const PLAIN_TYPES = new Set(["Object", "object", "Array", "array"]);
 

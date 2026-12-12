@@ -46,8 +46,10 @@ local function shown(variable)
   if (variable.name or ""):match("^%[%[") then return false end
   -- Functions, which say nothing of what the code did.
   if variable.type == "function" or variable.type == "Function" then return false end
-  -- JavaScript's this outside a method, as in a plain function.
-  if variable.name == "this" and (variable.type == "global" or variable.value == "undefined") then return false end
+  -- JavaScript's this outside a method, as in a plain function: Node's global object, or the browser's window.
+  if variable.name == "this" and (variable.type == "global" or variable.value == "undefined" or variable.value == "Window") then
+    return false
+  end
   return true
 end
 

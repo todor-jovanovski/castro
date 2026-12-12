@@ -1,0 +1,10 @@
+{
+	"name": "cart",
+	"private": true,
+	"scripts": {
+		"dev": "vite"
+	},
+	"devDependencies": {
+		"vite": "*"
+	}
+}
