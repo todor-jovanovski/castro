@@ -310,6 +310,18 @@ describe("the debugger, on a Node app", () => {
 					await new Promise((resolve) => setTimeout(resolve, 200));
 				}
 				expect(yours).toMatchObject({ place: { line: app.line(text) } });
+				// Until nvim-dap has a stop's stack, its frames are the last stop's, or none; the agent never takes them.
+				await editor.request("nvim_exec_lua", [
+					"local function stale(session) if session.stopped_thread_id then session.current_frame = { id = -1, name = 'stale', line = 1, source = { path = '/stale.js' } } session.threads[session.stopped_thread_id].frames = { session.current_frame } end for _, child in pairs(session.children or {}) do stale(child) end end for _, session in pairs(require('dap').sessions()) do stale(session) end",
+					[],
+				]);
+				const listed = await agent.debug<DebugList>({ action: "list" });
+				expect(listed.stops).toEqual([
+					expect.objectContaining({
+						reason: "yours",
+						place: expect.objectContaining({ path: app.file, line: app.line(text) }),
+					}),
+				]);
 				// Your condition held where the app stopped, and the probe recorded that hit too.
 				const inspected = await agent.debug<{ values: { name: string; value: string }[] }>({
 					action: "inspect",
