@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: steps 1 to 4, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built; step 5 is next.
+Status: steps 1 to 4, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built, and so is experiment 5; step 5 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -199,9 +199,9 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 
 ## 5. Phone apps
 
-- Experiment 5 comes first: debugging the work MAUI app with .NET Meteor's debugger on the runtime the app uses, CoreCLR from .NET 11 or Mono before it.
-  The work app is on .NET 10, so the experiment debugs Mono, on an Android emulator, which is enough for it.
-  Where it works, MAUI apps take probes through the `debug` tool; otherwise MAUI debugging is recorded as unsupported for now, and driving the app and reading its logs still work.
+- Experiment 5 came first, and is done, as the specification's [findings](SPEC.md#findings) have it: .NET Meteor 6.2.8's debugger debugs the work MAUI app, which is on .NET 10 and so on Mono, on an Android emulator, so MAUI apps take probes through the `debug` tool.
+  Meteor itself only starts an app under the debugger, and ends it on detach; Mono's deferred agent lets a debugger attach to a running app, as with every other run, but needs a build of Meteor's debugger with an attach request and two small fixes.
+  Which of the two phone runs use is settled as step 5 is planned.
 - A project whose target frameworks include `-android` or `-ios` gets a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs and opens the app with `dotnet build -t:Run`, on the device the run file's `device` names, or else the one running.
 - Android goes through adb, from the Android SDK MAUI already uses; iOS through Xcode's `simctl` for simulators and `devicectl` for iPhones, with AXe, pinned in the tool lockfile, for the screen on both.
   AXe is GPL-3.0, so Castro runs it as a program of its own and includes none of its code.

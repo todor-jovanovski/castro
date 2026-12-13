@@ -1,0 +1,23 @@
+diff --git a/Mono.Debugging.Soft/SoftDebuggerSession.cs b/Mono.Debugging.Soft/SoftDebuggerSession.cs
+index ab32c86..e1ba1d9 100644
+--- a/Mono.Debugging.Soft/SoftDebuggerSession.cs
++++ b/Mono.Debugging.Soft/SoftDebuggerSession.cs
+@@ -2373,11 +2373,16 @@ namespace Mono.Debugging.Soft
+ 
+ 		void HandleVMStartEvents (VMStartEvent[] events)
+ 		{
+-			var thread = events [0].Thread;
++			// An agent attached to later (server=y,suspend=n) names the main thread, which .NET for Android has not set.
++			ThreadMirror thread = null;
++			try {
++				thread = events [0].Thread;
++			} catch (ObjectCollectedException) {
++			}
+ 			if (events.Length > 1)
+ 				throw new InvalidOperationException ("Simultaneous VMStartEvents");
+ 
+-			OnStarted (new ThreadInfo (0, GetId (thread), GetThreadName (thread), null));
++			OnStarted (thread == null ? null : new ThreadInfo (0, GetId (thread), GetThreadName (thread), null));
+ 			//HACK: 2.6.1 VM doesn't emit type load event, so work around it
+ 			var t = vm.RootDomain.Corlib.GetType ("System.Exception", false, false);
+ 			if (t != null) {
