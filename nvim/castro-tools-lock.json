@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-12-savory-earth",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-12-savory-earth/registry.json.zip",
-		"sha256": "41102ad94f5f7d55e1be2add465e098352f25b34f4fd3c30007b06158b175c24"
+		"tag": "2026-12-13-sleepy-rule",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-13-sleepy-rule/registry.json.zip",
+		"sha256": "c04e23d0b7e1cea34dc767f1c7946adecfdb830c091eacec46d1fdfbe214ea83"
 	},
 	"tools": {
 		"roslyn-language-server": {
