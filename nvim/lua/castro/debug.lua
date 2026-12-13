@@ -1167,11 +1167,14 @@ local function wrap_session()
   end
 
   local handle_body = Session.handle_body
+  -- nvim-dap's log, where it logs each message it takes, so :DapShowLog shows those Castro takes before it too.
+  local dap_log = require("dap.log").create_logger("dap.log")
   function Session:handle_body(body)
     local ok, decoded = pcall(vim.json.decode, body, { luanil = { object = true } })
     if not ok or type(decoded) ~= "table" then return handle_body(self, body) end
     local state = states[self]
     if decoded.request_seq and state and state.private[decoded.request_seq] then
+      dap_log:debug(self.id, decoded)
       local seq = decoded.request_seq
       state.private[seq] = nil
       local callback = self.message_callbacks[seq]
@@ -1185,6 +1188,7 @@ local function wrap_session()
       return
     end
     if decoded.type == "event" and decoded.event == "stopped" and type(decoded.body) == "table" then
+      dap_log:debug(self.id, decoded, "before Castro decides who takes the stop")
       local passed = false
       local function pass_on(with_changes)
         if passed or self.closed then return end
@@ -1198,11 +1202,15 @@ local function wrap_session()
       end
       return
     end
-    if decoded.type == "request" and decoded.command == "runInTerminal" and command_terminal(self, decoded) then return end
+    if decoded.type == "request" and decoded.command == "runInTerminal" and command_terminal(self, decoded) then
+      dap_log:debug(self.id, decoded, "run in a command's terminal")
+      return
+    end
     if decoded.type == "event" and decoded.event == "continued" and state and type(decoded.body) == "table" then
       local thread = decoded.body.threadId
       if thread and state.swallow[thread] then
         state.swallow[thread] = nil
+        dap_log:debug(self.id, decoded, "after a probe's hit, which nvim-dap never hears of")
         return
       end
     end

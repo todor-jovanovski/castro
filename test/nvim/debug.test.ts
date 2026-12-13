@@ -45,9 +45,34 @@ interface App {
 	line(text: string): number;
 }
 
+/**
+ * The end of nvim-dap's log, without the apps' output: the debug adapters' messages, those Castro takes first among
+ * them, and Castro's requests.
+ */
+function dapLogEnd(path: string): string {
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		return `no log: ${(error as Error).message}`;
+	}
+	const entries = text.split(/\n(?=\[[A-Z]+\] )/).map((entry) => entry.replace(/\s+/g, " ").slice(0, 600));
+	const output = entries.filter((entry) => entry.includes('event = "output"'));
+	const rest = entries.filter((entry) => !entry.includes('event = "output"'));
+	return [`${output.length} output events, the last: ${output.at(-1) ?? "none"}`, ...rest.slice(-40)]
+		.join("\n")
+		.slice(-12_000);
+}
+
 const test = base.extend<{ agent: DebugAgent }>({
 	agent: async ({ editorServer }, use) => {
 		editorServer.recordAsWorkspaceEditorServer();
+		const connection = await editorServer.connect();
+		const dapLog = await connection.request<string>("nvim_exec_lua", [
+			"require('dap.log').set_level('DEBUG') return require('dap.log').create_logger('dap.log'):get_path()",
+			[],
+		]);
+		await connection.close();
 		const events: DebugEvent[] = [];
 		const link = new EditorLink({
 			workspace: editorServer.workspace,
@@ -75,7 +100,7 @@ const test = base.extend<{ agent: DebugAgent }>({
 							.request("debug", { action: "list", owner: SESSION })
 							.catch((error: Error) => error.message);
 						throw new Error(
-							`${found.length} of ${count} events after ${ms} ms: ${JSON.stringify(events).slice(0, 2000)}\nThe debugger: ${JSON.stringify(list).slice(0, 4000)}`,
+							`${found.length} of ${count} events after ${ms} ms: ${JSON.stringify(events).slice(0, 2000)}\nThe debugger: ${JSON.stringify(list).slice(0, 4000)}\nnvim-dap's log:\n${dapLogEnd(dapLog)}`,
 						);
 					}
 					await new Promise((resolve) => setTimeout(resolve, 100));
