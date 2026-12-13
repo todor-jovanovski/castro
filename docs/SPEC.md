@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's step 1, runs, is built, as the [Phase 4 plan](phase-4-plan.md) describes, and experiment 5 runs within the phase.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's first four steps, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built, as the [Phase 4 plan](phase-4-plan.md) describes, and experiment 5, run within the phase, is done.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -704,7 +704,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ## Risks
 
 - Debugging MAUI apps on Android and iOS relies on community debuggers that are much rougher than Rider's.
-  Prove it on a work app before relying on it.
+  Experiment 5 proved .NET Meteor 6.2.8's on a work app on Android; iOS goes through the same debugger and is unproven in Castro, and an app that moves to CoreCLR, the runtime from .NET 11 on, needs Meteor's later debugger.
 - Using Claude subscription logins outside Claude Code, and switching between several subscriptions at the same provider, may breach the providers' terms.
   Castro only switches when you ask.
 
@@ -716,7 +716,7 @@ Each phase ends with its tests passing at every level it touches.
 ### Phase 0: prove the risky assumptions
 
 Short, throwaway experiments; each records its finding in this specification or an ADR.
-Their code lived in `experiments/` until Phase 1 replaced it, and stays in the repository's history up to commit `82591eb`; experiment 5's lives there while it runs.
+Their code lived in `experiments/` until Phase 1 replaced it, and stays in the repository's history up to commit `82591eb`; experiment 5's lives there until Phase 4's step 5 replaces it.
 
 1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
    If they do not, the starter keymap moves to Ctrl+Alt shortcuts.
@@ -981,6 +981,36 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
   The queue now also runs after each CI run on the repository's own branches, and waits for a pull request that passed to merge itself, so it moves on without the schedule.
 - The release of 0.4.0 took four attempts of its run, since GitHub cancelled its end-to-end job three times because no Apple silicon runner took it ([actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)), and nothing ran a release's jobs again, so it waited unpublished until someone did; the same left `main`'s CI failed the next day, which `npm run release` refuses.
   GitHub says so only in the job's annotation, "The job was not acquired by Runner of type hosted even after multiple attempts", on a job with no runner and no step, which tells it from a job that timed out or that someone cancelled; the merge queue now runs such jobs again after each release and CI run, for the last release and `main`'s last CI run as for pull requests, whose cancelled jobs it ran again before whatever had cancelled them.
+
+Experiment 5 is done, run within Phase 4, on .NET Meteor 6.2.8, the .NET 10 SDK with .NET for Android 36.1.2 and its Mono 10.0.1, and an Android 15 emulator on Apple silicon, with a work MAUI app on .NET 10 and a new MAUI app ([experiments/05-maui](../experiments/05-maui/)).
+Meteor 10 and later debug CoreCLR alone, and MAUI apps on Android and iOS run on Mono until .NET 11, so the debugger is 6.2.8, the last release with Mono; its debug adapter runs on any .NET from 6 on.
+
+- Meteor's debug adapter debugs the work app as it starts it: it installed and started the 24 MB app in 6.3 s and was connected 2.5 s later, and a breakpoint in `MauiProgram`, the app's first code, was hit 1.1 s after the breakpoints were sent, with its locals and their members read.
+  On the new app, expressions evaluate too, and a probe's cycle, reading the stack, the locals, an object's members and an expression, then continuing, takes 10 to 40 ms; a timer's next hit came 9 ms later than its 200 ms.
+  The first hit's reading takes 350 to 450 ms, as Mono loads what the values need.
+- Meteor only launches: it installs the app, sets the system property `debug.mono.connect`, forwards the port with adb and starts the app, whose Mono listens for a debugger for 2 s as it starts and runs without one after; it has no attach request.
+- Meteor does not claim `configurationDone`, and a client that sends it anyway ends the adapter with a fatal error; nvim-dap sends it only when claimed.
+- Meteor's disconnect ends the app whatever the client asks, since it disposes Mono.Debugging's session, which sends `VM.Exit`.
+- Meteor leaves `debug.mono.connect` set, so every later start of a Debug app on that device waits 2 s for a debugger, 3.4 s rather than 1.5 s for the new app, until the property is cleared.
+- Meteor sends the whole device's logcat as its output, thousands of lines from every app.
+- Mono's debugger agent also has a deferred mode, `server=y,suspend=n`, in which it listens for a debugger all along, takes one at any time, and takes one again after a detach.
+  .NET for Android starts a Debug app's agent so when, as the app starts, the system property `debug.mono.extra` asks for an agent that listens, as `debug=127.0.0.1:<port>,server=y,timeout=<time>`, and `debug.mono.env` adds `MONO_SDB_ENV_OPTIONS=suspend=n` to the app's environment.
+  The work app, started so, took a debugger 20 s later: a breakpoint on its activity's `OnResume` was bound at once and hit as the app came back from the background, with its locals read, and after the detach the app ran on and took a debugger again.
+  A breakpoint in a type not yet loaded bound as it loaded.
+  Starting with the agent costs the new app about 170 ms, 1.64 s rather than 1.47 s.
+- Attaching so needs a client that connects to the agent plainly, as Mono.Debugging.Soft's `SoftDebuggerConnectArgs` does, rather than as Meteor does, sending first the `start debugger: sdb` that `debug.mono.connect` expects.
+  The fork of Mono.Debugging.Soft that Meteor 6.2.8 builds on fails on the start event of an agent attached to later, which names the main thread, one .NET for Android never sets; a five-line patch skips that thread, and the thread start events the agent replays on attach fail the same way, without harm.
+- `dotnet build -t:Run` clears `debug.mono.extra` before it starts the app.
+  With `-p:AndroidAttachDebugger=true` it sets it for an agent that listens, but starts the app with `am start -D`, which makes Android hold the app for a Java debugger; that state outlived the run and held the work app's later starts until `am clear-debug-app`.
+  An app to attach to later is installed with `dotnet build -t:Install` and started with `am start` once the properties are set.
+- The agent's port is the device's, shared by every app: a second app given the same port runs without a debugger, its agent logging "Invalid listening socket", and a client on that port reaches the first app instead.
+  Each app needs a port of its own, and a listener is the app's when `/proc/net/tcp` gives it the app's user id.
+
+What follows from them:
+
+- MAUI apps on Android take probes through the `debug` tool, with Meteor 6.2.8's debugger, rather than MAUI debugging being recorded as unsupported.
+- How a phone run takes the debugger is step 5's to settle: Meteor as it is starts the app under the debugger and ends it on detach, while attaching to a running app, as Castro does with every other run, needs the deferred agent and a build of Meteor's debugger, which is MIT-licensed, with an attach request that connects plainly, the start event's patch, and a detach that leaves the app running.
+- Castro clears what a debug session leaves on a device, such as `debug.mono.connect`, and gives each app's agent a port of its own.
 
 ### Phase 1: a skeleton for daily use
 
