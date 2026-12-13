@@ -553,12 +553,12 @@ describe("editor servers", () => {
 
 	test("are never doubled when one does not answer: the command says so", async ({ sandbox }) => {
 		const workspace = workspaceOf(sandbox.workspace, sandbox.home);
-		const runtime = sandbox.runtime({ claimTimeoutMs: 1000 });
-		const record = await ensureEditorServer(workspace, runtime);
+		// Started with the usual wait for its first claim, which a busy machine's new Neovim may take over a second to answer.
+		const record = await ensureEditorServer(workspace, sandbox.runtime());
 		const editor = await connect(record);
 		// Busy for three seconds without running its event loop.
 		editor.notify("nvim_exec_lua", ["local start = vim.uv.hrtime() while vim.uv.hrtime() - start < 3e9 do end", []]);
-		await expect(ensureEditorServer(workspace, runtime)).rejects.toThrow(
+		await expect(ensureEditorServer(workspace, sandbox.runtime({ claimTimeoutMs: 1000 }))).rejects.toThrow(
 			`The editor server for ${workspace.root}, pid ${record.pid}, has not answered for 1 s; it may be busy`,
 		);
 		expect(liveEditorServers(sandbox.home)).toEqual([record]);

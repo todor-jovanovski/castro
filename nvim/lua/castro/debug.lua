@@ -37,6 +37,8 @@ local APP_WAIT_MS = 120000
 local ATTACH_MS = 30000
 --- How long a step waits for the app to stop again before it answers that the app runs on.
 local STEP_MS = 10000
+--- How long list waits for the stack of an app stopped for you, as when its debug adapter has stopped answering.
+local LIST_FRAMES_MS = 2000
 local WATCH_MS = 1000
 --- How often an attachment looks for new processes of its run, in watch ticks.
 local SCAN_TICKS = 3
@@ -1165,11 +1167,14 @@ local function wrap_session()
   end
 
   local handle_body = Session.handle_body
+  -- nvim-dap's log, where it logs each message it takes, so :DapShowLog shows those Castro takes before it too.
+  local dap_log = require("dap.log").create_logger("dap.log")
   function Session:handle_body(body)
     local ok, decoded = pcall(vim.json.decode, body, { luanil = { object = true } })
     if not ok or type(decoded) ~= "table" then return handle_body(self, body) end
     local state = states[self]
     if decoded.request_seq and state and state.private[decoded.request_seq] then
+      dap_log:debug(self.id, decoded)
       local seq = decoded.request_seq
       state.private[seq] = nil
       local callback = self.message_callbacks[seq]
@@ -1183,6 +1188,7 @@ local function wrap_session()
       return
     end
     if decoded.type == "event" and decoded.event == "stopped" and type(decoded.body) == "table" then
+      dap_log:debug(self.id, decoded, "before Castro decides who takes the stop")
       local passed = false
       local function pass_on(with_changes)
         if passed or self.closed then return end
@@ -1196,11 +1202,15 @@ local function wrap_session()
       end
       return
     end
-    if decoded.type == "request" and decoded.command == "runInTerminal" and command_terminal(self, decoded) then return end
+    if decoded.type == "request" and decoded.command == "runInTerminal" and command_terminal(self, decoded) then
+      dap_log:debug(self.id, decoded, "run in a command's terminal")
+      return
+    end
     if decoded.type == "event" and decoded.event == "continued" and state and type(decoded.body) == "table" then
       local thread = decoded.body.threadId
       if thread and state.swallow[thread] then
         state.swallow[thread] = nil
+        dap_log:debug(self.id, decoded, "after a probe's hit, which nvim-dap never hears of")
         return
       end
     end
@@ -1354,14 +1364,9 @@ local function stopped_app(owner)
         others = others or { session, state.stopped }
       end
     elseif session.stopped_thread_id then
-      local thread = session.threads[session.stopped_thread_id]
-      local frames = vim.tbl_map(
-        function(frame)
-          return { id = frame.id, name = frame.name, path = frame.source and frame.source.path, line = frame.line }
-        end,
-        thread and thread.frames or {}
-      )
-      yours = yours or { session, { thread = session.stopped_thread_id, frames = frames, reason = "yours" } }
+      -- No frames: nvim-dap sets the stopped thread before it asks for the stack, so the thread's frames may still be
+      -- the last stop's, and inspect asks the adapter for this stop's.
+      yours = yours or { session, { thread = session.stopped_thread_id, frames = {}, reason = "yours" } }
     end
   end)
   local found = mine or others or yours
@@ -1588,7 +1593,30 @@ local function list(job, params)
       })
     end
   end
+  local recording = {}
+  for owner, recorder in pairs(recorders) do
+    table.insert(recording, { owner = owner, mode = recorder.mode, count = recorder.count, recorded = recorder.recorded })
+  end
   local stops = {}
+  local function finish()
+    if job.done() then return end
+    job.finish({
+      result = {
+        attachments = attached,
+        marks = vim.tbl_map(describe_mark, marks.all()),
+        breakpoints = yours,
+        stops = stops,
+        exceptions = recording,
+        commands = running,
+      },
+    })
+  end
+  -- One for the sessions, and one for each stack asked for; the answers may come at once, as from an ended session.
+  local pending = 1
+  local function settle()
+    pending = pending - 1
+    if pending == 0 then finish() end
+  end
   each_session(function(session)
     local state = states[session]
     if session.closed then return end
@@ -1597,24 +1625,20 @@ local function list(job, params)
       local frame = own_frame(stop.frames)
       table.insert(stops, { app = app_name(session), owner = stop.owner, reason = stop.reason, place = { path = frame.path, line = frame.line, name = frame.name } })
     elseif session.stopped_thread_id then
-      local frame = session.current_frame or {}
-      table.insert(stops, { app = app_name(session), reason = "yours", place = { path = frame.source and frame.source.path, line = frame.line, name = frame.name } })
+      -- Asked of the adapter, since nvim-dap sets the stopped thread before it asks for the stack: until it has it, its
+      -- current frame is the last stop's, or none.
+      local yours_stop = { app = app_name(session), reason = "yours", place = vim.empty_dict() }
+      table.insert(stops, yours_stop)
+      pending = pending + 1
+      values.frames(private(session), session.stopped_thread_id, function(frames)
+        local frame = frames and own_frame(frames)
+        if frame then yours_stop.place = { path = frame.path, line = frame.line, name = frame.name } end
+        settle()
+      end)
     end
   end)
-  local recording = {}
-  for owner, recorder in pairs(recorders) do
-    table.insert(recording, { owner = owner, mode = recorder.mode, count = recorder.count, recorded = recorder.recorded })
-  end
-  job.finish({
-    result = {
-      attachments = attached,
-      marks = vim.tbl_map(describe_mark, marks.all()),
-      breakpoints = yours,
-      stops = stops,
-      exceptions = recording,
-      commands = running,
-    },
-  })
+  settle()
+  if not job.done() then vim.defer_fn(finish, LIST_FRAMES_MS) end
 end
 
 ---@param job castro.DebugJob

@@ -55,10 +55,16 @@ function herdrProgram(): string {
 	return found;
 }
 
+/**
+ * How long an install may take before a test calls it a hang: on CI's Intel Macs, with every test file running at
+ * once, one has taken over two minutes.
+ */
+const INSTALL_MS = 180_000;
+
 /** Installs the built package as you first would, by running it from its folder. */
 async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {
 	await seedEditorPlugins(sandbox.home, from);
-	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: 120_000 });
+	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: INSTALL_MS });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
 }
@@ -71,7 +77,7 @@ async function installOtherBuild(sandbox: CastroSandbox, env: Record<string, str
 	manifest.castro.build = `${build}.other`;
 	writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
 	await seedEditorPlugins(sandbox.home, other);
-	const result = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: 120_000 });
+	const result = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: INSTALL_MS });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
 }
@@ -84,8 +90,8 @@ async function eventually(check: () => boolean, what: string, ms = 30_000): Prom
 	}
 }
 
-// Each test installs, which may take up to 120 s when every test file runs at once, and may run one more step as long.
-describe.concurrent("castro update --from", { timeout: 240_000 }, () => {
+// Each test installs once or twice, and runs a few steps beside.
+describe.concurrent("castro update --from", { timeout: 2 * INSTALL_MS + 120_000 }, () => {
 	test("installs a build that runs on its own Node, whatever node the PATH has, with its own Neovim", async ({
 		sandbox,
 	}) => {
