@@ -1,5 +1,5 @@
 // npm run lock-tools: writes nvim/castro-tools-lock.json (ADR-0018) with
-//   - every tool in build/tool-sources.ts at its newest release, each file it downloads with its SHA-256 for both
+//   - every tool in build/tool-sources.ts at its newest release, or the release it names, each file it downloads with its SHA-256 for both
 //     Macs, a Mac the newest release has no build for taking the newest that has one, and npm tools with the lockfile
 //     npm writes for them
 //   - every Tree-sitter parser the pinned nvim-treesitter knows by revision, with the SHA-256 of its source archive
@@ -99,7 +99,7 @@ async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 	if (source.kind === "npm") return lockNpm(name, source.package, source.commands);
 	if (source.kind === "chrome-for-testing") return lockChromeForTesting(source.roots, source.commands);
 	if (source.kind === "github") {
-		const latest = await githubRelease(source.repository, "latest");
+		const latest = await githubRelease(source.repository, source.release ? `tags/${source.release}` : "latest");
 		const version = (release: GitHubRelease) => release.tag_name.replace(/^v/, "");
 		const tagged = (text: string, release: GitHubRelease) => text.replaceAll("{tag}", release.tag_name);
 		let earlier: GitHubRelease[] | undefined;
@@ -119,7 +119,13 @@ async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 				...(release === latest ? {} : { version: version(release) }),
 			};
 		}
-		return { source: "archive", version: version(latest), commands: source.commands, files };
+		return {
+			source: "archive",
+			version: version(latest),
+			commands: source.commands,
+			files,
+			...(source.overlay ? { overlay: source.overlay } : {}),
+		};
 	}
 	const versions = (await getJson(`https://api.nuget.org/v3-flatcontainer/${source.id}/index.json`)) as {
 		versions: string[];

@@ -2,13 +2,18 @@
 // says, checked against its hash, and installed into ~/.castro/tools/<name>@<version>+<hash> in staging first, under
 // a lock, so two editor servers never install the same tool twice and a folder there is always a complete install.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	closeSync,
+	constants,
+	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
+	readFileSync,
 	readSync,
 	renameSync,
 	rmSync,
@@ -23,18 +28,30 @@ import { makeStagingFolder } from "./staging.ts";
 export interface ToolInstaller {
 	/** ~/.castro/tools. */
 	toolsDir: string;
+	/** The installed version's folder, which holds the files a tool's overlay names. */
+	configHome?: string;
 	/** Castro's own Node, whose npm installs npm tools. */
 	node: string;
 	platform?: Platform;
 	log?: (line: string) => void;
 }
 
-/** Installs a locked tool unless it is installed, and returns its folder. */
+/**
+ * Installs a locked tool unless it is installed, and returns its folder: with an overlay, a copy of the tool's own
+ * folder with the overlay's files over it, one for each version of those files.
+ */
 export async function ensureTool(installer: ToolInstaller, name: string, tool: LockedTool): Promise<string> {
-	const folder = join(installer.toolsDir, toolFolderName(name, tool));
+	const folder = await ensureLockedTool(installer, name, tool);
+	if (tool.source !== "archive" || !tool.overlay) return folder;
+	if (!installer.configHome) throw new Error(`${name} needs the files of Castro's package that go over it`);
+	return ensureOverlaid(installer.toolsDir, folder, join(installer.configHome, tool.overlay));
+}
+
+/** Runs fn under the lock of a folder of toolsDir to make the folder, unless it is there, and returns the folder. */
+async function underLock(toolsDir: string, folder: string, fn: () => Promise<void>): Promise<string> {
 	if (existsSync(folder)) return folder;
-	mkdirSync(installer.toolsDir, { recursive: true });
-	const release = await lock(installer.toolsDir, {
+	mkdirSync(toolsDir, { recursive: true });
+	const release = await lock(toolsDir, {
 		lockfilePath: `${folder}.lock`,
 		// The lock is kept fresh from the event loop, which extracting an archive blocks for a few seconds.
 		stale: 60_000,
@@ -42,7 +59,36 @@ export async function ensureTool(installer: ToolInstaller, name: string, tool: L
 		retries: { retries: 3000, minTimeout: 200, maxTimeout: 1000 },
 	});
 	try {
-		if (existsSync(folder)) return folder;
+		if (!existsSync(folder)) await fn();
+		return folder;
+	} finally {
+		await release();
+	}
+}
+
+/** A copy of a tool's folder with an overlay's files over it, named after the tool's and a hash of those files. */
+function ensureOverlaid(toolsDir: string, base: string, overlay: string): Promise<string> {
+	const files = readdirSync(overlay).sort();
+	const hash = createHash("sha256");
+	for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(overlay, file)));
+	const folder = `${base}+${hash.digest("hex").slice(0, 8)}`;
+	return underLock(toolsDir, folder, async () => {
+		const staging = makeStagingFolder(toolsDir);
+		try {
+			const copy = join(staging, "tool");
+			// A clone where the file system can make one (APFS), and a copy elsewhere.
+			cpSync(base, copy, { recursive: true, mode: constants.COPYFILE_FICLONE });
+			for (const file of files) copyFileSync(join(overlay, file), join(copy, file));
+			renameSync(copy, folder);
+		} finally {
+			rmSync(staging, { recursive: true, force: true });
+		}
+	});
+}
+
+function ensureLockedTool(installer: ToolInstaller, name: string, tool: LockedTool): Promise<string> {
+	const folder = join(installer.toolsDir, toolFolderName(name, tool));
+	return underLock(installer.toolsDir, folder, async () => {
 		const platform = installer.platform ?? currentPlatform();
 		const version = toolVersion(tool, platform);
 		installer.log?.(`Installing ${name} ${version}`);
@@ -61,10 +107,7 @@ export async function ensureTool(installer: ToolInstaller, name: string, tool: L
 		} finally {
 			rmSync(staging, { recursive: true, force: true });
 		}
-		return folder;
-	} finally {
-		await release();
-	}
+	});
 }
 
 async function installArchive(tool: ArchiveTool, staging: string, platform: Platform): Promise<string> {

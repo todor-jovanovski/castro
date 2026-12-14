@@ -277,6 +277,14 @@ _Avoid_: debug run (a run is a started run configuration)
 The Chrome Castro runs for a project, with a profile of its own in the project's Castro folder, unseen unless shown, which the agent drives with its ui tool and the debugger attaches to.
 _Avoid_: headless browser, test browser, your browser (your own Chrome is another)
 
+**Device**:
+An Android emulator or phone, or an iOS simulator or iPhone, that a phone app runs on and the agent drives with its ui tool.
+_Avoid_: target (a debugger's target is a process), phone (when an emulator or simulator is meant too)
+
+**Phone run**:
+A run of a MAUI app on a device, which builds, installs and starts the app there and lasts as long as it runs.
+_Avoid_: deployment, launch
+
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
 _Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)

@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's first four steps, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built, as the [Phase 4 plan](phase-4-plan.md) describes, and experiment 5, run within the phase, is done.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's first five steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, and phone apps, are built, as the [Phase 4 plan](phase-4-plan.md) describes, after experiment 5, run within the phase.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -408,8 +408,9 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   Every agent of the project shares it, each in a tab of its own, and the last agent that used it stops it as it quits.
 - An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full.
   The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps, mapped to the folder of the front end's dev server.
-- Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; the agent installs and opens the app, opens its deep links, and reads its log, and a phone reaches runs on the Mac through `adb reverse`.
-- MAUI projects have a run configuration per phone platform, for the device the run file names or the one running.
+- Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; with a device named, the `ui` tool lists and starts devices, starts the app and opens its deep links, reads the screen as elements with references and acts on them, takes screenshots and reads the app's log, and a phone reaches the project's runs on the Mac through `adb reverse`.
+  The phone part of `ui` is offered only in projects that have a phone app.
+- MAUI projects have a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs, starts and follows the app on the device the run file's `device` names or the one running, its log in the run's pane; the debugger attaches to it as to any run, on Android while the app runs, and on an iOS simulator by starting it again for the debugger.
 
 ## Background commands
 
@@ -704,7 +705,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 ## Risks
 
 - Debugging MAUI apps on Android and iOS relies on community debuggers that are much rougher than Rider's.
-  Experiment 5 proved .NET Meteor 6.2.8's on a work app on Android; iOS goes through the same debugger and is unproven in Castro, and an app that moves to CoreCLR, the runtime from .NET 11 on, needs Meteor's later debugger.
+  Experiment 5 proved .NET Meteor 6.2.8's on a work app on Android, and Castro's build of it debugs MAUI apps on Android and iOS simulators; an iPhone's is not built yet, and an app that moves to CoreCLR, the runtime from .NET 11 on, needs Meteor's later debugger.
 - Using Claude subscription logins outside Claude Code, and switching between several subscriptions at the same provider, may breach the providers' terms.
   Castro only switches when you ask.
 
@@ -716,7 +717,7 @@ Each phase ends with its tests passing at every level it touches.
 ### Phase 0: prove the risky assumptions
 
 Short, throwaway experiments; each records its finding in this specification or an ADR.
-Their code lived in `experiments/` until Phase 1 replaced it, and stays in the repository's history up to commit `82591eb`; experiment 5's lives there until Phase 4's step 5 replaces it.
+Their code lived in `experiments/` until Phase 1 replaced it, and stays in the repository's history up to commit `82591eb`; experiment 5's, until Phase 4's step 5 replaced it, from commit `0709e91`.
 
 1. Cmd shortcuts reach Neovim (attached with `--remote-ui`) and pi through WezTerm, with the Kitty keyboard protocol on, and herdr.
    If they do not, the starter keymap moves to Ctrl+Alt shortcuts.
@@ -982,7 +983,7 @@ The eighth milestone, releases and upgrades, found more, on GitHub's macOS 15 ru
 - The release of 0.4.0 took four attempts of its run, since GitHub cancelled its end-to-end job three times because no Apple silicon runner took it ([actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)), and nothing ran a release's jobs again, so it waited unpublished until someone did; the same left `main`'s CI failed the next day, which `npm run release` refuses.
   GitHub says so only in the job's annotation, "The job was not acquired by Runner of type hosted even after multiple attempts", on a job with no runner and no step, which tells it from a job that timed out or that someone cancelled; the merge queue now runs such jobs again after each release and CI run, for the last release and `main`'s last CI run as for pull requests, whose cancelled jobs it ran again before whatever had cancelled them.
 
-Experiment 5 is done, run within Phase 4, on .NET Meteor 6.2.8, the .NET 10 SDK with .NET for Android 36.1.2 and its Mono 10.0.1, and an Android 15 emulator on Apple silicon, with a work MAUI app on .NET 10 and a new MAUI app ([experiments/05-maui](../experiments/05-maui/)).
+Experiment 5 is done, run within Phase 4, on .NET Meteor 6.2.8, the .NET 10 SDK with .NET for Android 36.1.2 and its Mono 10.0.1, and an Android 15 emulator on Apple silicon, with a work MAUI app on .NET 10 and a new MAUI app; its code is in the repository's history from commit `0709e91` until Phase 4's step 5 replaced it.
 Meteor 10 and later debug CoreCLR alone, and MAUI apps on Android and iOS run on Mono until .NET 11, so the debugger is 6.2.8, the last release with Mono; its debug adapter runs on any .NET from 6 on.
 
 - Meteor's debug adapter debugs the work app as it starts it: it installed and started the 24 MB app in 6.3 s and was connected 2.5 s later, and a breakpoint in `MauiProgram`, the app's first code, was hit 1.1 s after the breakpoints were sent, with its locals and their members read.
@@ -1009,7 +1010,7 @@ Meteor 10 and later debug CoreCLR alone, and MAUI apps on Android and iOS run on
 What follows from them:
 
 - MAUI apps on Android take probes through the `debug` tool, with Meteor 6.2.8's debugger, rather than MAUI debugging being recorded as unsupported.
-- How a phone run takes the debugger is step 5's to settle: Meteor as it is starts the app under the debugger and ends it on detach, while attaching to a running app, as Castro does with every other run, needs the deferred agent and a build of Meteor's debugger, which is MIT-licensed, with an attach request that connects plainly, the start event's patch, and a detach that leaves the app running.
+- A phone run takes the debugger as every other run does, as step 5 settled: the app starts with the deferred agent, and Castro's build of Meteor's debugger, which is MIT-licensed, attaches with an attach request that connects plainly, the start event's patch, and a detach that leaves the app running; Meteor as it is starts the app under the debugger and ends it on detach.
 - Castro clears what a debug session leaves on a device, such as `debug.mono.connect`, and gives each app's agent a port of its own.
 
 ### Phase 1: a skeleton for daily use

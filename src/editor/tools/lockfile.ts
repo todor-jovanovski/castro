@@ -11,10 +11,13 @@ export interface PinnedFile {
 	sha256: string;
 }
 
-/** A program a tool provides, by its path in the tool's folder; Node programs run on Castro's own Node. */
+/**
+ * A program a tool provides, by its path in the tool's folder; Node programs run on Castro's own Node, and .NET
+ * assemblies on your dotnet.
+ */
 export interface ToolCommand {
 	path: string;
-	runtime?: "node";
+	runtime?: "node" | "dotnet";
 }
 
 /** An archive, or a single gzipped program, whose `root` folder becomes the tool's folder. */
@@ -34,6 +37,11 @@ export interface ArchiveTool {
 	version: string;
 	commands: Record<string, ToolCommand>;
 	files: Record<Platform, ArchiveFile>;
+	/**
+	 * A folder of Castro's package, relative to it, whose files go over the tool's as it installs, as Castro's build of
+	 * two of Meteor's assemblies does; the tool then installs once per version of those files.
+	 */
+	overlay?: string;
 }
 
 /** An npm package, installed with npm ci from the lockfile npm wrote for it, so its dependencies cannot drift. */
@@ -123,6 +131,10 @@ function lockfileProblem(lockfile: ToolLockfile): string | undefined {
 			if (problem) return `${name}: ${problem}`;
 		}
 		if (tool.source === "archive") {
+			if (tool.overlay !== undefined) {
+				const problem = relativePathProblem(tool.overlay);
+				if (problem) return `${name}'s overlay: ${problem}`;
+			}
 			for (const platform of PLATFORMS) {
 				const file = tool.files?.[platform];
 				const problem = pinnedFileProblem(file) ?? relativePathProblem(file?.root);

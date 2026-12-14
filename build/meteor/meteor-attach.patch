@@ -1,0 +1,79 @@
+--- a/src/DotNet.Meteor.Debugger/DebugSession.cs
++++ b/src/DotNet.Meteor.Debugger/DebugSession.cs
+@@ -1,5 +1,7 @@
+-﻿using Mono.Debugging.Soft;
++﻿using System.Net;
++using Mono.Debugging.Soft;
+ using DotNet.Meteor.Debugger.Extensions;
++using DotNet.Meteor.Debugger.Sdb;
+ using DotNet.Meteor.Debugger.Logging;
+ using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol;
+ using Microsoft.VisualStudio.Shared.VSCodeDebugProtocol.Messages;
+@@ -15,6 +17,8 @@
+     private readonly Handles<MonoClient.SourceLocation> gotoHandles = new Handles<MonoClient.SourceLocation>();
+     private readonly Handles<Func<MonoClient.ObjectValue[]>> variableHandles = new Handles<Func<MonoClient.ObjectValue[]>>();
+     private readonly SoftDebuggerSession session = new SoftDebuggerSession();
++    // Castro: whether the session attached to an app, which goes on running once the debugger leaves it.
++    private bool attached;
+ 
+     public DebugSession(Stream input, Stream output) : base(input, output) {
+         MonoClient.DebuggerLoggingService.CustomLogger = new MonoLogger();
+@@ -74,6 +78,40 @@
+         });
+     }
+     #endregion Launch
++    #region Attach
++    // Castro: attaches to an app that runs already, whose debugger agent listens (mode "connect", as .NET for Android's
++    // agent started with server=y), or waits for an app to connect as it starts (mode "listen", as an iOS app started
++    // with __XAMARIN_DEBUG_PORT__), or connects to an app that waits for the IDE's command (mode "handshake", as an iOS
++    // app on an iPhone started with __XAMARIN_DEBUG_MODE__=usb, over the device's tunnel address as host).
++    protected override AttachResponse HandleAttachRequest(AttachArguments arguments) {
++        return ServerExtensions.DoSafe(() => {
++            var properties = arguments.ConfigurationProperties;
++            var port = properties.TryGetValue("port").ToValue<int>();
++            if (port <= 0)
++                throw ServerExtensions.GetProtocolException("attach needs the port of the app's debugger agent");
++            var host = IPAddress.Parse(properties.TryGetValue("host").ToClass<string>() ?? "127.0.0.1");
++            var mode = properties.TryGetValue("mode").ToClass<string>() ?? "connect";
++            var name = properties.TryGetValue("appName").ToClass<string>() ?? "app";
++            var assemblies = properties.TryGetValue("assemblies").ToClass<string>();
++            var options = properties.TryGetValue("debuggerOptions")?.ToClass<MonoClient.DebuggerSessionOptions>()
++                ?? ServerExtensions.DefaultDebuggerOptions;
++            SoftDebuggerStartArgs startArguments = mode switch {
++                "listen" => new ServerConnectionProvider(host, port, name),
++                "handshake" => new ClientConnectionProvider(host, port, name),
++                _ => new SoftDebuggerConnectArgs(name, host, port) {
++                    MaxConnectionAttempts = 20,
++                    TimeBetweenConnectionAttempts = 500,
++                },
++            };
++            var startInformation = new SoftDebuggerStartInfo(startArguments);
++            if (!string.IsNullOrEmpty(assemblies) && Directory.Exists(assemblies))
++                startInformation.SetAssemblies(assemblies, options);
++            attached = true;
++            session.Run(startInformation, options);
++            return new AttachResponse();
++        });
++    }
++    #endregion Attach
+     #region Terminate
+     protected override TerminateResponse HandleTerminateRequest(TerminateArguments arguments) {
+         if (!session.HasExited)
+@@ -88,7 +126,16 @@
+     #endregion Terminate
+     #region Disconnect
+     protected override DisconnectResponse HandleDisconnectRequest(DisconnectArguments arguments) {
+-        session.Dispose();
++        // Castro: Dispose sends VM.Exit to an app that has not exited, so an app attached to is detached from instead.
++        if (attached && !session.HasExited && arguments.TerminateDebuggee != true) {
++            try {
++                session.Detach();
++            } catch (Exception ex) {
++                MonoClient.DebuggerLoggingService.CustomLogger?.LogError($"[Detach] {ex.Message}", ex);
++            }
++        } else {
++            session.Dispose();
++        }
+         launchAgent?.Dispose();
+         return new DisconnectResponse();
+     }

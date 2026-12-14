@@ -272,6 +272,11 @@ local function define_adapters()
     }
   end)
   dap.adapters.netcoredbg = dap.adapters.coreclr
+  -- MAUI apps on Mono, on phones, through Castro's build of .NET Meteor's debugger (build/meteor-debugger.ts).
+  dap.adapters.meteor = installing("meteor", function()
+    local command = tools.command("meteor", "meteor-debugger")
+    return { type = "executable", command = command[1], args = { command[2] } }
+  end)
   dap.adapters["pwa-node"] = installing("js-debug", function()
     local command = tools.command("js-debug")
     return {
@@ -300,20 +305,39 @@ local function attach_target(attachment, target)
   local entry = { pid = target.pid, kind = target.kind, command = target.command, state = "attaching", since = now_ms() }
   attachment.targets[target.pid] = entry
   changed(attachment)
-  local castro = { attachment = attachment.key, pid = target.pid, tmpdir = target.tmpdir, command = attachment.command }
+  local castro = {
+    attachment = attachment.key,
+    pid = target.pid,
+    tmpdir = target.tmpdir,
+    command = attachment.command,
+    phone = target.phone,
+  }
   local name = string.format("%s (process %d)", attachment.name, target.pid)
   local function run(config)
     config.castro = castro
     config.name = name
-    dap.run(config, { new = true, filetype = target.kind == "dotnet" and "cs" or "javascript" })
+    dap.run(config, { new = true, filetype = (target.kind == "dotnet" or target.kind == "phone") and "cs" or "javascript" })
   end
-  local tool = target.kind == "dotnet" and "netcoredbg" or "js-debug"
+  local tool = target.kind == "dotnet" and "netcoredbg" or target.kind == "phone" and "meteor" or "js-debug"
   require("castro.tools").ensure(tool, function(folder, err)
     vim.schedule(function()
       if entry.state ~= "attaching" then return end
       if not folder then return fail(attachment, entry, "Castro could not install " .. tool .. ": " .. tostring(err)) end
       if target.kind == "dotnet" then
         return run({ type = "coreclr", request = "attach", processId = target.pid })
+      end
+      local phone = target.phone
+      if target.kind == "phone" and phone then
+        if phone.unsupported then return fail(attachment, entry, phone.unsupported) end
+        return run({
+          type = "meteor",
+          request = "attach",
+          mode = phone.mode,
+          port = phone.port,
+          host = phone.host,
+          appName = phone.app,
+          assemblies = phone.assemblies,
+        })
       end
       local browser = attachment.browser
       if target.kind == "browser" and browser then
@@ -410,10 +434,36 @@ local function follow_browser(attachment)
   changed(attachment)
 end
 
+--- A phone app's run's record of how the debugger reaches its app (src/phone/phone-run.ts), once the app runs.
+---@param dir string
+---@return table?
+local function phone_record(dir)
+  local ok, lines = pcall(vim.fn.readfile, vim.fs.joinpath(dir, "phone.json"))
+  if not ok then return nil end
+  local decoded, record = pcall(vim.json.decode, table.concat(lines, "\n"))
+  if not decoded or type(record) ~= "table" or type(record.runner) ~= "number" then return nil end
+  return record
+end
+
+--- Follows a phone app's run: its app, on the device, is the one target, reached as its record says.
+---@param attachment castro.Attachment
+---@return boolean whether the run is a phone app's
+local function follow_phone(attachment)
+  local record = attachment.dir and phone_record(attachment.dir)
+  if not record then return false end
+  attachment.scanned = true
+  if not attachment.targets[record.runner] and alive(record.runner) then
+    attach_target(attachment, { pid = record.runner, kind = "phone", command = record.app, phone = record })
+  end
+  changed(attachment)
+  return true
+end
+
 --- Looks for the processes of an attachment's run, and attaches to those it is not attached to.
 ---@param attachment castro.Attachment
 local function scan(attachment)
   if attachment.browser and not attachment.ended then return follow_browser(attachment) end
+  if attachment.dir and not attachment.ended and follow_phone(attachment) then return end
   if attachment.scanning or attachment.ended or not attachment.root then return end
   attachment.scanning = true
   targets.find(attachment.root, attachment.pid ~= nil, function(found)
@@ -567,6 +617,10 @@ local function app_name(session)
   local castro = root.config.castro
   local attachment = castro and castro.attachment and attachments[castro.attachment]
   if attachment and attachment.pid and not attachment.command then return attachment.name end
+  -- A phone app's, by the app and the device it runs on.
+  if attachment and castro.phone then
+    return string.format("%s, %s on %s", attachment.name, castro.phone.app, castro.phone.device.name)
+  end
   -- js-debug's session for each page of the browser names the page.
   if attachment and attachment.browser and session ~= root and session.config.name then
     return string.format("%s, process %d, %s", attachment.name, castro.pid, session.config.name)
@@ -1257,6 +1311,13 @@ local function listen()
     if err then return fail(attachment, target, tostring(err.message or err)) end
     target.state = "attached"
     target.session = session
+    -- An iOS app takes a debugger only as it starts: its run starts it again, connecting to the debugger that now
+    -- listens for it.
+    local phone = castro.phone
+    if phone and phone.restart and attachment.dir then
+      vim.fn.writefile({ vim.json.encode({ port = phone.port }) }, vim.fs.joinpath(attachment.dir, "phone-debug.json"))
+      vim.uv.kill(phone.runner, "sigusr2")
+    end
     session.on_close[id] = function()
       vim.schedule(function()
         if target.session == session and target.state == "attached" then

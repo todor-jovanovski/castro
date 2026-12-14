@@ -34,7 +34,8 @@ end
 ---@return table<string, unknown>
 function M.parsers() return lockfile.parsers end
 
---- The command that runs a tool's program, which must be installed: Node programs run on Castro's own Node.
+--- The command that runs a tool's program, which must be installed: Node programs run on Castro's own Node, and .NET
+--- assemblies on your dotnet.
 ---@param name string the tool
 ---@param command string? its program, the tool's own name by default
 ---@return string[]
@@ -43,6 +44,7 @@ function M.command(name, command)
   local program = lockfile.tools[name].commands[command or name]
   local path = vim.fs.joinpath(folder, program.path)
   if program.runtime == "node" then return { castro.castro.node, path } end
+  if program.runtime == "dotnet" then return { "dotnet", path } end
   return { path }
 end
 

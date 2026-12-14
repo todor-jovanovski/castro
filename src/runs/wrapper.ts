@@ -24,6 +24,11 @@ import {
 
 /** The variable that names the run's folder to its wrapper. */
 export const RUN_DIR_VARIABLE = "CASTRO_RUN_DIR";
+/**
+ * The variable that names the run's folder to its command, as a phone app's run writes what the debugger attaches by
+ * there (src/phone/phone-run.ts).
+ */
+export const RUN_FOLDER_VARIABLE = "CASTRO_RUN_FOLDER";
 
 /** How long a stopped run has to end before it is killed: docker compose takes up to 10 s to stop its containers. */
 const STOP_GRACE_MS = 10_000;
@@ -145,7 +150,7 @@ class Wrapper {
 		// as it writes it; it ends with the command's status.
 		const child = spawn("/usr/bin/script", ["-q", "-F", log, spec.shell.shell, ...spec.shell.args, spec.command], {
 			cwd: spec.cwd,
-			env: withInspectorPort({ ...this.#env, ...spec.env }, spec.command),
+			env: withInspectorPort({ ...this.#env, ...spec.env, [RUN_FOLDER_VARIABLE]: this.#dir }, spec.command),
 			stdio: "inherit",
 		});
 		this.#child = child;

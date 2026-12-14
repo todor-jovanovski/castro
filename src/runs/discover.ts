@@ -12,6 +12,7 @@ import { COMPOSE_FILES, composeConfigurations } from "./sources/compose.ts";
 import { launchSettingsConfigurations } from "./sources/dotnet.ts";
 import { justConfigurations } from "./sources/just.ts";
 import { makeConfigurations } from "./sources/make.ts";
+import { mauiConfigurations, phoneRunCommand } from "./sources/maui.ts";
 import { npmConfigurations } from "./sources/npm.ts";
 import { commandRunner, type Run } from "./sources/run-command.ts";
 import { launchConfigurations, tasksConfigurations } from "./sources/vscode.ts";
@@ -29,6 +30,8 @@ const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
 const JUSTFILES = ["justfile", ".justfile", "Justfile"];
 const FILE_NAMES = new Set(["launchSettings.json", "package.json", ...MAKEFILES, ...JUSTFILES, ...COMPOSE_FILES]);
 const VSCODE_FILES = [".vscode/tasks.json", ".vscode/launch.json"];
+/** The project files a phone app's run configurations come from (sources/maui.ts). */
+const PROJECT_EXTENSION = ".csproj";
 /** The folders a walk outside git skips, as finding C# solutions does. */
 const SKIPPED = new Set([".git", "bin", "obj", "node_modules", "packages"]);
 const WALK_DEPTH = 20;
@@ -54,6 +57,8 @@ export async function discover(root: string, options: DiscoverOptions): Promise<
 		try {
 			if (name === "launchSettings.json" && basename(dirname(file)) === "Properties") {
 				results.push(launchSettingsConfigurations(root, file, read(file)));
+			} else if (name.endsWith(PROJECT_EXTENSION)) {
+				results.push(mauiConfigurations(root, file, read(file)));
 			} else if (name === "package.json") {
 				results.push(npmConfigurations(root, file, read(file)));
 			} else if (MAKEFILES.includes(name) && firstOf(files, file, MAKEFILES)) {
@@ -113,14 +118,19 @@ function withRunFile(
 		if (existing) {
 			if (entry.command !== undefined || entry.cwd !== undefined) {
 				problems.push(
-					`${entry.file}: [runs."${entry.name}"] sets command or cwd, which come from ${existing.source}; a run file entry for a discovered run adds only ready, after and env`,
+					`${entry.file}: [runs."${entry.name}"] sets command or cwd, which come from ${existing.source}; a run file entry for a discovered run adds only ready, after, env and a phone app's device`,
 				);
 			}
+			if (entry.device !== undefined && !existing.phone) {
+				problems.push(`${entry.file}: [runs."${entry.name}"] sets device, which only a phone app's run takes`);
+			}
+			const phone = existing.phone && entry.device ? { ...existing.phone, device: entry.device } : existing.phone;
 			byName.set(entry.name, {
 				...existing,
 				env: { ...existing.env, ...entry.env },
 				...(entry.ready ? { ready: entry.ready } : {}),
 				...(entry.after ? { after: entry.after } : {}),
+				...(phone ? { phone, command: phoneRunCommand(phone) } : {}),
 			});
 			continue;
 		}
@@ -133,6 +143,9 @@ function withRunFile(
 		if (entry.command === undefined) {
 			problems.push(`${entry.file}: [runs.${entry.name}] needs a command, since no discovered run has its name`);
 			continue;
+		}
+		if (entry.device !== undefined) {
+			problems.push(`${entry.file}: [runs.${entry.name}] sets device, which only a phone app's discovered run takes`);
 		}
 		byName.set(entry.name, {
 			name: entry.name,
@@ -167,14 +180,23 @@ export async function sourceFiles(root: string): Promise<string[]> {
 	const files = listed ?? walk(root);
 	return files
 		.filter((file) => !file.split("/").includes("node_modules"))
-		.filter((file) => FILE_NAMES.has(basename(file)) || VSCODE_FILES.includes(relative(root, file)))
+		.filter((file) => isSourceFile(root, file))
 		.filter((file) => existsSync(file))
 		.sort();
 }
 
+function isSourceFile(root: string, file: string): boolean {
+	const name = basename(file);
+	return FILE_NAMES.has(name) || name.endsWith(PROJECT_EXTENSION) || VSCODE_FILES.includes(relative(root, file));
+}
+
 /** The files git lists that do not ignore, tracked or not; undefined outside git. */
 function gitFiles(root: string): Promise<string[] | undefined> {
-	const pathspecs = [...[...FILE_NAMES].map((name) => `:(glob)**/${name}`), ...VSCODE_FILES];
+	const pathspecs = [
+		...[...FILE_NAMES].map((name) => `:(glob)**/${name}`),
+		`:(glob)**/*${PROJECT_EXTENSION}`,
+		...VSCODE_FILES,
+	];
 	return new Promise((resolve) => {
 		const child = spawn(
 			"git",
@@ -207,7 +229,7 @@ function walk(root: string): string[] {
 			const path = join(dir, entry.name);
 			if (entry.isDirectory()) {
 				if (!SKIPPED.has(entry.name) && depth < WALK_DEPTH) visit(path, depth + 1);
-			} else if (entry.isFile() && (FILE_NAMES.has(entry.name) || VSCODE_FILES.includes(relative(root, path)))) {
+			} else if (entry.isFile() && isSourceFile(root, path)) {
 				files.push(path);
 			}
 		}

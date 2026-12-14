@@ -1,7 +1,8 @@
 // .NET launch profiles, from a project's Properties/launchSettings.json: each Project profile runs as dotnet run does
 // with it, and each Executable profile runs its program; IIS Express and Docker profiles are left out, since neither
-// runs on a Mac outside Visual Studio.
-import { readdirSync } from "node:fs";
+// runs on a Mac outside Visual Studio, and so are a MAUI app's, which are Visual Studio's on Windows: the app runs on
+// phones instead (sources/maui.ts).
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { shellLine, shellQuote } from "../../shell-quote.ts";
 import { type Found, firstLine, found, type Readiness, type RunConfiguration, shown } from "../configuration.ts";
@@ -22,7 +23,7 @@ interface Profile {
 export function launchSettingsConfigurations(root: string, file: string, text: string): Found {
 	const projectDir = dirname(dirname(file));
 	const project = projectFile(projectDir);
-	if (!project) return found();
+	if (!project || isMauiApp(project)) return found();
 	let settings: { profiles?: Record<string, Profile> };
 	try {
 		settings = parseJsonc(text) as typeof settings;
@@ -69,6 +70,14 @@ export function launchSettingsConfigurations(root: string, file: string, text: s
 		}
 	}
 	return found({ configurations, problems });
+}
+
+function isMauiApp(project: string): boolean {
+	try {
+		return /<UseMaui>\s*true\s*<\/UseMaui>/i.test(readFileSync(project, "utf8"));
+	} catch {
+		return false;
+	}
 }
 
 /** The project file beside a Properties folder, if there is exactly one. */

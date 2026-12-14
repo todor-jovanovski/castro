@@ -274,6 +274,64 @@ describe("makeTargets", () => {
 	});
 });
 
+describe("phone apps", () => {
+	const mauiProject = (frameworks: string) => `<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFrameworks>${frameworks}</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+		<OutputType>Exe</OutputType>
+		<UseMaui>true</UseMaui>
+	</PropertyGroup>
+</Project>`;
+
+	it("gives a MAUI app a run on each phone platform it builds for, the newest .NET's, and leaves its Windows profiles out", async () => {
+		const { root, projectDir } = checkout({
+			"src/App/App.csproj": mauiProject("net9.0-android;net10.0-android;net10.0-ios;net10.0-maccatalyst"),
+			"src/App/Properties/launchSettings.json": JSON.stringify({
+				profiles: { "Windows Machine": { commandName: "Project", nativeDebugging: false } },
+			}),
+			"src/Lib/Lib.csproj":
+				"<Project><PropertyGroup><TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks></PropertyGroup></Project>",
+		});
+		const discovery = await discover(root, options(projectDir));
+		expect(discovery.configurations).toEqual([
+			{
+				name: "dotnet:App/android",
+				source: "src/App/App.csproj",
+				command: "castro __phone-run android --project App.csproj --framework net10.0-android",
+				cwd: join(root, "src/App"),
+				env: {},
+				after: [],
+				ready: { log: "^\\[castro\\] .* runs on " },
+				phone: { platform: "android", project: "App.csproj", framework: "net10.0-android" },
+			},
+			expect.objectContaining({
+				name: "dotnet:App/ios",
+				command: "castro __phone-run ios --project App.csproj --framework net10.0-ios",
+			}),
+		]);
+		expect(discovery.problems).toEqual([]);
+	});
+
+	it("follows target frameworks set in Directory.Build.props, and takes the device the run file names", async () => {
+		const { root, projectDir } = checkout({
+			"Directory.Build.props":
+				"<Project><PropertyGroup><PhoneFrameworks>net10.0-android</PhoneFrameworks></PropertyGroup></Project>",
+			"App/App.csproj": mauiProject("$(PhoneFrameworks)"),
+			".castro/runs.toml":
+				'[runs."dotnet:App/android"]\ndevice = "Pixel 9"\n\n[runs.api]\ncommand = "x"\ndevice = "Pixel 9"\n',
+		});
+		const discovery = await discover(root, options(projectDir));
+		expect(discovery.configurations.find((each) => each.name === "dotnet:App/android")).toMatchObject({
+			command: "castro __phone-run android --project App.csproj --framework net10.0-android --device 'Pixel 9'",
+			phone: { device: "Pixel 9" },
+		});
+		expect(discovery.problems).toEqual([
+			".castro/runs.toml: [runs.api] sets device, which only a phone app's discovered run takes",
+		]);
+	});
+});
+
 describe("parseJsonc", () => {
 	it("reads comments and trailing commas, and leaves strings that hold them whole", () => {
 		expect(parseJsonc('{\n // one\n "a": "http://x", /* two */ "b": [1, 2,],\n "c": "/* not */",\n}')).toEqual({
