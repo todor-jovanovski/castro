@@ -143,4 +143,25 @@ describe("ensureTool", { timeout: 30_000 }, () => {
 		expect(existsSync(join(toolsDir, toolFolderName("tool", first)))).toBe(true);
 		expect(existsSync(join(toolsDir, toolFolderName("tool", second)))).toBe(true);
 	});
+
+	it("lays the files of Castro's package an overlay names over the tool, in a folder for each version of them", async () => {
+		const configHome = join(root, "castro");
+		mkdirSync(join(configHome, "debugger", "meteor"), { recursive: true });
+		writeFileSync(join(configHome, "debugger", "meteor", "tool"), "#!/bin/sh\necho patched\n");
+		writeFileSync(join(configHome, "debugger", "meteor", "Extra.dll"), "extra");
+		const tool = { ...archiveTool(release("tar.gz")), overlay: "debugger/meteor" };
+		await expect(ensureTool(installer(), "tool", tool)).rejects.toThrow("tool needs the files of Castro's package");
+
+		const folder = await ensureTool({ ...installer(), configHome }, "tool", tool);
+		const base = join(toolsDir, toolFolderName("tool", tool));
+		expect(folder.startsWith(`${base}+`)).toBe(true);
+		expect(readFileSync(join(folder, "tool"), "utf8")).toContain("patched");
+		expect(readFileSync(join(folder, "Extra.dll"), "utf8")).toBe("extra");
+		expect(readFileSync(join(base, "tool"), "utf8")).toContain("echo tool");
+
+		writeFileSync(join(configHome, "debugger", "meteor", "Extra.dll"), "extra, built again");
+		const next = await ensureTool({ ...installer(), configHome }, "tool", tool);
+		expect(next).not.toBe(folder);
+		expect(readFileSync(join(next, "Extra.dll"), "utf8")).toBe("extra, built again");
+	});
 });

@@ -32,7 +32,7 @@ export async function runEditorStep(args: string[]): Promise<void> {
 	try {
 		const configHome = required(values["config-home"], "--config-home");
 		const toolsDir = required(values["tools-dir"], "--tools-dir");
-		const installer = { toolsDir, node: process.execPath, log: (line: string) => log("editor", line) };
+		const installer = { toolsDir, configHome, node: process.execPath, log: (line: string) => log("editor", line) };
 		const masonInstaller = () => ({
 			...installer,
 			configHome,

@@ -12,6 +12,9 @@
 //   [runs."dotnet:Api/https"]        adds to a discovered one: ready, after and env
 //   after = ["compose:db"]
 //
+//   [runs."dotnet:App/android"]      a phone app's run also takes the device it runs on, by its id or name
+//   device = "Pixel_7_API_35
+//
 //   [groups.web]
 //   runs = ["compose:db", "dotnet:Api/https", "npm:web/dev"]
 import { readFileSync } from "node:fs";
@@ -31,6 +34,8 @@ export interface RunEntry {
 	env: Record<string, string>;
 	ready?: Readiness;
 	after?: string[];
+	/** The emulator, simulator or phone a phone app's run runs on, by its id or name. */
+	device?: string;
 }
 
 export interface GroupEntry {
@@ -111,7 +116,7 @@ export function runFileOf(parsed: Record<string, unknown>, file: string, root: s
 	return { runs, groups, problems };
 }
 
-const RUN_KEYS = new Set(["command", "cwd", "env", "ready", "after"]);
+const RUN_KEYS = new Set(["command", "cwd", "env", "ready", "after", "device"]);
 
 function runEntry(
 	name: string,
@@ -152,6 +157,11 @@ function runEntry(
 	if (value.after !== undefined) {
 		if (!isStrings(value.after)) return void problem("after is not a list of run configurations' names");
 		entry.after = value.after;
+	}
+	if (value.device !== undefined) {
+		if (typeof value.device !== "string" || !value.device.trim())
+			return void problem("device is not a device's id or name");
+		entry.device = value.device.trim();
 	}
 	return entry;
 }

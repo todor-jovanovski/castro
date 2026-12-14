@@ -20,6 +20,18 @@ export interface RunConfiguration {
 	ready?: Readiness;
 	/** The runs it waits for, by name: each started first, and ready before it starts. */
 	after: string[];
+	/** A phone app's run: what its command builds, and the device the run file names, if any. */
+	phone?: PhoneRun;
+}
+
+/** A MAUI app's run on a phone: castro __phone-run builds it, installs it and follows it there. */
+export interface PhoneRun {
+	platform: "android" | "ios";
+	/** The project file, relative to the run's folder. */
+	project: string;
+	/** The target framework it builds, as net10.0-android. */
+	framework: string;
+	device?: string;
 }
 
 /** Run configurations that start together, in a set order. */

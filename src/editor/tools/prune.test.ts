@@ -59,6 +59,16 @@ describe("pruneTools", () => {
 		expect(folders()).toEqual([".staging-x", toolFolderName("tool", kept), "x.lock"].sort());
 	});
 
+	it("keeps a kept tool with an overlay's files over it, and drops a gone tool's", () => {
+		const [kept, gone] = [tool("2.0.0"), tool("1.0.0")];
+		const overlaid = `${toolFolderName("tool", kept)}+0123abcd`;
+		for (const folder of [toolFolderName("tool", kept), overlaid, `${toolFolderName("tool", gone)}+0123abcd`]) {
+			mkdirSync(join(toolsDir, folder));
+		}
+		pruneTools(toolsDir, [lockfile("new", { tool: kept })], []);
+		expect(folders()).toEqual([toolFolderName("tool", kept), overlaid].sort());
+	});
+
 	it("removes what installs that no longer run left behind", () => {
 		const ended = spawnSync("/usr/bin/true").pid;
 		const [running, killed, recent, old] = [

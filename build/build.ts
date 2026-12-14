@@ -11,6 +11,8 @@
 //                    bundling breaks, from Castro's lockfile (src/unbundled.ts)
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
+//   debugger/meteor/ Castro's build of two of .NET Meteor's debugger's assemblies, which go over Meteor's release as it
+//                    installs (build/meteor-debugger.ts)
 //   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
 //   LICENSE          Castro's license
 //   THIRD-PARTY-NOTICES.md  the license notices of every package whose code the package carries
@@ -35,13 +37,14 @@ import type { RuntimePin } from "../src/setup/runtimes.ts";
 import { UNBUNDLED_PACKAGES } from "../src/unbundled.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
+import { buildMeteorAssemblies, METEOR_ASSEMBLIES } from "./meteor-debugger.ts";
 import { thirdPartyNotices } from "./notices.ts";
 import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
 import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
 import { releaseSource } from "./release-source.ts";
 import { pinnedNeovim, pinnedNode } from "./runtimes.ts";
 
-await withBuildLock(() => {
+await withBuildLock(async () => {
 	const castroManifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
 	const castroBuild = buildId(String(castroManifest.version));
 	const node = pinnedNode();
@@ -64,11 +67,14 @@ await withBuildLock(() => {
 		}
 	}
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
+	const meteor = await buildMeteorAssemblies();
+	mkdirSync(join(staging, "debugger", "meteor"), { recursive: true });
+	for (const name of METEOR_ASSEMBLIES) copyFileSync(join(meteor.dir, name), join(staging, "debugger", "meteor", name));
 	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));
 	writeFileSync(
 		join(staging, "THIRD-PARTY-NOTICES.md"),
-		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8")),
+		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8"), meteor.notices),
 	);
 	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 

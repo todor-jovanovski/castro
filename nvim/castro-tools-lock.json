@@ -403,6 +403,54 @@
 				}
 			}
 		},
+		"meteor": {
+			"source": "archive",
+			"version": "6.2.8",
+			"commands": {
+				"meteor-debugger": {
+					"path": "DotNet.Meteor.Debugger.dll",
+					"runtime": "dotnet"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://github.com/JaneySprings/DotNet.Meteor/releases/download/6.2.8/DotNet.Meteor.v6.2.8_darwin-arm64.vsix",
+					"sha256": "acf368fdaedcae1f922601f503fa7cb5143820cc6284fabcd517fbaf70c2c687",
+					"format": "zip",
+					"root": "extension/extension/bin/Debugger"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/JaneySprings/DotNet.Meteor/releases/download/6.2.8/DotNet.Meteor.v6.2.8_darwin-x64.vsix",
+					"sha256": "8a3a5f1953f973160eccff97a9212f628a9e15444a11d973716c27a8c4532cb9",
+					"format": "zip",
+					"root": "extension/extension/bin/Debugger"
+				}
+			},
+			"overlay": "debugger/meteor"
+		},
+		"axe": {
+			"source": "archive",
+			"version": "2.3.0",
+			"commands": {
+				"axe": {
+					"path": "axe"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://github.com/cameroncooke/AXe/releases/download/v2.3.0/AXe-macOS-v2.3.0-universal.tar.gz",
+					"sha256": "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a",
+					"format": "tar.gz",
+					"root": "."
+				},
+				"darwin-x64": {
+					"url": "https://github.com/cameroncooke/AXe/releases/download/v2.3.0/AXe-macOS-v2.3.0-universal.tar.gz",
+					"sha256": "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a",
+					"format": "tar.gz",
+					"root": "."
+				}
+			}
+		},
 		"chrome-for-testing": {
 			"source": "archive",
 			"version": "159.0.8154.59",

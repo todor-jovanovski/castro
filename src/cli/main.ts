@@ -82,6 +82,20 @@ switch (routeCommand(args)) {
 		await runWrapper();
 		break;
 	}
+	case "phone-run-step": {
+		// A phone app's run lasts as long as the app, so an update must keep its version meanwhile.
+		const { PROCESS_TITLE, recordRunningVersion } = await import("../setup/running.ts");
+		process.title = PROCESS_TITLE;
+		recordRunningVersion();
+		const { phoneRun } = await import("../phone/phone-run.ts");
+		try {
+			await phoneRun(args.slice(1));
+		} catch (error) {
+			console.error(`[castro] ${(error as Error).message}`);
+			process.exit(1);
+		}
+		break;
+	}
 	case "pi":
 		if (startsNewInteractiveSession(args) && process.stdin.isTTY && process.stdout.isTTY) {
 			await offerImport();

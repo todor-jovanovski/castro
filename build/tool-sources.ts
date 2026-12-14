@@ -11,8 +11,12 @@ import type { Platform } from "../src/setup/runtimes.ts";
 interface GitHubSource {
 	kind: "github";
 	repository: string;
+	/** The release to lock, where Castro needs one other than the newest, by its tag. */
+	release?: string;
 	assets: Record<Platform, Omit<ArchiveFile, "url" | "sha256"> & { name: string }>;
 	commands: Record<string, ToolCommand>;
+	/** A folder of Castro's package whose files go over the tool's as it installs. */
+	overlay?: string;
 }
 
 /** A .NET tool published on NuGet as one package per runtime, whose files sit in one folder of it. */
@@ -126,6 +130,38 @@ export const TOOL_SOURCES: Record<string, ToolSource> = {
 			"darwin-x64": { name: "js-debug-dap-{tag}.tar.gz", format: "tar.gz", root: "js-debug" },
 		},
 		commands: { "js-debug": { path: "src/dapDebugServer.js", runtime: "node" } },
+	},
+	// The debugger of MAUI apps on Mono (nvim/lua/castro/debug.lua): .NET Meteor's, from 6.2.8, its last release for Mono,
+	// which apps on .NET 10 run on, with Castro's build of two of its assemblies over it (build/meteor-debugger.ts).
+	meteor: {
+		kind: "github",
+		repository: "JaneySprings/DotNet.Meteor",
+		release: "6.2.8",
+		assets: {
+			"darwin-arm64": {
+				name: "DotNet.Meteor.v{tag}_darwin-arm64.vsix",
+				format: "zip",
+				root: "extension/extension/bin/Debugger",
+			},
+			"darwin-x64": {
+				name: "DotNet.Meteor.v{tag}_darwin-x64.vsix",
+				format: "zip",
+				root: "extension/extension/bin/Debugger",
+			},
+		},
+		commands: { "meteor-debugger": { path: "DotNet.Meteor.Debugger.dll", runtime: "dotnet" } },
+		overlay: "debugger/meteor",
+	},
+	// The phone part of the ui tool on iOS simulators and iPhones (src/phone/ios.ts). It is GPL-3.0, so Castro runs it as
+	// a program of its own and carries none of its code.
+	axe: {
+		kind: "github",
+		repository: "cameroncooke/AXe",
+		assets: {
+			"darwin-arm64": { name: "AXe-macOS-{tag}-universal.tar.gz", format: "tar.gz", root: "." },
+			"darwin-x64": { name: "AXe-macOS-{tag}-universal.tar.gz", format: "tar.gz", root: "." },
+		},
+		commands: { axe: { path: "axe" } },
 	},
 	// The project's browser, where no Chrome is installed (src/browser/chrome.ts).
 	"chrome-for-testing": {

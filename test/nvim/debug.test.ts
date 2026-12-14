@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { buildSync } from "esbuild";
 import { describe, expect, inject } from "vitest";
 import type { DebugEvent, DebugList, DebugMark, RunFollowed } from "../../src/agent/debug-format.ts";
-import { EditorLink, EditorToolError } from "../../src/agent/editor-link.ts";
+import { EditorToolError } from "../../src/agent/editor-link.ts";
 import {
 	browserFolder,
 	connectBrowser,
@@ -20,21 +20,12 @@ import {
 } from "../../src/browser/browser.ts";
 import { installedChrome } from "../../src/browser/chrome.ts";
 import { sourceMapping } from "../../src/browser/web-root.ts";
-import type { EditorServerRuntime } from "../../src/editor/server.ts";
 import { serveFolder } from "../support/static-server.ts";
-import { test as base } from "./fixtures.ts";
+import { type DebugAgent, test } from "./debug-agent.ts";
 
 // A first run installs js-debug and netcoredbg from their pinned releases, and builds the .NET app.
 const SLOW = { timeout: 240_000 };
-const SESSION = "debug-test-session";
 const FIXTURES = join(import.meta.dirname, "..", "fixtures", "debug");
-
-interface DebugAgent {
-	events: DebugEvent[];
-	debug<T>(params: Record<string, unknown>): Promise<T>;
-	/** Waits until the events satisfy done, and returns those that do. */
-	until(done: (event: DebugEvent) => boolean, count?: number, ms?: number): Promise<DebugEvent[]>;
-}
 
 interface App {
 	process: ChildProcess;
@@ -44,73 +35,6 @@ interface App {
 	/** The line of the file holding text. */
 	line(text: string): number;
 }
-
-/**
- * The end of nvim-dap's log, without the apps' output: the debug adapters' messages, those Castro takes first among
- * them, and Castro's requests.
- */
-function dapLogEnd(path: string): string {
-	let text: string;
-	try {
-		text = readFileSync(path, "utf8");
-	} catch (error) {
-		return `no log: ${(error as Error).message}`;
-	}
-	const entries = text.split(/\n(?=\[[A-Z]+\] )/).map((entry) => entry.replace(/\s+/g, " ").slice(0, 600));
-	const output = entries.filter((entry) => entry.includes('event = "output"'));
-	const rest = entries.filter((entry) => !entry.includes('event = "output"'));
-	return [`${output.length} output events, the last: ${output.at(-1) ?? "none"}`, ...rest.slice(-40)]
-		.join("\n")
-		.slice(-12_000);
-}
-
-const test = base.extend<{ agent: DebugAgent }>({
-	agent: async ({ editorServer }, use) => {
-		editorServer.recordAsWorkspaceEditorServer();
-		const connection = await editorServer.connect();
-		const dapLog = await connection.request<string>("nvim_exec_lua", [
-			"require('dap.log').set_level('DEBUG') return require('dap.log').create_logger('dap.log'):get_path()",
-			[],
-		]);
-		await connection.close();
-		const events: DebugEvent[] = [];
-		const link = new EditorLink({
-			workspace: editorServer.workspace,
-			home: editorServer.home,
-			herdrUse: async () => undefined,
-			runtime: () => ({ home: editorServer.home }) as EditorServerRuntime,
-			onState: () => {},
-			onSend: () => {},
-			onEditAnswer: () => {},
-			onDebug: (event) => events.push(event as DebugEvent),
-		});
-		link.setSession(SESSION);
-		link.start();
-		await use({
-			events,
-			debug: (params) => link.request("debug", { ...params, owner: SESSION }),
-			async until(done, count = 1, ms = 60_000) {
-				const deadline = Date.now() + ms;
-				for (;;) {
-					const found = events.filter(done);
-					if (found.length >= count) return found;
-					if (Date.now() > deadline) {
-						// What the debugger has set and where apps stopped, for a failure that happened once and cannot be had again.
-						const list = await link
-							.request("debug", { action: "list", owner: SESSION })
-							.catch((error: Error) => error.message);
-						throw new Error(
-							`${found.length} of ${count} events after ${ms} ms: ${JSON.stringify(events).slice(0, 2000)}\nThe debugger: ${JSON.stringify(list).slice(0, 4000)}\nnvim-dap's log:\n${dapLogEnd(dapLog)}`,
-						);
-					}
-					await new Promise((resolve) => setTimeout(resolve, 100));
-				}
-			},
-		});
-		await link.request("debug", { action: "detach", owner: SESSION }).catch(() => undefined);
-		await link.stop();
-	},
-});
 
 function started(command: string, args: string[], cwd: string, file: string, env: NodeJS.ProcessEnv = {}): App {
 	const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });

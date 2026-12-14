@@ -37,8 +37,10 @@ import { chromeProgram } from "../browser/chrome.ts";
 import { snapshotChange } from "../browser/snapshot.ts";
 import { ensureProjectDir, folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
 import { log } from "../log.ts";
+import { hasPhoneApp } from "../phone/phone-apps.ts";
+import { Phones } from "../phone/phone-ui.ts";
 
-type Action = "open" | "look" | "act" | "screenshot" | "logs" | "evaluate" | "show" | "hide";
+type Action = "open" | "look" | "act" | "screenshot" | "logs" | "evaluate" | "show" | "hide" | "devices";
 type Gesture =
 	| "click"
 	| "double-click"
@@ -54,7 +56,8 @@ type Gesture =
 	| "drag"
 	| "back"
 	| "forward"
-	| "reload";
+	| "reload"
+	| "long-press";
 
 const GESTURES: Gesture[] = [
 	"click",
@@ -97,13 +100,13 @@ const LOG_ENTRIES = 500;
 const ENTRY_CHARS = 1000;
 const VALUE_CHARS = 20_000;
 
-const uiParameters = Type.Object({
-	action: Type.Unsafe<Action>({
-		type: "string",
-		enum: ["open", "look", "act", "screenshot", "logs", "evaluate", "show", "hide"],
-		description:
-			"open: an address, or another tab; look: the page as a tree of elements with references; act: on an element by its reference, or on the page; screenshot: an image of the page or an element; logs: console messages and failed requests since you last asked; evaluate: JavaScript in the page; show: the browser as a window the user sees; hide: make it unseen again",
-	}),
+const BROWSER_ACTIONS: Action[] = ["open", "look", "act", "screenshot", "logs", "evaluate", "show", "hide"];
+const BROWSER_ACTIONS_TEXT =
+	"open: an address, or another tab; look: the page as a tree of elements with references; act: on an element by its reference, or on the page; screenshot: an image of the page or an element; logs: console messages and failed requests since you last asked; evaluate: JavaScript in the page; show: the browser as a window the user sees; hide: make it unseen again";
+const PHONE_ACTIONS_TEXT =
+	"; devices: the emulators, simulators and phones, or with device, start an emulator or simulator that is off. With device, open, look, act, screenshot and logs work on that phone's screen instead of the browser: open starts app or opens url as a deep link, and logs gives the app's log since you last asked";
+
+const commonParameters = {
 	url: Type.Optional(
 		Type.String({ description: "open: the address, as http://localhost:5173/login; localhost:5173 works too" }),
 	),
@@ -164,9 +167,51 @@ const uiParameters = Type.Object({
 			description: `act: seconds to wait for the element, ${ACTION_SECONDS} by default; look with text: seconds to wait for it`,
 		}),
 	),
+};
+
+const browserParameters = Type.Object({
+	action: Type.Unsafe<Action>({ type: "string", enum: BROWSER_ACTIONS, description: BROWSER_ACTIONS_TEXT }),
+	...commonParameters,
 });
 
-type UiParams = Parameters<ToolDefinition<typeof uiParameters>["execute"]>[1];
+/** The ui tool's parameters in a project with a phone app, which reach its emulators, simulators and phones too. */
+const phoneParameters = Type.Object({
+	action: Type.Unsafe<Action>({
+		type: "string",
+		enum: [...BROWSER_ACTIONS, "devices"],
+		description: `${BROWSER_ACTIONS_TEXT}${PHONE_ACTIONS_TEXT}`,
+	}),
+	...commonParameters,
+	do: Type.Optional(
+		Type.Unsafe<Gesture>({
+			type: "string",
+			enum: [...GESTURES, "long-press"],
+			description:
+				"act: what to do; type replaces the element's text with text, press presses keys (on the element, or the page without ref), select chooses values, upload sets files, drag drops the element on to, scroll brings the element into view or scrolls the page; on a phone: click, double-click, long-press, type, press (Enter, Back, Home), scroll, back, check and uncheck",
+		}),
+	),
+	direction: Type.Optional(
+		Type.Unsafe<"down" | "up" | "top" | "bottom" | "left" | "right">({
+			type: "string",
+			enum: ["down", "up", "top", "bottom", "left", "right"],
+			description: "act scroll: which way to scroll the page, or on a phone the screen or ref, down by default",
+		}),
+	),
+	device: Type.Optional(
+		Type.String({
+			description:
+				"An emulator, simulator or phone, by its id or name from devices; with it, the action works on that phone",
+		}),
+	),
+	app: Type.Optional(
+		Type.String({
+			description:
+				"With device: the app, by its Android package or iOS bundle id; open starts it, open with url opens the link in it, logs reads its log",
+		}),
+	),
+});
+
+type UiParams = Parameters<ToolDefinition<typeof phoneParameters>["execute"]>[1];
 
 interface LogEntry {
 	page: Page;
@@ -658,6 +703,8 @@ async function perform(page: Page, params: UiParams, cwd: string, gesture: Gestu
 		case "reload":
 			await page.reload({ waitUntil: "domcontentloaded", timeout });
 			return "Reloaded the page.";
+		case "long-press":
+			throw new Error("long-press is a phone's; on a page, click or right-click");
 	}
 }
 
@@ -776,26 +823,71 @@ async function showOrHide(cwd: string, shown: boolean, progress: (line: string) 
 		: `The browser is unseen again, with ${tabs} and its cookies.`;
 }
 
-export function uiTool(): ToolDefinition<typeof uiParameters> {
+const BROWSER_DESCRIPTION =
+	"Drive the project's web front end in its own Chrome, which runs unseen unless shown, with a profile of the project's own, so logins stay. open an address; look gives the page as a tree of elements with references (e5); act clicks, types, selects, presses keys, scrolls and more on an element by its reference, waiting until it can, and answers with what changed on the page; screenshot gives an image, for when the look matters; logs gives the console's messages and the failed requests since you last asked; evaluate runs JavaScript in the page; show opens the browser as a window the user sees, as to log in, and hide makes it unseen again. To probe the front end's code, attach the debugger to the browser with debug attach browser.";
+const PHONE_DESCRIPTION =
+	" The project has a phone app, so ui drives emulators, simulators and phones too: devices lists them and starts one; with device, open starts an app or opens a deep link, look reads the screen as elements with references, act taps, types, presses keys, scrolls and goes back by reference, screenshot gives an image and logs reads the app's log. The runs tool installs and starts the app itself, from its MAUI run configuration, and debug attaches to that run.";
+
+/** The ui tool: the browser alone, or with phones in a project that has a phone app. */
+export function uiTool(phones = false): ToolDefinition<typeof phoneParameters> {
 	return {
 		name: "ui",
 		label: "ui",
-		description:
-			"Drive the project's web front end in its own Chrome, which runs unseen unless shown, with a profile of the project's own, so logins stay. open an address; look gives the page as a tree of elements with references (e5); act clicks, types, selects, presses keys, scrolls and more on an element by its reference, waiting until it can, and answers with what changed on the page; screenshot gives an image, for when the look matters; logs gives the console's messages and the failed requests since you last asked; evaluate runs JavaScript in the page; show opens the browser as a window the user sees, as to log in, and hide makes it unseen again. To probe the front end's code, attach the debugger to the browser with debug attach browser.",
-		promptSnippet:
-			"Open, look at and act on the project's web pages in its own Chrome, with screenshots, console logs and failed requests",
+		description: phones ? `${BROWSER_DESCRIPTION}${PHONE_DESCRIPTION}` : BROWSER_DESCRIPTION,
+		promptSnippet: phones
+			? "Open, look at and act on the project's web pages in its own Chrome, and its app on emulators, simulators and phones, with screenshots and logs"
+			: "Open, look at and act on the project's web pages in its own Chrome, with screenshots, console logs and failed requests",
 		promptGuidelines: [
 			"Use the ui tool to check a front-end change or reproduce a bug in the browser yourself, rather than asking the user to.",
 			"In the ui tool, act on elements by the references the last look or act gave; look again when one is stale.",
 		],
-		parameters: uiParameters,
+		parameters: (phones ? phoneParameters : browserParameters) as typeof phoneParameters,
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			const progress = (line: string) => onUpdate?.(text(line));
 			return stoppable(
-				serialized(() => answer(params, ctx, progress)),
+				serialized(() =>
+					params.action === "devices" || params.device ? phoneAnswer(params, progress) : answer(params, ctx, progress),
+				),
 				signal,
 			);
 		},
+	};
+}
+
+const phones = new Phones();
+
+async function phoneAnswer(params: UiParams, progress: (line: string) => void): Promise<AgentToolResult<undefined>> {
+	if (params.action === "evaluate" || params.action === "show" || params.action === "hide") {
+		throw new Error(`${params.action} works on the browser alone, not on a phone`);
+	}
+	const answered = await phones.answer(
+		{
+			action: params.action,
+			...(params.device ? { device: params.device } : {}),
+			...(params.app ? { app: params.app } : {}),
+			...(params.url ? { url: params.url } : {}),
+			...(params.ref ? { ref: params.ref } : {}),
+			...(params.do ? { do: params.do } : {}),
+			...(params.text !== undefined ? { text: params.text } : {}),
+			...(params.submit !== undefined ? { submit: params.submit } : {}),
+			...(params.direction ? { direction: params.direction } : {}),
+			...(params.timeout !== undefined ? { timeout: params.timeout } : {}),
+		},
+		progress,
+	);
+	if (!("image" in answered)) return text(cutSnapshot(answered.text));
+	const resized = await resizeImage(answered.image, "image/png").catch(() => null);
+	const note = resized ? formatDimensionNote(resized) : undefined;
+	return {
+		content: [
+			{ type: "text", text: `${answered.text}${note ? ` ${note}` : ""}` },
+			{
+				type: "image",
+				data: resized?.data ?? answered.image.toString("base64"),
+				mimeType: resized?.mimeType ?? "image/png",
+			},
+		],
+		details: undefined,
 	};
 }
 
@@ -823,11 +915,17 @@ async function answer(
 			return screenshot(browser, params);
 		case "evaluate":
 			return text(await evaluate(browser, params));
+		case "devices":
+			throw new Error("devices lists the phones of a project with a phone app");
 	}
 }
 
 export function uiInterface(pi: ExtensionAPI): void {
 	pi.registerTool(uiTool());
+	// The phone part is offered only in a project with a phone app.
+	pi.on("session_start", (_event, ctx) => {
+		if (hasPhoneApp(workspaceFor(ctx.cwd).root)) pi.registerTool(uiTool(true));
+	});
 	pi.registerCommand("browser", {
 		description: "Show the project's browser as a window, as to log in where the agent works; /browser hide hides it",
 		handler: async (args, ctx) => {

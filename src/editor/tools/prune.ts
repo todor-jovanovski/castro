@@ -32,6 +32,8 @@ export function pruneTools(toolsDir: string, lockfiles: ToolLockfile[], added: s
 			continue;
 		}
 		if (entry === MASON_DIR || entry === MASON_REGISTRY_DIR || isWorking(entry) || pinned.has(entry)) continue;
+		// A pinned tool with an overlay's files over it, which a kept version's package holds.
+		if (pinned.has(entry.slice(0, entry.lastIndexOf("+")))) continue;
 		remove(join(toolsDir, entry));
 	}
 

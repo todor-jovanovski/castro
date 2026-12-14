@@ -12,7 +12,7 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 - Use Castro daily as early as possible: from milestone 3 on, every agent runs through `castro`, so problems show up in real work.
 - Each milestone ends with its tests passing at every level it touches, and with a short manual checklist whose results Castro writes to a log, not ones you report.
 - Code from `experiments/` is a starting point only; it is rewritten to the repository's standards.
-  Experiments 1 to 4 went in milestone 9, once Phase 1 had replaced them and their packages drew security alerts, and stay in the repository's history up to commit `82591eb`; experiment 5's folder stays until Phase 4's step 5 replaces it.
+  Experiments 1 to 4 went in milestone 9, once Phase 1 had replaced them and their packages drew security alerts, and stay in the repository's history up to commit `82591eb`; experiment 5's stays in it from commit `0709e91` until Phase 4's step 5 replaced it.
 
 ## Milestones
 

@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: steps 1 to 4, runs, the debugger for .NET and Node, commands under the debugger, and the browser, are built, and so is experiment 5; step 5 is next.
+Status: steps 1 to 5, runs, the debugger for .NET and Node, commands under the debugger, the browser, and phone apps, are built, after experiment 5; step 6 is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -21,7 +21,7 @@ Runs come first, since everything after them attaches to a run; the debugger com
 2. The debugger for .NET and Node: nvim-dap in the editor server with netcoredbg and js-debug, attaching to runs, probes, exceptions and pauses, the `debug` tool, what the editor shows, and sending the current debugger frame to the agent.
 3. Commands under the debugger: tests above all, with probes set before they start.
 4. The browser: the project's own Chrome, the `ui` tool driving it through Playwright's core library, and probes in front-end code.
-5. Phone apps: experiment 5 first, then MAUI run configurations, Android through adb and iOS through `simctl`, `devicectl` and AXe, in the `ui` tool.
+5. Phone apps: experiment 5 first, then MAUI run configurations, Android through adb and iOS through `simctl`, `devicectl` and AXe, in the `ui` tool, and MAUI apps under the debugger.
 6. Debuggers for Python, Go and Rust: debugpy, Delve and CodeLLDB.
 
 Done when, on a work web project with nothing set up beforehand, the agent starts the API and the front end, reproduces a bug through the API or the browser, finds its cause from probe hits without adding logging to the code, and checks its fix the same way; and when it installs, opens and navigates the work MAUI app on an Android emulator and an iOS simulator, reading the app's logs.
@@ -199,19 +199,52 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 
 ## 5. Phone apps
 
-- Experiment 5 came first, and is done, as the specification's [findings](SPEC.md#findings) have it: .NET Meteor 6.2.8's debugger debugs the work MAUI app, which is on .NET 10 and so on Mono, on an Android emulator, so MAUI apps take probes through the `debug` tool.
-  Meteor itself only starts an app under the debugger, and ends it on detach; Mono's deferred agent lets a debugger attach to a running app, as with every other run, but needs a build of Meteor's debugger with an attach request and two small fixes.
-  Which of the two phone runs use is settled as step 5 is planned.
-- A project whose target frameworks include `-android` or `-ios` gets a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs and opens the app with `dotnet build -t:Run`, on the device the run file's `device` names, or else the one running.
-- Android goes through adb, from the Android SDK MAUI already uses; iOS through Xcode's `simctl` for simulators and `devicectl` for iPhones, with AXe, pinned in the tool lockfile, for the screen on both.
+- Experiment 5 came first, as the specification's [findings](SPEC.md#findings) have it: .NET Meteor 6.2.8's debugger debugs the work MAUI app, which is on .NET 10 and so on Mono, on an Android emulator, so MAUI apps take probes through the `debug` tool.
+- Phone runs take the debugger as every other run does: the app starts with Mono's debugger agent listening, and Castro's build of Meteor's debugger attaches to it while it runs, and leaves it running as it detaches.
+  Meteor as it is, which starts the app under the debugger and ends it on detach, was the alternative.
+  An iOS app's runtime takes a debugger only as it starts, so attaching to an iOS app starts it again, connecting to the debugger.
+- A project that builds an app whose target frameworks include `-android` or `-ios` gets a run configuration per phone platform, such as `dotnet:App/android`, which builds, installs, starts and follows the app on the device the run file's `device` names, or else the one running; the run's pane shows the app's log, and the run ends when the app does.
+- Android goes through adb, from the Android SDK MAUI already uses; iOS through Xcode's `simctl` for simulators and `devicectl` for iPhones, with AXe, pinned in the tool lockfile, for the screen of both.
   AXe is GPL-3.0, so Castro runs it as a program of its own and includes none of its code.
   idb was the alternative for iOS, but it reads the screen only on simulators.
-- The `ui` tool gains phones:
+- The `ui` tool gains phones, through its `device`:
   - `ui devices` lists emulators, simulators and phones, and starts an emulator or simulator;
-  - `ui look`, `ui act` and `ui screenshot` work on a phone as in the browser, over Castro's own layer on adb's `uiautomator dump` and `input`, which waits for the screen to settle and acts by reference, and over AXe's agent mode;
-  - `ui open` opens a deep link, and `ui logs` reads the app's log, logcat by the app's process or the simulator's and iPhone's log by the app;
-  - `adb reverse` lets an Android phone reach a run on the Mac at the same address.
+  - `ui look`, `ui act` and `ui screenshot` work on a phone as in the browser, over Castro's own layer on adb's `uiautomator dump` and `input`, and on AXe's accessibility tree and input, which waits for the screen to settle and acts by reference;
+  - `ui open` starts an app or opens a deep link, and `ui logs` reads the app's log, logcat by the app's process or a simulator's log by the app;
+  - `adb reverse` lets an Android phone reach the project's runs on the Mac at the same address.
 - The phone part of `ui` is offered only in projects with a phone app.
+
+### How step 5 is built
+
+- Castro's build of Meteor's debugger is `build/meteor-debugger.ts`, run by `npm run build`, which now needs the .NET SDK, as CI's Macs have it.
+  - Meteor cannot be built whole from its sources: its profiling code comes from a fork of Microsoft's diagnostics tools that builds only with Microsoft's own build kit and package feeds.
+    So the build compiles only the two assemblies Castro changes, against Meteor's release's own profiling assemblies: `DotNet.Meteor.Debugger.dll`, with an attach request and a disconnect that detaches (`build/meteor/meteor-attach.patch`), and `Mono.Debugging.Soft.dll`, which takes an agent's start event without its main thread (`build/meteor/mono-debugging-vm-start.patch`).
+  - Their sources are Meteor's 6.2.8 tag and its `Mono.Debugger` fork at the commit the tag pins, archives checked against their SHA-256 in `build/meteor/sources.json`; NuGet restores from nuget.org alone, whatever your NuGet settings say, in locked mode against `build/meteor/locks`, which `node build/meteor-debugger.ts --lock` writes again.
+  - The two assemblies go in the package's `debugger/meteor`, with Meteor's and Mono.Debugger's MIT notices; a build of the same sources, patches, locks and SDK is kept in `.build/meteor`, so a build takes seconds after the first.
+- Meteor's release is the tool lockfile's `meteor`, pinned at its 6.2.8 release rather than its newest, which debugs CoreCLR alone; a GitHub tool may now name the release to lock.
+  A tool's `overlay` names a folder of Castro's package whose files go over the tool's as it installs, into a copy of the tool's folder named after the tool's and a hash of those files, so every build of them installs once and pruning keeps it with its tool (`src/editor/tools/install.ts`).
+  The debug adapter runs on your `dotnet`, any from 6 on, which a MAUI project needs anyway.
+- The attach request connects to an agent that listens (`connect`, Android), listens for an app that connects as it starts (`listen`, iOS simulators), or connects to an app that waits for the IDE's command (`handshake`, for iPhones, unused yet).
+- A phone app's run is `castro __phone-run android|ios --project … --framework …` (`src/phone/phone-run.ts`), discovered from a project file whose `OutputType` is `Exe` and whose target frameworks, followed through properties and `Directory.Build.props` whatever their conditions, include `-android` or `-ios`, the newest .NET's for each (`src/runs/sources/maui.ts`).
+  A MAUI app's launch profiles, which are Visual Studio's on Windows, are left out.
+  The run wrapper gives its command the run's folder in `CASTRO_RUN_FOLDER`, where the runner writes `phone.json`, how the debugger reaches the app.
+  - Android: `dotnet build -t:Install` on the device, `debug.mono.extra` set to the agent's port with `server=y` and `debug.mono.env` to `suspend=n`, the app started, the port forwarded with adb, and both properties cleared once the app's agent listens, as `/proc/net/tcp` shows its user id there, so no other app takes them.
+    Each app's port is near 10000, chosen by its id where it is free on the Mac and on the device, so two apps never share one.
+    The runner prints the app's logcat by its process until the app is gone twice in a row, keeps the device reaching the project's ready runs at the same ports with `adb reverse`, and stops the app when the run stops.
+  - iOS: `dotnet build` for the simulator's or iPhone's runtime, the app installed with `simctl` or `devicectl`, and started with its console, which is the run's output.
+    The debugger writes `phone-debug.json` and sends the runner SIGUSR2, and the app starts again with `__XAMARIN_DEBUG_HOSTS__` and `__XAMARIN_DEBUG_PORT__`, so its runtime connects to the debugger listening there.
+  - A project named through a link, as `/var` is `/private/var`, is built by its real path, since MSBuild otherwise finds its files twice.
+- The editor server attaches to a phone run by its `phone.json`, with Meteor as the `meteor` adapter, and names the app and its device in hits; Meteor claims no `configurationDone`, so nvim-dap sends none.
+- The phone part of `ui` is `src/phone/phone-ui.ts`, offered when the checkout has an Android manifest, an Xcode project or a MAUI app's platform folders (`src/phone/phone-apps.ts`), as the `ui` tool registered again when the session starts.
+  - The screen is read into one tree for both platforms (`src/phone/screen.ts`): Android's from `uiautomator dump`, without the system UI's windows, and iOS's from AXe's `describe-ui --minimal-keys`, in a second rather than six.
+    Each element shown gets a reference kept by its role, its id or name and its place, so it keeps its reference while it stays on the screen, and an action finds it again on the screen as it is, waiting until it is enabled.
+  - An action answers once two reads agree, four seconds at most, with what changed, as the browser's do.
+  - uiautomator reads a screen only once it stops changing for a second; an app that keeps redrawing is read again twice, then said to be.
+  - Android types ASCII alone through `input text`; a field is cleared with the delete key for each character it holds.
+  - A dozing Android phone is woken before its screen is read.
+  - An iPhone's log is not read: its app's output is its run's.
+- The tests are `src/phone/screen.test.ts`, the phone sources in `src/runs/discover.test.ts`, the overlay in `src/editor/tools/install.test.ts` and `prune.test.ts`, and `test/nvim/phone.test.ts`, which runs only where `CASTRO_TEST_ANDROID` names an Android device and `CASTRO_TEST_IOS_SIMULATOR` a simulator, since GitHub's Macs run no Android emulator: a MAUI app from the SDK's template with `test/fixtures/phone` over it, run as its run configuration does, attached to, probed, left running and attached to again, and driven by the `ui` tool's phone part.
+- Debugging an app on an iPhone is not built: it needs the app's runtime listening over the device's tunnel, untested without an iPhone in Developer Mode, so attaching to an iPhone run says so.
 
 ## 6. Debuggers for Python, Go and Rust
 
