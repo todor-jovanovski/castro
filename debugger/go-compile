@@ -1,0 +1,23 @@
+#!/bin/sh
+# go's -toolexec for a command under the debugger: the compiler builds without optimizations and inlining, as dlv test
+# would, so Delve reads every variable where a probe stops, and every other tool runs as it is. go's build cache keys
+# what the compiler builds by its version line, so the line says so, and these builds never stand in for yours.
+tool=$1
+shift
+case "${tool##*/}" in
+compile)
+	case " $* " in
+	*" -V=full "*)
+		line=$("$tool" "$@") || exit
+		case "$line" in
+		# A development toolchain's is keyed by its build ID's last part.
+		*" buildID="*) printf '%s+castro-debug\n' "$line" ;;
+		*) printf '%s castro-debug\n' "$line" ;;
+		esac
+		exit 0
+		;;
+	esac
+	exec "$tool" -N -l "$@"
+	;;
+*) exec "$tool" "$@" ;;
+esac

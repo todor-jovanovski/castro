@@ -37,6 +37,8 @@ export class TestEditorServer {
 	readonly home: string;
 	/** The workspace it serves: that of the folder it started in. */
 	readonly workspace: Workspace;
+	/** The folder where processes meet its debugger, as Castro's Python hook does, in place of the user's. */
+	readonly debugDir: string;
 	readonly exited: Promise<number | null>;
 	readonly #process: ChildProcess;
 	readonly #root: string;
@@ -45,6 +47,7 @@ export class TestEditorServer {
 	private constructor(root: string, socketPath: string, child: ChildProcess, temporary: string, workspace: Workspace) {
 		this.#root = root;
 		this.#temporary = temporary;
+		this.debugDir = join(temporary, "debug");
 		this.workspace = workspace;
 		this.home = join(root, "home");
 		this.socketPath = socketPath;
@@ -72,6 +75,7 @@ export class TestEditorServer {
 				TMPDIR: `${temporary}/`,
 				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
 				ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME: `${basename(temporary)}-roslyn`,
+				CASTRO_DEBUG_DIR: join(temporary, "debug"),
 				...options.env,
 			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
@@ -156,6 +160,13 @@ export class TestEditorServer {
 		writeFileSync(paths.record, JSON.stringify({ ...record, castro: "test", neovim: "test" }));
 	}
 
+	/** Neovim's process. */
+	get pid(): number {
+		const { pid } = this.#process;
+		if (pid === undefined) throw new Error("Neovim did not start");
+		return pid;
+	}
+
 	/** Kills Neovim at once, as a crash would. */
 	kill(): void {
 		this.#process.kill("SIGKILL");
@@ -177,8 +188,10 @@ export class TestEditorServer {
 				process.kill(pid, "SIGKILL");
 			} catch {}
 		}
-		// Roslyn's daemon outlives its editor server by a moment, writing into the temporary folder as it ends.
+		// Roslyn's daemon outlives its editor server by a moment, writing into the temporary folder as it ends, and one
+		// killed for taking too long leaves its socket in /tmp, by the name the server gave it.
 		await endProcessesUsing(this.#temporary);
+		rmSync(join("/tmp", `${basename(this.#temporary)}-roslyn`), { force: true });
 		// Language servers the editor server started can still be writing as they exit.
 		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

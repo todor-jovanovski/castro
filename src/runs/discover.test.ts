@@ -101,6 +101,12 @@ describe("discover", () => {
 					  "env": { "MODE": "\${env:HOME_THING}" }, "serverReadyAction": { "pattern": "Now listening on: (https?://\\\\S+)" } },
 					{ "name": "Server", "type": "node", "request": "launch", "program": "server.js", "args": ["--port", "3000"] },
 					{ "name": "Attach", "type": "coreclr", "request": "attach" },
+					{ "name": "Flask", "type": "debugpy", "request": "launch", "module": "flask", "args": ["run", "--port", "5001"] },
+					{ "name": "Script", "type": "python", "request": "launch", "program": "\${workspaceFolder}/tool.py", "python": "/opt/py/bin/python3" },
+					{ "name": "Go API", "type": "go", "request": "launch", "mode": "auto", "program": "./cmd/api", "buildFlags": "-tags=dev" },
+					{ "name": "Go tests", "type": "go", "request": "launch", "mode": "test", "program": "./store", "args": ["-test.run", "TestSave"] },
+					{ "name": "Rust", "type": "lldb", "request": "launch", "cargo": { "args": ["build", "--bin=app"] }, "args": ["serve"] },
+					{ "name": "Native", "type": "cppdbg", "request": "launch", "program": "\${workspaceFolder}/build/app" },
 				],
 				"compounds": [{ "name": "Both", "configurations": ["API", "Server"] }],
 			}`,
@@ -118,6 +124,12 @@ describe("discover", () => {
 		});
 		expect(byName["launch:Server"]?.command).toBe("node server.js --port 3000");
 		expect(byName["launch:Attach"]).toBeUndefined();
+		expect(byName["launch:Flask"]?.command).toBe("python3 -m flask run --port 5001");
+		expect(byName["launch:Script"]?.command).toBe(`/opt/py/bin/python3 ${join(root, "tool.py")}`);
+		expect(byName["launch:Go API"]?.command).toBe("go run -tags=dev ./cmd/api");
+		expect(byName["launch:Go tests"]?.command).toBe("go test ./store -args -test.run TestSave");
+		expect(byName["launch:Rust"]?.command).toBe("cargo run --bin=app -- serve");
+		expect(byName["launch:Native"]?.command).toBe(join(root, "build/app"));
 		expect(discovery.groups).toEqual([
 			{ name: "launch:Both", source: ".vscode/launch.json", runs: ["launch:API", "launch:Server"] },
 		]);

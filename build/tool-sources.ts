@@ -34,6 +34,24 @@ interface NpmSource {
 	commands: Record<string, ToolCommand>;
 }
 
+/**
+ * A pure Python package published on PyPI, whose wheel, one for every Mac and every Python, unpacks into the folder Python
+ * imports it from.
+ */
+interface PyPISource {
+	kind: "pypi";
+	package: string;
+	commands: Record<string, ToolCommand>;
+}
+
+/** A Go program that publishes no builds, built with your go from its module, whose newest version Go's proxy names. */
+interface GoSource {
+	kind: "go";
+	module: string;
+	package: string;
+	commands: Record<string, ToolCommand>;
+}
+
 /** Chrome for Testing, whose newest Stable release Google's JSON API names, with a zip archive for each Mac. */
 interface ChromeForTestingSource {
 	kind: "chrome-for-testing";
@@ -42,7 +60,7 @@ interface ChromeForTestingSource {
 	commands: Record<string, ToolCommand>;
 }
 
-export type ToolSource = GitHubSource | NuGetSource | NpmSource | ChromeForTestingSource;
+export type ToolSource = GitHubSource | NuGetSource | NpmSource | PyPISource | GoSource | ChromeForTestingSource;
 
 export const TOOL_SOURCES: Record<string, ToolSource> = {
 	"roslyn-language-server": {
@@ -151,6 +169,26 @@ export const TOOL_SOURCES: Record<string, ToolSource> = {
 		},
 		commands: { "meteor-debugger": { path: "DotNet.Meteor.Debugger.dll", runtime: "dotnet" } },
 		overlay: "debugger/meteor",
+	},
+	// The debugger of Python (nvim/lua/castro/debug.lua), which the Python processes it debugs import from its folder, as
+	// Castro's hook in them asks (debugger/python/sitecustomize.py), and which runs its adapter on the project's Python.
+	debugpy: { kind: "pypi", package: "debugpy", commands: {} },
+	// The debugger of Go, which publishes no builds, so your go builds it.
+	delve: {
+		kind: "go",
+		module: "github.com/go-delve/delve",
+		package: "github.com/go-delve/delve/cmd/dlv",
+		commands: { dlv: { path: "dlv" } },
+	},
+	// The debugger of Rust, C, C++ and the other languages LLDB knows, on the LLDB it brings and macOS's debugserver.
+	codelldb: {
+		kind: "github",
+		repository: "vadimcn/codelldb",
+		assets: {
+			"darwin-arm64": { name: "codelldb-darwin-arm64.vsix", format: "zip", root: "extension" },
+			"darwin-x64": { name: "codelldb-darwin-x64.vsix", format: "zip", root: "extension" },
+		},
+		commands: { codelldb: { path: "adapter/codelldb" } },
 	},
 	// The phone part of the ui tool on iOS simulators and iPhones (src/phone/ios.ts). It is GPL-3.0, so Castro runs it as
 	// a program of its own and carries none of its code.

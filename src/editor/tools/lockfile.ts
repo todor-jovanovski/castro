@@ -53,7 +53,19 @@ export interface NpmTool {
 	packageLock: unknown;
 }
 
-export type LockedTool = ArchiveTool | NpmTool;
+/**
+ * A Go program that publishes no builds, built with your go from its module at the pinned version, which go checks
+ * against Go's checksum database, as Delve is.
+ */
+export interface GoTool {
+	source: "go";
+	version: string;
+	/** The package go install builds, as github.com/go-delve/delve/cmd/dlv. */
+	package: string;
+	commands: Record<string, ToolCommand>;
+}
+
+export type LockedTool = ArchiveTool | NpmTool | GoTool;
 
 /** A parser's source, as nvim-treesitter's pinned revision names it, with the hash of its archive. */
 export interface LockedParser extends PinnedFile {
@@ -102,6 +114,7 @@ export function toolFolderName(name: string, tool: LockedTool): string {
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const GO_PACKAGE = /^[a-z0-9.-]+(\/[A-Za-z0-9._~-]+)+$/;
 
 function pinnedFileProblem(file: PinnedFile | undefined): string | undefined {
 	if (!file || typeof file.url !== "string" || !/^https:\/\//.test(file.url)) return "a file without an https URL";
@@ -145,6 +158,8 @@ function lockfileProblem(lockfile: ToolLockfile): string | undefined {
 			}
 		} else if (tool.source === "npm") {
 			if (typeof tool.package !== "string" || typeof tool.packageLock !== "object") return `${name} has no npm lock`;
+		} else if (tool.source === "go") {
+			if (typeof tool.package !== "string" || !GO_PACKAGE.test(tool.package)) return `${name} has no valid Go package`;
 		} else {
 			return `${name} has an unknown source`;
 		}

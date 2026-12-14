@@ -428,6 +428,58 @@
 			},
 			"overlay": "debugger/meteor"
 		},
+		"debugpy": {
+			"source": "archive",
+			"version": "1.8.22",
+			"commands": {},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
+					"sha256": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+					"format": "zip",
+					"root": "."
+				},
+				"darwin-x64": {
+					"url": "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
+					"sha256": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+					"format": "zip",
+					"root": "."
+				}
+			}
+		},
+		"delve": {
+			"source": "go",
+			"version": "1.27.2",
+			"package": "github.com/go-delve/delve/cmd/dlv",
+			"commands": {
+				"dlv": {
+					"path": "dlv"
+				}
+			}
+		},
+		"codelldb": {
+			"source": "archive",
+			"version": "1.12.3",
+			"commands": {
+				"codelldb": {
+					"path": "adapter/codelldb"
+				}
+			},
+			"files": {
+				"darwin-arm64": {
+					"url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix",
+					"sha256": "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91",
+					"format": "zip",
+					"root": "extension"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix",
+					"sha256": "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8",
+					"format": "zip",
+					"root": "extension"
+				}
+			}
+		},
 		"axe": {
 			"source": "archive",
 			"version": "2.3.0",

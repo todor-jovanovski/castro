@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureTool } from "./install.ts";
-import type { ArchiveFile, ArchiveTool } from "./lockfile.ts";
+import type { ArchiveFile, ArchiveTool, GoTool } from "./lockfile.ts";
 import { toolFolderName } from "./lockfile.ts";
 
 let root: string;
@@ -107,6 +107,38 @@ describe("ensureTool", { timeout: 30_000 }, () => {
 		};
 		const folder = await ensureTool(installer(), "tool", tool);
 		expect(spawnSync(process.execPath, [join(folder, "server.js")], { encoding: "utf8" }).stdout).toBe("function\n");
+	});
+
+	it("builds a Go tool with your go at its pinned version, without settings that skip go's checksum check", async () => {
+		// A stand-in for go, which says how it was run and builds the program into GOBIN.
+		const bin = join(root, "bin");
+		mkdirSync(bin);
+		writeFileSync(
+			join(bin, "go"),
+			`#!/bin/sh\necho "$@ GONOSUMDB=[$GONOSUMDB] GOFLAGS=[$GOFLAGS]" > "${join(root, "go-ran")}"\nprintf '#!/bin/sh\\necho dlv\\n' > "$GOBIN/dlv"\nchmod +x "$GOBIN/dlv"\n`,
+			{ mode: 0o755 },
+		);
+		const tool: GoTool = {
+			source: "go",
+			version: "1.27.2",
+			package: "github.com/go-delve/delve/cmd/dlv",
+			commands: { dlv: { path: "dlv" } },
+		};
+		const path = process.env.PATH;
+		const sums = process.env.GONOSUMDB;
+		process.env.PATH = `${bin}:${path}`;
+		process.env.GONOSUMDB = "github.com";
+		try {
+			const folder = await ensureTool(installer(), "delve", tool);
+			expect(spawnSync(join(folder, "dlv"), { encoding: "utf8" }).stdout).toBe("dlv\n");
+			expect(readFileSync(join(root, "go-ran"), "utf8")).toBe(
+				"install github.com/go-delve/delve/cmd/dlv@v1.27.2 GONOSUMDB=[] GOFLAGS=[]\n",
+			);
+		} finally {
+			process.env.PATH = path;
+			if (sums === undefined) delete process.env.GONOSUMDB;
+			else process.env.GONOSUMDB = sums;
+		}
 	});
 
 	it("refuses a download that does not match its pinned hash, and installs nothing", async () => {

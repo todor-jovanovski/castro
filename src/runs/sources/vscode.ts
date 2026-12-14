@@ -1,8 +1,10 @@
 // VS Code's tasks and launch configurations, from the checkout's .vscode/tasks.json and launch.json: shell, process and
-// npm tasks, with dependsOn as what they wait for and a background task's endsPattern as its readiness signal; .NET and
-// Node launch configurations, run without the debugger, which step 2 of docs/phase-4-plan.md starts them under, with
-// their preLaunchTask as what they wait for, and compounds as run groups. VS Code's variables are resolved where Castro
+// npm tasks, with dependsOn as what they wait for and a background task's endsPattern as its readiness signal; .NET,
+// Node, Python, Go and LLDB launch configurations, run without the debugger, which steps 2 and 6 of
+// docs/phase-4-plan.md attach to as they run, with their preLaunchTask as what they wait for, and compounds as run
+// groups. VS Code's variables are resolved where Castro
 // knows their value; a configuration that uses another, such as ${file}, is left out, saying so.
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { shellLine, shellQuote } from "../../shell-quote.ts";
@@ -51,6 +53,14 @@ interface LaunchConfiguration {
 	preLaunchTask?: string;
 	runtimeExecutable?: string;
 	runtimeArgs?: string[];
+	/** Python's: the module run with -m, and the interpreter, as a path or a command line. */
+	module?: string;
+	python?: string | string[];
+	/** Go's: how the program runs, and its build flags. */
+	mode?: string;
+	buildFlags?: string | string[];
+	/** CodeLLDB's: the Cargo command that builds the program. */
+	cargo?: { args?: string[] };
 	serverReadyAction?: { pattern?: string };
 	osx?: Partial<LaunchConfiguration>;
 }
@@ -212,29 +222,71 @@ export function launchConfigurations(root: string, file: string, text: string, e
 }
 
 /**
- * A .NET or Node launch configuration's command line, without the debugger, from the C# Dev Kit's project or .NET's
- * program, or Node's runtime and program; undefined for other kinds.
+ * A launch configuration's command line, without the debugger: .NET's from the C# Dev Kit's project or the program,
+ * Node's runtime and program, Python's interpreter and program or module, Go's program as go run, go test or itself,
+ * and LLDB's program or the Cargo command that builds it; undefined for other kinds and for attaching.
  */
 function launchCommand(launch: LaunchConfiguration, root: string, env: NodeJS.ProcessEnv): string | undefined {
 	const resolve = (value: string) => resolveVariables(value, root, env);
-	const args = typeof launch.args === "string" ? [launch.args] : (launch.args ?? []);
+	const args = (typeof launch.args === "string" ? [launch.args] : (launch.args ?? [])).map(resolve);
+	if (launch.type === "debugpy" || launch.type === "python") {
+		const python = Array.isArray(launch.python)
+			? launch.python.map(resolve)
+			: [launch.python ? resolve(launch.python) : projectPython(root)];
+		if (launch.module) return shellLine([...python, "-m", resolve(launch.module), ...args]);
+		if (launch.program) return shellLine([...python, resolve(launch.program), ...args]);
+		return undefined;
+	}
+	if (launch.type === "go") {
+		if (!launch.program) return undefined;
+		const program = resolve(launch.program);
+		const flags = (typeof launch.buildFlags === "string" ? launch.buildFlags.split(/\s+/) : (launch.buildFlags ?? []))
+			.filter((flag) => flag !== "")
+			.map(resolve);
+		const mode = launch.mode ?? "debug";
+		if (mode === "exec") return shellLine([program, ...args]);
+		if (mode === "test")
+			return shellLine(["go", "test", ...flags, program, ...(args.length > 0 ? ["-args", ...args] : [])]);
+		if (mode === "debug" || mode === "auto") return shellLine(["go", "run", ...flags, program, ...args]);
+		return undefined;
+	}
+	if (launch.type === "lldb" || launch.type === "codelldb" || launch.type === "lldb-dap" || launch.type === "cppdbg") {
+		if (launch.program) return shellLine([resolve(launch.program), ...args]);
+		const [command, ...cargoArgs] = (launch.cargo?.args ?? []).map(resolve);
+		if (command === "build")
+			return shellLine(["cargo", "run", ...cargoArgs, ...(args.length > 0 ? ["--", ...args] : [])]);
+		if (command === "test") {
+			const testArgs = cargoArgs.filter((arg) => arg !== "--no-run");
+			return shellLine(["cargo", "test", ...testArgs, ...(args.length > 0 ? ["--", ...args] : [])]);
+		}
+		return undefined;
+	}
 	if (launch.type === "dotnet" && launch.projectPath) {
-		return shellLine(["dotnet", "run", "--project", resolve(launch.projectPath), ...args.map(resolve)]);
+		return shellLine(["dotnet", "run", "--project", resolve(launch.projectPath), ...args]);
 	}
 	if (launch.type === "coreclr") {
 		if (!launch.program) return undefined;
 		const program = resolve(launch.program);
 		const words = program.endsWith(".dll") ? ["dotnet", program] : [program];
-		return shellLine([...words, ...args.map(resolve)]);
+		return shellLine([...words, ...args]);
 	}
 	if (launch.type === "node" || launch.type === "pwa-node") {
 		const runtime = launch.runtimeExecutable ? resolve(launch.runtimeExecutable) : "node";
 		const words = [runtime, ...(launch.runtimeArgs ?? []).map(resolve)];
 		if (launch.program) words.push(resolve(launch.program));
 		else if (!launch.runtimeExecutable) return undefined;
-		return shellLine([...words, ...args.map(resolve)]);
+		return shellLine([...words, ...args]);
 	}
 	return undefined;
+}
+
+/** The project's Python: its virtual environment's, as .venv holds it, or else python3. */
+function projectPython(root: string): string {
+	for (const venv of [".venv", "venv", "env"]) {
+		const python = join(root, venv, "bin", "python");
+		if (existsSync(python)) return python;
+	}
+	return "python3";
 }
 
 function folder(value: string | undefined, root: string, env: NodeJS.ProcessEnv): string | undefined {

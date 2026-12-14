@@ -11,6 +11,8 @@
 //                    bundling breaks, from Castro's lockfile (src/unbundled.ts)
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
+//   debugger/        what the debugger puts in the programs it debugs: python/, the hook every Python process of a run
+//                    or of a command under the debugger loads (debugger/python/sitecustomize.py)
 //   debugger/meteor/ Castro's build of two of .NET Meteor's debugger's assemblies, which go over Meteor's release as it
 //                    installs (build/meteor-debugger.ts)
 //   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
@@ -67,6 +69,10 @@ await withBuildLock(async () => {
 		}
 	}
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
+	cpSync(join(repoDir, "debugger"), join(staging, "debugger"), {
+		recursive: true,
+		filter: (source) => !source.endsWith("__pycache__"),
+	});
 	const meteor = await buildMeteorAssemblies();
 	mkdirSync(join(staging, "debugger", "meteor"), { recursive: true });
 	for (const name of METEOR_ASSEMBLIES) copyFileSync(join(meteor.dir, name), join(staging, "debugger", "meteor", name));

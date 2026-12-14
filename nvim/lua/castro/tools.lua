@@ -48,6 +48,11 @@ function M.command(name, command)
   return { path }
 end
 
+--- An installed tool's folder.
+---@param name string
+---@return string
+function M.folder(name) return assert(folders[name], name .. " is not installed") end
+
 --- Calls back with the tool's folder once it is installed, or with why it could not be.
 ---@param name string
 ---@param callback fun(folder: string?, err: string?)

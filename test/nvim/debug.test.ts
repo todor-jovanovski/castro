@@ -1,7 +1,10 @@
-// The debugger in the editor server (docs/phase-4-plan.md's steps 2 and 3), driven as the agent drives it, through its
+// The debugger in the editor server (docs/phase-4-plan.md's steps 2, 3 and 6), driven as the agent drives it, through its
 // EditorLink, against real apps: a Node app through js-debug and a .NET app through netcoredbg, each attached by its
-// process id, as the debug tool attaches to a process; and tests run under the debugger, as the debug tool's run runs
-// them, with node --test, Vitest, and dotnet test on VSTest and on Microsoft.Testing.Platform.
+// process id, as the debug tool attaches to a process, and Python, Go and Rust apps' runs through debugpy, Delve and
+// CodeLLDB; and tests run under the debugger, as the debug tool's run runs them, with node --test, Vitest, dotnet test
+// on VSTest and on Microsoft.Testing.Platform, Python's unittest, go test and cargo test.
+// Delve and CodeLLDB attach through macOS's debugserver, which asks for your password unless developer tools access is
+// on, as on GitHub's Macs, so their tests run only where it is.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +23,8 @@ import {
 } from "../../src/browser/browser.ts";
 import { installedChrome } from "../../src/browser/chrome.ts";
 import { sourceMapping } from "../../src/browser/web-root.ts";
+import type { EditorConnection } from "../../src/editor/rpc.ts";
+import { withDebuggerHooks } from "../../src/runs/wrapper.ts";
 import { serveFolder } from "../support/static-server.ts";
 import { type DebugAgent, test } from "./debug-agent.ts";
 
@@ -82,6 +87,38 @@ function nodeApp(home: string): App {
 
 function stop(app: App): void {
 	app.process.kill("SIGKILL");
+}
+
+/** A Python new enough for debugpy, 3.10 or later, from the PATH. */
+function pythonProgram(): string {
+	for (const name of ["python3", "python3.15", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10"]) {
+		const found = spawnSync(name, ["-c", "import sys; print(sys.executable if sys.version_info >= (3, 10) else '')"], {
+			encoding: "utf8",
+		});
+		const path = found.stdout?.trim();
+		if (found.status === 0 && path) return path;
+	}
+	throw new Error("The Python debugger's tests need Python 3.10 or later on the PATH");
+}
+
+/** Whether macOS lets a debugger attach without asking, as Delve and CodeLLDB need for their tests. */
+const developerTools =
+	spawnSync("/usr/sbin/DevToolsSecurity", ["-status"], { encoding: "utf8" }).stdout?.includes("enabled") ?? false;
+const installed = (program: string, args: string[]) => spawnSync(program, args).status === 0;
+
+/** A fixture's folder in the workspace, built with build, by its real path. */
+function built(home: string, fixture: string, build: string[]): string {
+	const dir = join(home, fixture);
+	cpSync(join(FIXTURES, fixture), dir, { recursive: true });
+	const real = realpathSync(dir);
+	const result = spawnSync(build[0] ?? "", build.slice(1), { cwd: real, encoding: "utf8" });
+	expect(result.status, result.stdout + result.stderr).toBe(0);
+	return real;
+}
+
+/** The environment a run gives its command, with Castro's Python hook, meeting the editor server's debugger. */
+function runEnvironment(debugDir: string): NodeJS.ProcessEnv {
+	return withDebuggerHooks({}, "", { hook: join(inject("castroPackage"), "debugger", "python"), meeting: debugDir });
 }
 
 const hits = (probe?: string) => (event: DebugEvent) => event.kind === "hit" && (!probe || event.probe === probe);
@@ -307,40 +344,48 @@ describe("the debugger, on a Node app", () => {
 	});
 });
 
+/** The Node app as a run's command runs it: under a shell, with its inspector on a free port once it opens. */
+function nodeRunApp(home: string): App {
+	const dir = join(home, "app");
+	cpSync(join(FIXTURES, "node"), dir, { recursive: true });
+	const file = join(realpathSync(dir), "orders.js");
+	// `; true` keeps the shell from becoming Node, so Node runs below it, as below a run's command.
+	return started("/bin/sh", ["-c", `'${inject("nodeProgram")}' '${file}'; true`], dir, file, {
+		NODE_OPTIONS: "--inspect-port=0",
+	});
+}
+
 /**
  * A stand-in for a run: its folder's record, as the run wrapper writes it, with a process of the test's own as its
- * wrapper, and its command, a shell that runs the Node app, as script's child runs a run's command.
+ * wrapper, and its command, a shell that runs the app, as script's child runs a run's command.
  */
 class FakeRun {
 	readonly dir: string;
 	readonly #wrapper: ChildProcess;
+	readonly #launch: (home: string) => App;
 	#generation = 0;
 	app: App | undefined;
 
-	constructor(home: string) {
+	/** A run of the Node app, unless launch starts another. */
+	constructor(home: string, launch: (home: string) => App = nodeRunApp) {
 		this.dir = join(home, ".castro", "runs", "place", "npm_orders-0000");
 		mkdirSync(this.dir, { recursive: true });
 		this.#wrapper = spawn("/bin/sleep", ["600"], { stdio: "ignore" });
+		this.#launch = launch;
 	}
 
 	/** Starts the app again, as a restart does, under a new shell. */
 	start(home: string): App {
 		if (this.app) stop(this.app);
-		const dir = join(home, "app");
-		cpSync(join(FIXTURES, "node"), dir, { recursive: true });
-		const file = join(realpathSync(dir), "orders.js");
-		// `; true` keeps the shell from becoming Node, so Node runs below it, as below a run's command.
-		const app = started("/bin/sh", ["-c", `'${inject("nodeProgram")}' '${file}'; true`], dir, file, {
-			NODE_OPTIONS: "--inspect-port=0",
-		});
+		const app = this.#launch(home);
 		this.app = app;
 		this.#generation += 1;
 		writeFileSync(
 			join(this.dir, "run.json"),
 			JSON.stringify({
 				name: "npm:orders",
-				command: "node orders.js",
-				cwd: dir,
+				command: "orders",
+				cwd: dirname(app.file),
 				wrapper: this.#wrapper.pid,
 				pid: app.process.pid,
 				generation: this.#generation,
@@ -358,6 +403,62 @@ class FakeRun {
 		this.#wrapper.kill();
 	}
 }
+
+/** The js-debug servers an editor server started, which nvim-dap starts in sessions of their own. */
+function jsDebugServers(editorServerPid: number): number[] {
+	const listed = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid=,args="], { encoding: "utf8" }).stdout;
+	return listed.split("\n").flatMap((line) => {
+		const [, pid, ppid, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+		return Number(ppid) === editorServerPid && args?.includes("dapDebugServer.js") ? [Number(pid)] : [];
+	});
+}
+
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function gone(pids: number[], ms = 5000): Promise<boolean> {
+	const deadline = Date.now() + ms;
+	while (pids.some(alive)) {
+		if (Date.now() > deadline) return false;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	return true;
+}
+
+describe("the debugger, as its editor server ends", () => {
+	for (const [how, end] of [
+		["exits", (editor: EditorConnection) => editor.notify("nvim_command", ["qall!"])],
+		["is killed", (_: EditorConnection, kill: () => void) => kill()],
+	] as const) {
+		test(
+			`ends js-debug's server when the editor server ${how}, and leaves the app running`,
+			SLOW,
+			async ({ editorServer, editor, agent }) => {
+				const app = nodeApp(editorServer.home);
+				try {
+					await printed(app, "order 1 ");
+					await agent.debug({ action: "attach", pid: app.process.pid });
+					const servers = jsDebugServers(editorServer.pid);
+					expect(servers.length).toBeGreaterThan(0);
+					await end(editor, () => editorServer.kill());
+					await editorServer.exited;
+					expect(await gone(servers), `js-debug's servers ${servers.join(", ")} outlived the editor server`).toBe(true);
+					const before = lastOrder(app);
+					await new Promise((resolve) => setTimeout(resolve, 500));
+					expect(lastOrder(app)).toBeGreaterThan(before);
+				} finally {
+					stop(app);
+				}
+			},
+		);
+	}
+});
 
 describe("the debugger, on a run", () => {
 	test(
@@ -425,6 +526,169 @@ describe("the debugger, on a run", () => {
 		},
 	);
 });
+
+describe("the debugger, on a Python app", () => {
+	test(
+		"attaches to a run's Python process as it runs, probes a line where a condition holds, records an exception, and detaches and attaches again",
+		SLOW,
+		async ({ editorServer, agent }) => {
+			const python = pythonProgram();
+			const run = new FakeRun(editorServer.home, (home) => {
+				const dir = join(home, "python-app");
+				cpSync(join(FIXTURES, "python"), dir, { recursive: true });
+				const file = join(realpathSync(dir), "orders.py");
+				// `; true` keeps the shell from becoming Python, so Python runs below it, as below a run's command.
+				return started(
+					"/bin/sh",
+					["-c", `'${python}' '${file}'; true`],
+					dir,
+					file,
+					runEnvironment(editorServer.debugDir),
+				);
+			});
+			try {
+				const app = run.start(editorServer.home);
+				await printed(app, "order 1 ");
+				const attach = () =>
+					agent.debug<{ attachment: { targets: { kind: string; state: string; error?: string }[] } }>({
+						action: "attach",
+						run: { name: "python:orders", dir: run.dir },
+					});
+				expect((await attach()).attachment.targets).toEqual([
+					expect.objectContaining({ kind: "python", state: "attached" }),
+				]);
+				const text = 'discount = 0.1 if order["id"] % 3 == 0 else 0';
+				await agent.debug({
+					action: "probe",
+					path: app.file,
+					line: app.line(text),
+					text,
+					condition: 'order["id"] % 2 == 0',
+					hits: 2,
+				});
+				const found = (await agent.until(hits("p1"), 2)) as Extract<DebugEvent, { kind: "hit" }>[];
+				for (const hit of found) {
+					const order = hit.values.find((value) => value.name === "order");
+					expect(order?.children?.map((child) => child.name)).toEqual(
+						expect.arrayContaining(["'id'", "'customer'", "'lines'"]),
+					);
+					const id = Number(order?.children?.find((child) => child.name === "'id'")?.value);
+					expect(id % 2).toBe(0);
+					expect(hit.values.find((value) => value.name === "amount")).toBeDefined();
+					expect(hit.frames[0]).toMatchObject({ name: "total", line: app.line(text) });
+				}
+				await agent.debug({ action: "exceptions", mode: "thrown", hits: 1 });
+				const [exception] = await agent.until((event) => event.kind === "exception");
+				expect(exception).toMatchObject({
+					exception: { type: expect.stringContaining("ValueError"), unhandled: false },
+					place: { line: app.line('raise ValueError("order %d has no customer"') },
+				});
+				// Detached, the app runs on, and attaching again finds its debugpy listening still.
+				const detached = await agent.debug<{ detached: string[] }>({ action: "detach", run: { dir: run.dir } });
+				expect(detached.detached).toEqual(["python:orders"]);
+				const before = lastOrder(app);
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				expect(lastOrder(app)).toBeGreaterThan(before);
+				expect((await attach()).attachment.targets).toEqual([
+					expect.objectContaining({ kind: "python", state: "attached" }),
+				]);
+			} finally {
+				run.close();
+			}
+		},
+	);
+});
+
+for (const language of [
+	{
+		name: "Go",
+		kind: "go",
+		ready: installed("go", ["version"]),
+		fixture: "go",
+		// As a debug build is built, without optimizations, so Delve reads every variable.
+		build: ["go", "build", "-gcflags=all=-N -l", "-o", "orders", "."],
+		program: "orders",
+		file: "orders.go",
+		text: "discount = 0.1",
+		order: ["ID", "Customer", "Lines"],
+		frame: "main.Total",
+		test: "go test ./...",
+	},
+	{
+		name: "Rust",
+		kind: "native",
+		ready: installed("cargo", ["--version"]),
+		fixture: "rust",
+		build: ["cargo", "build", "-q"],
+		program: "target/debug/orders",
+		file: "src/main.rs",
+		text: "let discount = if order.id % 3 == 0 { 0.1 } else { 0.0 };",
+		order: ["id", "customer", "lines"],
+		frame: "orders::total",
+		test: "cargo test -q",
+	},
+] as const) {
+	describe.runIf(developerTools && language.ready)(`the debugger, on ${language.name}`, () => {
+		test(
+			`attaches to a run's ${language.name} program as it runs, probes a line, and leaves it running as it detaches`,
+			SLOW,
+			async ({ editorServer, agent }) => {
+				const dir = built(editorServer.home, language.fixture, [...language.build]);
+				const file = join(dir, language.file);
+				const run = new FakeRun(editorServer.home, () =>
+					started("/bin/sh", ["-c", `'${join(dir, language.program)}'; true`], dir, file),
+				);
+				try {
+					const app = run.start(editorServer.home);
+					await printed(app, "order 1 ");
+					const attached = await agent.debug<{ attachment: { targets: { kind: string; state: string }[] } }>({
+						action: "attach",
+						run: { name: "orders", dir: run.dir },
+					});
+					expect(attached.attachment.targets).toEqual([
+						expect.objectContaining({ kind: language.kind, state: "attached" }),
+					]);
+					await agent.debug({
+						action: "probe",
+						path: file,
+						line: app.line(language.text),
+						text: language.text,
+						hits: 2,
+					});
+					const found = (await agent.until(hits("p1"), 2)) as Extract<DebugEvent, { kind: "hit" }>[];
+					for (const hit of found) {
+						const order = hit.values.find((value) => value.name === "order");
+						expect(order?.children?.map((child) => child.name)).toEqual(expect.arrayContaining([...language.order]));
+						expect(hit.values.find((value) => value.name === "amount")).toBeDefined();
+						expect(hit.frames[0]).toMatchObject({ name: expect.stringContaining(language.frame) });
+					}
+					const detached = await agent.debug<{ detached: string[] }>({ action: "detach", run: { dir: run.dir } });
+					expect(detached.detached).toEqual(["orders"]);
+					const before = lastOrder(app);
+					await new Promise((resolve) => setTimeout(resolve, 500));
+					expect(lastOrder(app)).toBeGreaterThan(before);
+				} finally {
+					run.close();
+				}
+			},
+		);
+
+		test(
+			`${language.test}: each test program starts stopped, and the debugger records the probe's hit`,
+			SLOW,
+			async ({ editorServer, agent }) => {
+				const text = language.kind === "go" ? "discount := 0.0" : language.text;
+				const cwd = await probed(editorServer, agent, language.fixture, language.file, text);
+				const run = await underDebugger(agent, language.test, cwd);
+				expect(run.code, run.output).toBe(0);
+				expect(run.output).not.toContain("[castro]");
+				expect(run.followed.processes).toEqual([expect.objectContaining({ kind: language.kind, attached: true })]);
+				const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
+				expect(hit?.values.find((value) => value.name === "amount")?.value).toContain("7");
+			},
+		);
+	});
+}
 
 describe("the debugger, on a .NET app", () => {
 	test("attaches to the app's process, probes a line and records its locals", SLOW, async ({ editorServer, agent }) => {
@@ -662,7 +926,9 @@ describe("tests under the debugger", () => {
 				const cwd = await probed(editorServer, agent, fixture, "OrderTests.cs", text, ["dotnet", "build", "-v", "q"]);
 				const run = await underDebugger(agent, "dotnet test", cwd);
 				expect(run.code, run.output).toBe(0);
-				expect(run.followed.dotnet).toEqual([expect.objectContaining({ name: host, attached: true })]);
+				expect(run.followed.processes).toEqual([
+					expect.objectContaining({ kind: "dotnet", name: host, attached: true }),
+				]);
 				const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
 				expect(hit).toMatchObject({
 					place: { line: lineOf(join(cwd, "OrderTests.cs"), text) },
@@ -675,6 +941,27 @@ describe("tests under the debugger", () => {
 			},
 		);
 	}
+
+	test(
+		"Python's unittest: each Python process waits for the debugger, which records the probe's hits in both",
+		SLOW,
+		async ({ editorServer, agent }) => {
+			const text = "amount = sum(lines)";
+			const cwd = await probed(editorServer, agent, "python-tests", "orders.py", text);
+			const run = await underDebugger(agent, `'${pythonProgram()}' -m unittest -v`, cwd);
+			expect(run.code, run.output).toBe(0);
+			expect(run.output).toContain("OK");
+			expect(run.output).not.toContain("[castro]");
+			expect(run.followed.processes).toEqual([
+				expect.objectContaining({ kind: "python", attached: true }),
+				expect.objectContaining({ kind: "python", attached: true }),
+			]);
+			const found = (await agent.until(hits("p1"), 2)) as Extract<DebugEvent, { kind: "hit" }>[];
+			const totals = found.map((hit) => hit.values.find((value) => value.name === "lines")?.value).sort();
+			expect(totals).toEqual(["[10, 20]", "[3, 4]"]);
+			expect(new Set(found.map((hit) => hit.app)).size).toBe(2);
+		},
+	);
 
 	test(
 		"stopping debugging in the editor tells the agent to stop its command, which js-debug leaves",

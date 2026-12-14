@@ -9,6 +9,8 @@ import { constants } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { duration, plainOutput } from "../background/describe.ts";
+import { thisPackageDir } from "../setup/castro-package.ts";
+import { debugMeetingDir } from "../socket-paths.ts";
 import { answers, readyLine } from "./readiness.ts";
 import {
 	RECORD_FILE,
@@ -53,14 +55,30 @@ function commandEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
- * The environment with Node's inspector on a free port once it opens, rather than 9229, since the debugger opens it in a
- * running Node app with SIGUSR1 (nvim/lua/castro/debug.lua), and two apps on 9229 would clash. A run that chooses its
- * own inspector, in NODE_OPTIONS or with --inspect on its command line, keeps it.
+ * The environment with what lets the debugger attach to the run's apps as they run (nvim/lua/castro/debug.lua):
+ * - Node's inspector on a free port once it opens, rather than 9229, since the debugger opens it in a running Node app
+ *   with SIGUSR1, and two apps on 9229 would clash; a run that chooses its own inspector, in NODE_OPTIONS or with
+ *   --inspect on its command line, keeps it;
+ * - Castro's Python hook first on PYTHONPATH, which starts debugpy in a running Python process on SIGINFO, with the
+ *   folder where it meets the debugger.
  */
-export function withInspectorPort(env: NodeJS.ProcessEnv, command: string): NodeJS.ProcessEnv {
+export function withDebuggerHooks(
+	env: NodeJS.ProcessEnv,
+	command: string,
+	python: { hook: string; meeting: string } | undefined,
+): NodeJS.ProcessEnv {
 	const options = env.NODE_OPTIONS ?? "";
-	if (/--(inspect|debug)/.test(options) || /--inspect/.test(command)) return env;
-	return { ...env, NODE_OPTIONS: options ? `${options} --inspect-port=0` : "--inspect-port=0" };
+	const ownInspector = /--(inspect|debug)/.test(options) || /--inspect/.test(command);
+	return {
+		...env,
+		...(ownInspector ? {} : { NODE_OPTIONS: options ? `${options} --inspect-port=0` : "--inspect-port=0" }),
+		...(python
+			? {
+					PYTHONPATH: env.PYTHONPATH ? `${python.hook}:${env.PYTHONPATH}` : python.hook,
+					CASTRO_DEBUG_DIR: python.meeting,
+				}
+			: {}),
+	};
 }
 
 class Wrapper {
@@ -150,7 +168,11 @@ class Wrapper {
 		// as it writes it; it ends with the command's status.
 		const child = spawn("/usr/bin/script", ["-q", "-F", log, spec.shell.shell, ...spec.shell.args, spec.command], {
 			cwd: spec.cwd,
-			env: withInspectorPort({ ...this.#env, ...spec.env, [RUN_FOLDER_VARIABLE]: this.#dir }, spec.command),
+			env: withDebuggerHooks(
+				{ ...this.#env, ...spec.env, [RUN_FOLDER_VARIABLE]: this.#dir },
+				spec.command,
+				this.#python(),
+			),
 			stdio: "inherit",
 		});
 		this.#child = child;
@@ -167,6 +189,18 @@ class Wrapper {
 		this.#write();
 		this.#watchOutput();
 		this.#watchAnswer(spec);
+	}
+
+	/** Castro's Python hook and the folder where it meets the debugger, unless that folder cannot be made yours alone. */
+	#python(): { hook: string; meeting: string } | undefined {
+		try {
+			return { hook: join(thisPackageDir(), "debugger", "python"), meeting: debugMeetingDir(this.#env) };
+		} catch (error) {
+			process.stderr.write(
+				`[castro] Its Python processes run without the debugger's hook: ${(error as Error).message}\n`,
+			);
+			return undefined;
+		}
 	}
 
 	#ended(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): void {

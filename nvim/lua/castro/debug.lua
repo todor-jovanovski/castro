@@ -1,5 +1,6 @@
--- The debugger in the editor server (the spec's "Debugging", docs/phase-4-plan.md's step 2): nvim-dap's sessions,
--- which outlive the agent's restarts and which the editor shows, with netcoredbg for .NET and js-debug for Node.
+-- The debugger in the editor server (the spec's "Debugging", docs/phase-4-plan.md's steps 2 to 6): nvim-dap's sessions,
+-- which outlive the agent's restarts and which the editor shows, with netcoredbg for .NET, js-debug for Node and
+-- browsers, Meteor for MAUI apps on phones, and debugpy for Python.
 -- The agent attaches them to its runs, which stay attached across their restarts, and sets probes, pauses and
 -- exception records; its requests come through castro.request, and what it records goes to it through castro.agents.
 --
@@ -13,8 +14,8 @@
 --   - exception filters carry the agent's beside yours.
 --
 -- The agent also runs commands under the debugger, above all tests (docs/phase-4-plan.md's step 3): the command runs in
--- the agent, as bash's do, in an environment Castro gives it, where js-debug follows every Node process and .NET test
--- hosts wait for the debugger, which Castro attaches to them, as to a run's apps.
+-- the agent, as bash's do, in an environment Castro gives it, where js-debug follows every Node process, and .NET test
+-- hosts and Python processes wait for the debugger, which Castro attaches to them, as to a run's apps.
 local log = require("castro.log")
 local marks = require("castro.debug_marks")
 local targets = require("castro.debug_targets")
@@ -24,10 +25,20 @@ local M = {}
 
 local dap, breakpoints, Session
 
---- The adapters whose conditions are JavaScript, which Castro evaluates by their truthiness.
-local JAVASCRIPT = { ["pwa-node"] = true, ["pwa-chrome"] = true, ["pwa-msedge"] = true, node = true }
---- The exception filters that stop on exceptions nothing handles, as each adapter names them.
-local UNHANDLED = { "uncaught", "user-unhandled", "unhandled" }
+--- The language of each adapter's conditions, by the type nvim-dap knows it as, for those Castro evaluates itself by their
+--- truthiness.
+local LANGUAGES = {
+  ["pwa-node"] = "javascript",
+  ["pwa-chrome"] = "javascript",
+  ["pwa-msedge"] = "javascript",
+  node = "javascript",
+  debugpy = "python",
+  python = "python",
+}
+--- The exception filters that stop on every exception thrown, and on those nothing handles, as each adapter names them:
+--- debugpy's userUnhandled is an exception your code let a library's catch, as a web framework catches a view's.
+local THROWN = { "all", "raised", "cpp_throw" }
+local UNHANDLED = { "uncaught", "user-unhandled", "userUnhandled", "unhandled" }
 --- How many hits a probe records by default before it is removed, and exceptions a record takes.
 M.PROBE_HITS = 5
 M.EXCEPTIONS = 10
@@ -55,6 +66,10 @@ local COMMAND_AGENT_MS = 30000
 --- break it makes once the debugger is attached, and Microsoft.Testing.Platform's test apps, whose break Castro
 --- continues itself.
 local DOTNET_COMMAND_ENV = { VSTEST_HOST_DEBUG = "1", VSTEST_DEBUG_NOBP = "1", TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER = "1" }
+--- The file types of the code each kind of process runs, for nvim-dap's sessions; a native program's is Rust's or C++'s.
+local FILETYPES = { dotnet = "cs", phone = "cs", node = "javascript", browser = "javascript", python = "python", go = "go" }
+--- How long a debug adapter's server has to start listening, as CodeLLDB loads LLDB first.
+local SERVER_START_RETRIES = 80
 
 ---@class castro.SentLine
 ---@field line integer
@@ -162,18 +177,19 @@ local function root_of(session)
 end
 
 ---@param session table
-local function javascript(session) return JAVASCRIPT[root_of(session).config.type] == true end
+local function language(session) return LANGUAGES[root_of(session).config.type] end
 
 -- Attachments: the runs and processes the debugger is attached to.
 
 ---@class castro.Target
 ---@field pid integer
----@field kind "dotnet"|"node"|"browser"
+---@field kind "dotnet"|"node"|"browser"|"phone"|"python"
 ---@field command string
 ---@field state "attaching"|"attached"|"failed"|"ended"
 ---@field error string?
 ---@field session table?
 ---@field since integer
+---@field suspended boolean? whether it is a program a command's helper started stopped, which waits for the debugger
 
 ---@class castro.Attachment
 ---@field key string
@@ -185,6 +201,7 @@ local function javascript(session) return JAVASCRIPT[root_of(session).config.typ
 ---@field browser castro.BrowserAttachment? the project's browser it follows, by its record
 ---@field on_end fun()? what follows its end
 ---@field root integer? the process its targets are below
+---@field cwd string? a run's folder, whose programs are the project's own
 ---@field generation integer?
 ---@field mtime integer?
 ---@field targets table<integer, castro.Target>
@@ -215,12 +232,21 @@ end
 ---@param attachment castro.Attachment
 ---@param why string
 local function fail(attachment, target, why)
+  local hint = (target.kind == "go" or target.kind == "native") and targets.developer_tools_hint()
+  if hint then why = why .. "; " .. hint end
   target.state = "failed"
   target.error = why
   changed(attachment)
-  -- A command's test host waits until the debugger attaches, so the agent stops a command the debugger cannot follow;
-  -- one whose process ended as the debugger attached has nothing waiting.
-  if attachment.command and not attachment.ended and vim.uv.kill(target.pid, 0) == 0 then
+  -- A process of a command that waits for the debugger runs on without it once told why; a program Castro's helper
+  -- started stopped would wait forever, so it is ended, and the command sees it fail.
+  if target.suspended then
+    vim.uv.kill(target.pid, "sigkill")
+  elseif attachment.command then
+    targets.release(target.pid, why)
+  end
+  -- A command's .NET test host waits until the debugger attaches, so the agent stops a command the debugger cannot
+  -- follow; one whose process ended as the debugger attached has nothing waiting.
+  if target.kind == "dotnet" and attachment.command and not attachment.ended and vim.uv.kill(target.pid, 0) == 0 then
     deliver(attachment.owner, {
       kind = "run-stopped",
       run = attachment.command,
@@ -242,6 +268,26 @@ local function environment(tmpdir)
     table.insert(list, name .. "=" .. value)
   end
   return list
+end
+
+--- The Python a launch configuration names, or else the project's: the virtual environment active in the editor server,
+--- or one in the configuration's folder or the workspace, as .venv, or else python3.
+---@param config table
+---@return string
+local function python_of(config)
+  if type(config.python) == "string" and config.python ~= "" then return config.python end
+  if type(config.python) == "table" and config.python[1] then return config.python[1] end
+  local active = vim.env.VIRTUAL_ENV and vim.fs.joinpath(vim.env.VIRTUAL_ENV, "bin", "python")
+  if active and vim.fn.executable(active) == 1 then return active end
+  for _, folder in ipairs({ config.cwd, vim.fn.getcwd() }) do
+    if type(folder) == "string" then
+      for _, venv in ipairs({ ".venv", "venv", "env" }) do
+        local python = vim.fs.joinpath(folder, venv, "bin", "python")
+        if vim.fn.executable(python) == 1 then return python end
+      end
+    end
+  end
+  return "python3"
 end
 
 --- An adapter that installs its tool first, as for your own launch configurations too.
@@ -279,16 +325,58 @@ local function define_adapters()
   end)
   dap.adapters["pwa-node"] = installing("js-debug", function()
     local command = tools.command("js-debug")
+    local guard = vim.fs.joinpath(vim.fs.dirname(vim.fn.stdpath("config")), "debugger", "exit-with-parent.cjs")
     return {
       type = "server",
       host = "127.0.0.1",
       port = "${port}",
-      executable = { command = command[1], args = { command[2], "${port}", "127.0.0.1" } },
+      executable = { command = command[1], args = { "--require", guard, command[2], "${port}", "127.0.0.1" } },
     }
   end)
   -- js-debug debugs browsers too, as the project's browser (docs/phase-4-plan.md's step 4).
   dap.adapters["pwa-chrome"] = dap.adapters["pwa-node"]
   dap.adapters["pwa-msedge"] = dap.adapters["pwa-node"]
+  -- debugpy: attached to a Python process whose debugpy listens, as Castro's hook starts it, or, for your own launch
+  -- configurations, its adapter on the project's Python, which runs the program on it.
+  dap.adapters.debugpy = function(callback, config)
+    if config.request == "attach" and type(config.connect) == "table" then
+      return callback({ type = "server", host = config.connect.host or "127.0.0.1", port = config.connect.port })
+    end
+    installing("debugpy", function()
+      local folder = require("castro.tools").folder("debugpy")
+      return {
+        type = "executable",
+        command = python_of(config),
+        args = { vim.fs.joinpath(folder, "debugpy", "adapter") },
+      }
+    end)(callback, config)
+  end
+  dap.adapters.python = dap.adapters.debugpy
+  -- Delve, for Go, as VS Code's Go extension names it, which serves one debug session and ends with it.
+  dap.adapters.go = installing("delve", function()
+    return {
+      type = "server",
+      port = "${port}",
+      executable = { command = tools.command("delve", "dlv")[1], args = { "dap", "--listen", "127.0.0.1:${port}" } },
+      options = { max_retries = SERVER_START_RETRIES },
+    }
+  end)
+  dap.adapters.delve = dap.adapters.go
+  -- CodeLLDB, for Rust, C, C++ and the other languages LLDB knows, as VS Code's CodeLLDB names it, which serves one
+  -- debug session and ends with it.
+  dap.adapters.codelldb = installing("codelldb", function()
+    return {
+      type = "server",
+      port = "${port}",
+      executable = { command = tools.command("codelldb")[1], args = { "--port", "${port}" } },
+      options = { max_retries = SERVER_START_RETRIES },
+    }
+  end)
+  dap.adapters.lldb = dap.adapters.codelldb
+  -- CodeLLDB stops on every C++ exception thrown by default, which would halt an app the agent attached to.
+  for _, type in ipairs({ "codelldb", "lldb" }) do
+    dap.defaults[type].exception_breakpoints = {}
+  end
   -- VS Code's names for js-debug's configurations, as launch.json files have them.
   for name, type in pairs({ node = "pwa-node", chrome = "pwa-chrome", msedge = "pwa-msedge" }) do
     dap.adapters[name] = function(callback, config)
@@ -313,18 +401,60 @@ local function attach_target(attachment, target)
     phone = target.phone,
   }
   local name = string.format("%s (process %d)", attachment.name, target.pid)
+  -- A native program is Rust's where Cargo built it, and C's or C++'s otherwise.
+  local rust = target.kind == "native"
+    and ((target.waiting ~= nil) or (target.program or ""):match("/target/[^/]+/[^/]+$") ~= nil)
   local function run(config)
     config.castro = castro
     config.name = name
-    dap.run(config, { new = true, filetype = (target.kind == "dotnet" or target.kind == "phone") and "cs" or "javascript" })
+    local filetype = FILETYPES[target.kind] or (rust and "rust" or "cpp")
+    dap.run(config, { new = true, filetype = filetype })
   end
-  local tool = target.kind == "dotnet" and "netcoredbg" or target.kind == "phone" and "meteor" or "js-debug"
+  if target.waiting and target.waiting.error then return fail(attachment, entry, target.waiting.error) end
+  local adapter_tools = { dotnet = "netcoredbg", phone = "meteor", python = "debugpy", go = "delve", native = "codelldb" }
+  local tool = adapter_tools[target.kind] or "js-debug"
+  --- Attaches to a Go or native program; one a command's helper waits to start is started stopped first.
+  local function attach_program(config)
+    if not target.waiting then return run(config) end
+    targets.start_suspended(target.pid, target.program or "", function(problem)
+      if entry.state ~= "attaching" then return end
+      if problem then return fail(attachment, entry, problem) end
+      entry.suspended = true
+      run(config)
+    end)
+  end
   require("castro.tools").ensure(tool, function(folder, err)
     vim.schedule(function()
       if entry.state ~= "attaching" then return end
       if not folder then return fail(attachment, entry, "Castro could not install " .. tool .. ": " .. tostring(err)) end
       if target.kind == "dotnet" then
         return run({ type = "coreclr", request = "attach", processId = target.pid })
+      end
+      if target.kind == "go" then
+        return attach_program({ type = "go", request = "attach", mode = "local", processId = target.pid })
+      end
+      if target.kind == "native" then
+        return attach_program({
+          type = "codelldb",
+          request = "attach",
+          pid = target.pid,
+          sourceLanguages = rust and { "rust" } or nil,
+        })
+      end
+      if target.kind == "python" then
+        return targets.start_debugpy(target.pid, folder, target.waiting ~= nil, function(port, problem)
+          vim.schedule(function()
+            if entry.state ~= "attaching" then return end
+            if not port then return fail(attachment, entry, problem or "debugpy did not start") end
+            -- Probes take any file, as a library's, so debugpy debugs all code, not your own alone.
+            run({
+              type = "debugpy",
+              request = "attach",
+              connect = { host = "127.0.0.1", port = port },
+              justMyCode = false,
+            })
+          end)
+        end)
       end
       local phone = target.phone
       if target.kind == "phone" and phone then
@@ -402,6 +532,15 @@ local function end_attachment(attachment, why, by_agent)
   if attachment.timer and not attachment.timer:is_closing() then attachment.timer:close() end
   for _, target in pairs(attachment.targets) do
     if target.session and not target.session.closed then target.session:disconnect({ terminateDebuggee = false }) end
+    -- A command's process that still waits for the debugger runs on without it, but for a program Castro's helper
+    -- started stopped, which would wait forever.
+    if target.state == "attaching" and attachment.command then
+      if target.suspended then
+        vim.uv.kill(target.pid, "sigkill")
+      else
+        targets.release(target.pid, why)
+      end
+    end
   end
   if attachments[attachment.key] == attachment then attachments[attachment.key] = nil end
   changed(attachment)
@@ -466,6 +605,8 @@ local function scan(attachment)
   if attachment.dir and not attachment.ended and follow_phone(attachment) then return end
   if attachment.scanning or attachment.ended or not attachment.root then return end
   attachment.scanning = true
+  -- The project's own programs are those its folders hold: the workspace's, and the run's where it runs elsewhere.
+  local folders = { real(vim.fn.getcwd()), attachment.cwd and real(attachment.cwd) or nil }
   targets.find(attachment.root, attachment.pid ~= nil, function(found)
     vim.schedule(function()
       attachment.scanning = false
@@ -483,7 +624,7 @@ local function scan(attachment)
       attachment.scanned = true
       changed(attachment)
     end)
-  end, attachment.command ~= nil)
+  end, attachment.command ~= nil, folders)
 end
 
 --- Follows an attachment's run: its restarts, as by you, the agent or `dotnet watch`, and its new processes.
@@ -506,6 +647,7 @@ local function tick(attachment)
       if record.generation ~= attachment.generation or record.pid ~= attachment.root then
         attachment.generation = record.generation
         attachment.root = record.pid
+        attachment.cwd = record.cwd
         for pid, target in pairs(attachment.targets) do
           if target.state ~= "attached" then attachment.targets[pid] = nil end
         end
@@ -810,7 +952,7 @@ local function user_decides(session, path, user, frame, callback)
     callback(true)
   end
   if not user.condition or user.condition == "" then return after_condition() end
-  values.holds(request, frame.id, user.condition, javascript(session), function(holds)
+  values.holds(request, frame.id, user.condition, language(session), function(holds)
     if not holds then return callback(false) end
     after_condition()
   end)
@@ -860,7 +1002,7 @@ local function at_breakpoint(session, stopped, pass_on, expected)
         if mark.kind == "probe" then table.insert(probes, mark) else pause = pause or mark end
         settle()
       else
-        values.holds(private(session), top.id, mark.condition, javascript(session), function(holds)
+        values.holds(private(session), top.id, mark.condition, language(session), function(holds)
           if holds then
             if mark.kind == "probe" then table.insert(probes, mark) else pause = pause or mark end
           end
@@ -883,17 +1025,16 @@ end
 ---@type table<string, { mode: "thrown"|"unhandled", count: integer, recorded: integer }> by agent
 local recorders = {}
 
---- The filters of an adapter that stop on exceptions nothing handles.
+--- The filters of an adapter among those named, as THROWN and UNHANDLED name them.
 ---@param session table
----@return string?
-local function unhandled_filter(session)
+---@param names string[]
+---@return string[]
+local function filters_of(session, names)
   local available = {}
   for _, filter in ipairs(session.capabilities.exceptionBreakpointFilters or {}) do
     available[filter.filter] = true
   end
-  for _, name in ipairs(UNHANDLED) do
-    if available[name] then return name end
-  end
+  return vim.tbl_filter(function(name) return available[name] == true end, names)
 end
 
 --- The ids of your exception filters, those with conditions included.
@@ -915,7 +1056,16 @@ end
 ---@param unhandled boolean
 local function you_want_exception(session, unhandled)
   local ids = user_filter_ids(state_of(session).user_exceptions)
-  return ids.all == true or (unhandled and ids[unhandled_filter(session) or ""] == true)
+  local function any(names)
+    for _, name in ipairs(filters_of(session, names)) do
+      if ids[name] then return true end
+    end
+    return false
+  end
+  -- An adapter without exception filters stops on its own, as Delve does at a panic nothing recovers, as you would
+  -- have it in any editor.
+  if #(session.capabilities.exceptionBreakpointFilters or {}) == 0 then return true end
+  return any(THROWN) or (unhandled and any(UNHANDLED))
 end
 
 --- A stop at an exception: the agents recording exceptions record it, and the app goes on unless you wanted it to
@@ -1048,11 +1198,8 @@ end
 local function agent_filters(session)
   local wanted = {}
   for _, recorder in pairs(recorders) do
-    if recorder.mode == "thrown" then
-      wanted.all = true
-    else
-      local filter = unhandled_filter(session)
-      if filter then wanted[filter] = true end
+    for _, filter in ipairs(filters_of(session, recorder.mode == "thrown" and THROWN or UNHANDLED)) do
+      wanted[filter] = true
     end
   end
   return vim.tbl_keys(wanted)
@@ -1100,8 +1247,9 @@ end
 ---@field terminal table? js-debug's request to run the command, answered with its process once it started
 ---@field answered boolean? whether that request has its answer
 ---@field pid integer? the command's process, its shell
----@field attachment castro.Attachment? what attaches to its .NET processes
----@field dotnet table<integer, { pid: integer, name: string, attached: boolean, error: string? }>
+---@field attachment castro.Attachment? what attaches to its .NET and Python processes
+---@field processes table<integer, { pid: integer, kind: string, name: string, attached: boolean, error: string? }> the
+---  processes Castro attached to itself, as js-debug follows the Node ones
 ---@field node table<integer, string> the Node processes js-debug followed, by their session's id
 
 ---@type table<string, castro.Command>
@@ -1132,6 +1280,10 @@ end
 local function end_command(command)
   if commands[command.id] ~= command then return end
   commands[command.id] = nil
+  -- What its processes left in the folder where they meet the debugger, which a later process of the same id would take.
+  for pid in pairs(command.processes) do
+    targets.forget(pid)
+  end
   if command.attachment and not command.attachment.ended then
     end_attachment(command.attachment, "its command ended", true)
   end
@@ -1490,7 +1642,7 @@ local function attach(job, params)
       if not record.pid then
         return job.finish({ error = name .. " is not running; restart it, and attach once it runs" })
       end
-      attachment.root, attachment.generation = record.pid, record.generation
+      attachment.root, attachment.generation, attachment.cwd = record.pid, record.generation, record.cwd
     elseif not alive(params.pid) then
       return job.finish({ error = "There is no process " .. params.pid })
     end
@@ -1636,7 +1788,7 @@ local function list(job, params)
     table.insert(running, {
       name = command.name,
       owner = command.owner,
-      dotnet = command.attachment and describe_attachment(command.attachment).targets or {},
+      processes = command.attachment and describe_attachment(command.attachment).targets or {},
       node = vim.tbl_values(command.node),
     })
   end
@@ -1774,24 +1926,91 @@ local function command_name(text)
   return first
 end
 
+---@type string|false? LLDB's darwin-debug, from the Xcode or the command line tools xcode-select names
+local darwin_debug
+
+--- LLDB's darwin-debug, which starts a program stopped at its first instruction, in its own place.
+---@return string?
+local function darwin_debug_program()
+  if darwin_debug == nil then
+    darwin_debug = false
+    local ok, developer = pcall(vim.fn.system, { "/usr/bin/xcode-select", "-p" })
+    developer = ok and vim.v.shell_error == 0 and vim.trim(developer) or ""
+    for _, path in ipairs({
+      developer .. "/../SharedFrameworks/LLDB.framework/Versions/A/Resources/darwin-debug",
+      developer .. "/Library/PrivateFrameworks/LLDB.framework/Versions/A/Resources/darwin-debug",
+    }) do
+      if developer ~= "" and vim.fn.executable(path) == 1 then
+        darwin_debug = vim.fs.normalize(path)
+        break
+      end
+    end
+  end
+  return darwin_debug or nil
+end
+
+--- What a command's environment holds so its processes wait for the debugger, through Castro's helpers
+--- (debugger/): its Python processes, through the hook first on PYTHONPATH, which the agent puts before the command's
+--- own, and the programs go test, go run and cargo build, which they run through a helper that starts them stopped, as
+--- GOFLAGS' -exec, which the agent puts after the command's own GOFLAGS, and Cargo's runner name it.
+---@return table<string, string> env, string[] problems
+local function command_hooks()
+  local folder, problem = targets.meeting()
+  if not folder then
+    return {}, { "Its Python processes and Go and Rust programs run without the debugger: " .. problem }
+  end
+  local helpers = vim.fs.joinpath(vim.fs.dirname(vim.fn.stdpath("config")), "debugger")
+  local env = {
+    PYTHONPATH = vim.fs.joinpath(helpers, "python"),
+    CASTRO_DEBUG_DIR = folder,
+    CASTRO_DEBUG_WAIT = "1",
+  }
+  local darwin = darwin_debug_program()
+  if not darwin then
+    return env, {
+      "Its Go and Rust programs run without the debugger: they start through LLDB's darwin-debug, which comes with Xcode"
+        .. " and its command line tools, and neither is installed",
+    }
+  end
+  env.CASTRO_DARWIN_DEBUG = darwin
+  for _, triple in ipairs({ "AARCH64_APPLE_DARWIN", "X86_64_APPLE_DARWIN" }) do
+    env["CARGO_TARGET_" .. triple .. "_RUNNER"] = vim.fs.joinpath(helpers, "cargo-runner")
+  end
+  if helpers:find(" ", 1, true) then
+    return env, { "Its Go programs run without the debugger: GOFLAGS takes no path with a space, as " .. helpers }
+  end
+  -- go test caches its results, and a cached one runs nothing for the probes; the compiler builds without
+  -- optimizations, so Delve reads every variable.
+  env.GOFLAGS = string.format(
+    "-exec=%s -toolexec=%s -count=1",
+    vim.fs.joinpath(helpers, "go-exec"),
+    vim.fs.joinpath(helpers, "go-compile")
+  )
+  return env, {}
+end
+
 --- Runs a command under the debugger, its first part: the environment the agent runs it in, once js-debug, which
---- follows its Node processes, asked for its own, and the .NET test hosts' wait for the debugger.
+--- follows its Node processes, asked for its own, with the .NET test hosts' and Python processes' wait for the debugger.
 ---@param job castro.DebugJob
 ---@param params table
 local function run(job, params)
   local id = "c" .. next_command
   next_command = next_command + 1
   ---@type castro.Command
-  local command = { id = id, owner = params.owner, name = command_name(params.command), dotnet = {}, node = {} }
+  local command = { id = id, owner = params.owner, name = command_name(params.command), processes = {}, node = {} }
   commands[id] = command
   command.ready = function()
     if command.prepared then return end
     command.prepared = true
     local env = vim.deepcopy(DOTNET_COMMAND_ENV)
+    local hooks, problems = command_hooks()
+    for name, value in pairs(hooks) do
+      env[name] = value
+    end
     for name, value in pairs(command.env or {}) do
       env[name] = value
     end
-    job.finish({ result = { id = id, env = env, problem = command.problem } })
+    job.finish({ result = { id = id, env = env, problem = command.problem, problems = problems } })
     -- The agent starts the command at once; one it never starts leaves no debug session behind.
     vim.defer_fn(function()
       if commands[id] == command and not command.pid then end_command(command) end
@@ -1862,8 +2081,9 @@ local function run_started(job, params)
   }
   table.insert(attachment.listeners, function()
     for pid, target in pairs(attachment.targets) do
-      local seen = command.dotnet[pid] or { pid = pid, name = targets.name(target.command), attached = false }
-      command.dotnet[pid] = seen
+      local seen = command.processes[pid]
+        or { pid = pid, kind = target.kind, name = targets.name(target.command), attached = false }
+      command.processes[pid] = seen
       if target.state == "attached" then seen.attached = true end
       seen.error = target.error
     end
@@ -1885,13 +2105,13 @@ end
 ---@param params table
 local function run_ended(job, params)
   local command = commands[params.id]
-  if not command then return job.finish({ result = { dotnet = {}, node = {} } }) end
+  if not command then return job.finish({ result = { processes = {}, node = {} } }) end
   end_command(command)
-  local dotnet = vim.tbl_values(command.dotnet)
-  table.sort(dotnet, function(a, b) return a.pid < b.pid end)
+  local processes = vim.tbl_values(command.processes)
+  table.sort(processes, function(a, b) return a.pid < b.pid end)
   local node = vim.tbl_values(command.node)
   table.sort(node)
-  job.finish({ result = { dotnet = dotnet, node = node, problem = command.problem } })
+  job.finish({ result = { processes = processes, node = node, problem = command.problem } })
 end
 
 local ACTIONS = {
@@ -1920,22 +2140,17 @@ function M.request(job, params)
   action(job, params)
 end
 
---- Stops debugging, as the editor's key asks: the debugger leaves the runs and processes it is attached to, which run
---- on, and ends the apps it started itself, as for your own launch configurations.
-function M.stop()
+--- Ends every debug session: the debugger leaves the runs and processes it is attached to, which run on, and ends the
+--- apps it started itself, as for your own launch configurations; the agents hear why.
+---@param why string
+local function stop_all(why)
   -- The agent's commands under the debugger end too, since their test hosts would wait for it.
   for _, command in pairs(commands) do
-    deliver(command.owner, {
-      kind = "run-stopped",
-      run = command.id,
-      app = command.name,
-      why = "the user stopped debugging in the editor",
-      at = now_ms(),
-    })
+    deliver(command.owner, { kind = "run-stopped", run = command.id, app = command.name, why = why, at = now_ms() })
     end_command(command)
   end
   for _, attachment in pairs(attachments) do
-    end_attachment(attachment, "you stopped debugging in the editor")
+    end_attachment(attachment, why)
   end
   for _, session in pairs(dap.sessions()) do
     if not session.closed then
@@ -1943,6 +2158,29 @@ function M.stop()
       local started = session.config.request == "launch" and not (castro and castro.command)
       session:disconnect({ terminateDebuggee = started })
     end
+  end
+end
+
+--- Stops debugging, as the editor's key asks.
+function M.stop() stop_all("the user stopped debugging in the editor") end
+
+--- How long the editor server waits, as it exits, for its debug sessions to end.
+local LEAVE_MS = 1500
+
+--- Ends debugging as the editor server exits, so no debug adapter outlives it: nvim-dap starts an adapter's server in a
+--- session of its own and stops it only as its debug session closes, which an exit alone never does.
+local function leave()
+  if next(dap.sessions()) == nil then return end
+  stop_all("the editor server stopped")
+  local function all_closed()
+    for _, session in pairs(dap.sessions()) do
+      if not session.closed then return false end
+    end
+    return true
+  end
+  vim.wait(LEAVE_MS, all_closed, 20)
+  for _, session in pairs(dap.sessions()) do
+    if not session.closed then session:close() end
   end
 end
 
@@ -1991,6 +2229,7 @@ function M.setup()
   define_adapters()
   wrap_session()
   listen()
+  vim.api.nvim_create_autocmd("VimLeavePre", { group = vim.api.nvim_create_augroup("castro.debug", {}), callback = leave })
   marks.setup(gone)
   require("dap-view").setup({ auto_toggle = false })
 end
