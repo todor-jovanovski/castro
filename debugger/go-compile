@@ -1,11 +1,12 @@
 #!/bin/sh
-# go's -toolexec for a command under the debugger: the compiler builds without optimizations and inlining, as dlv test
-# would, so Delve reads every variable where a probe stops, and every other tool runs as it is. go's build cache keys
-# what the compiler builds by its version line, so the line says so, and these builds never stand in for yours.
+# go's -toolexec for a command under the debugger, as dlv test would build: the compiler builds without optimizations
+# and inlining, and the linker keeps the debug information go test and go run otherwise leave out, so Delve sets
+# breakpoints and reads every variable; every other tool runs as it is. go's build cache keys what the compiler and the
+# linker build by their version lines, so those say so, and these builds never stand in for yours.
 tool=$1
 shift
 case "${tool##*/}" in
-compile)
+compile | link)
 	case " $* " in
 	*" -V=full "*)
 		line=$("$tool" "$@") || exit
@@ -17,7 +18,19 @@ compile)
 		exit 0
 		;;
 	esac
-	exec "$tool" -N -l "$@"
+	;;
+esac
+case "${tool##*/}" in
+compile) exec "$tool" -N -l "$@" ;;
+link)
+	for arg do
+		shift
+		case $arg in
+		-s | -w) ;;
+		*) set -- "$@" "$arg" ;;
+		esac
+	done
+	exec "$tool" "$@"
 	;;
 *) exec "$tool" "$@" ;;
 esac

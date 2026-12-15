@@ -36,16 +36,19 @@ local LANGUAGES = {
   python = "python",
 }
 --- The exception filters that stop on every exception thrown, and on those nothing handles, as each adapter names them:
---- debugpy's userUnhandled is an exception your code let a library's catch, as a web framework catches a view's.
-local THROWN = { "all", "raised", "cpp_throw" }
-local UNHANDLED = { "uncaught", "user-unhandled", "userUnhandled", "unhandled" }
+--- debugpy's userUnhandled is an exception your code let a library's catch, as a web framework catches a view's, and
+--- Delve's are a panic nothing recovers and the runtime's fatal errors, which are both.
+local GO_PANICS = { "unrecovered-panic", "runtime-fatal-throw" }
+local THROWN = vim.list_extend({ "all", "raised", "cpp_throw" }, GO_PANICS)
+local UNHANDLED = vim.list_extend({ "uncaught", "user-unhandled", "userUnhandled", "unhandled" }, GO_PANICS)
 --- How many hits a probe records by default before it is removed, and exceptions a record takes.
 M.PROBE_HITS = 5
 M.EXCEPTIONS = 10
 --- How long an attach waits for a run's app to start, as while it builds, before it answers that it goes on waiting.
 local APP_WAIT_MS = 120000
---- How long the debugger has to attach to a process, once it is installed, and to be installed, as Delve is built.
-local ATTACH_MS = 30000
+--- How long the debugger has to attach to a process, once it is installed, as LLDB reads a native program's libraries
+--- first, which takes a slow Mac a while, and to be installed, as Delve is built.
+local ATTACH_MS = 60000
 local INSTALL_MS = 10 * 60 * 1000
 --- How long a step waits for the app to stop again before it answers that the app runs on.
 local STEP_MS = 10000
@@ -1069,8 +1072,7 @@ local function you_want_exception(session, unhandled)
     end
     return false
   end
-  -- An adapter without exception filters stops on its own, as Delve does at a panic nothing recovers, as you would
-  -- have it in any editor.
+  -- An adapter without exception filters stops on exceptions on its own, as you would have it in any editor.
   if #(session.capabilities.exceptionBreakpointFilters or {}) == 0 then return true end
   return any(THROWN) or (unhandled and any(UNHANDLED))
 end
@@ -1987,7 +1989,7 @@ local function command_hooks()
     return env, { "Its Go programs run without the debugger: GOFLAGS takes no path with a space, as " .. helpers }
   end
   -- go test caches its results, and a cached one runs nothing for the probes; the compiler builds without
-  -- optimizations, so Delve reads every variable.
+  -- optimizations and the linker keeps the debug information, so Delve sets breakpoints and reads every variable.
   env.GOFLAGS = string.format(
     "-exec=%s -toolexec=%s -count=1",
     vim.fs.joinpath(helpers, "go-exec"),

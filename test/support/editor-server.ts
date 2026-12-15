@@ -76,6 +76,8 @@ export class TestEditorServer {
 				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
 				ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME: `${basename(temporary)}-roslyn`,
 				CASTRO_DEBUG_DIR: join(temporary, "debug"),
+				// CodeLLDB's own log, on its standard error, which nvim-dap keeps and a failed test shows.
+				RUST_LOG: "error,codelldb=debug",
 				...goCaches(),
 				...options.env,
 			},
