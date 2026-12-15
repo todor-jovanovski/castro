@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-13-sleepy-rule",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-13-sleepy-rule/registry.json.zip",
-		"sha256": "c04e23d0b7e1cea34dc767f1c7946adecfdb830c091eacec46d1fdfbe214ea83"
+		"tag": "2026-12-14-yearly-period",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-14-yearly-period/registry.json.zip",
+		"sha256": "dbc79b11ef9c3b654174ac99aad8a83c778101cb73902b93afdd9591e4708bf1"
 	},
 	"tools": {
 		"roslyn-language-server": {
@@ -528,7 +528,7 @@
 		},
 		"tree-sitter-cli": {
 			"source": "archive",
-			"version": "0.27.2",
+			"version": "0.27.3",
 			"commands": {
 				"tree-sitter": {
 					"path": "tree-sitter"
@@ -536,14 +536,14 @@
 			},
 			"files": {
 				"darwin-arm64": {
-					"url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.2/tree-sitter-macos-arm64.gz",
-					"sha256": "5a08b66e5713b0c69691611250b2191d07139647a3c6e39ba85954284b634d2d",
+					"url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-macos-arm64.gz",
+					"sha256": "81bf1414c73c7256cf30bf4c82a9f962b1aee49fa610ff540c5459d02fffba28",
 					"format": "gz",
 					"root": "tree-sitter"
 				},
 				"darwin-x64": {
-					"url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.2/tree-sitter-macos-x64.gz",
-					"sha256": "fefe3a26e93d4ef7a16711c18587801d7d96c3dec3305db112fe4143cd900d91",
+					"url": "https://github.com/tree-sitter/tree-sitter/releases/download/v0.27.3/tree-sitter-macos-x64.gz",
+					"sha256": "453ba0fee336703215130066b346b12912b15146bedb9fe16d72dbc02b2bdc10",
 					"format": "gz",
 					"root": "tree-sitter"
 				}
