@@ -1,8 +1,9 @@
 // Where a run keeps what it is: a folder of its own under ~/.castro/runs, for its herdr workspace and checkout, holding
 // what to run, the last request made of it, its record, and its output's logs, the current run's and the one before.
 // It is under the home folder rather than the temporary one, since the herdr plugin's actions and the agents in herdr's
-// panes may be given different temporary folders. A folder whose wrapper is gone is removed as runs are listed. The run wrapper in its pane
-// writes the record; whoever starts, restarts or stops the run writes what to run and the request, and signals it.
+// panes may be given different temporary folders. A folder whose wrapper is gone is removed as runs are listed. The
+// run wrapper in its pane writes the record; whoever starts, restarts or stops the run writes what to run and the
+// request, and signals it.
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";

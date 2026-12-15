@@ -205,6 +205,36 @@ describe("the debugger, on a Node app", () => {
 	);
 
 	test(
+		"fails an attach at once, saying why, when the debugger's server never listens",
+		SLOW,
+		async ({ editorServer, editor, agent }) => {
+			const app = nodeApp(editorServer.home);
+			try {
+				await printed(app, "order 1 ");
+				// js-debug's server as one too slow to start: nothing listens on its port, and nvim-dap stops trying soon.
+				await editor.request("nvim_exec_lua", [
+					"require('dap').adapters['pwa-node'] = { type = 'server', host = '127.0.0.1', port = 1, options = { max_retries = 2 } }",
+					[],
+				]);
+				const started = Date.now();
+				const attached = await agent.debug<{
+					attachment: { targets: { kind: string; state: string; error?: string }[] };
+				}>({ action: "attach", pid: app.process.pid });
+				expect(attached.attachment.targets).toEqual([
+					expect.objectContaining({
+						kind: "node",
+						state: "failed",
+						error: expect.stringContaining("the debugger's server did not start listening"),
+					}),
+				]);
+				expect(Date.now() - started).toBeLessThan(20_000);
+			} finally {
+				stop(app);
+			}
+		},
+	);
+
+	test(
 		"finds a probe's line again by its text when its file is read again from disk, and goes on recording",
 		SLOW,
 		async ({ editorServer, editor, agent }) => {
@@ -216,6 +246,12 @@ describe("the debugger, on a Node app", () => {
 				const line = app.line(text);
 				await agent.debug({ action: "probe", path: app.file, line, text, condition: "order.id % 2 === 0", hits: 100 });
 				await agent.until(hits("p1"));
+				// Set in the Node process's session alone, as js-debug's root session runs no code of its own.
+				expect((await agent.debug<DebugList>({ action: "list" })).marks[0], agent.diagnosis()).toMatchObject({
+					sessions: 1,
+					verified: 1,
+					pending: 0,
+				});
 				const readAgain = () => editor.request("nvim_exec_lua", ["vim.cmd.checktime(vim.fn.bufnr(...))", [app.file]]);
 				const place = async () => (await agent.debug<DebugList>({ action: "list" })).marks[0]?.place;
 				// Touched, as a checkout that writes the same text does: read again, the probe on its line, still hit.
@@ -532,6 +568,24 @@ describe("the debugger, on a run", () => {
 });
 
 describe("the debugger, on a Python app", () => {
+	test("takes the workers multiprocessing and pytest-xdist give their code with -c, and leaves out other such code", async ({
+		editor,
+	}) => {
+		const isPython = (args: string) =>
+			editor.request<boolean>("nvim_exec_lua", ["return require('castro.debug_targets').is_python(...)", [args]]);
+		// uvicorn's --reload and --workers run the server in multiprocessing's spawned worker.
+		expect(
+			await isPython(
+				"/usr/bin/python3 -c from multiprocessing.spawn import spawn_main; spawn_main(tracker_fd=5, pipe_handle=7) --multiprocessing-fork",
+			),
+		).toBe(true);
+		expect(await isPython("/app/.venv/bin/python -c import sys;exec(eval(sys.stdin.readline()))")).toBe(true);
+		expect(await isPython("/app/.venv/bin/python /app/.venv/bin/uvicorn app:app --reload")).toBe(true);
+		expect(await isPython("python3 -c from multiprocessing.resource_tracker import main;main(5)")).toBe(false);
+		expect(await isPython("python3 -c import sys; print(sys.prefix)")).toBe(false);
+		expect(await isPython("python3 -m pip install orders")).toBe(false);
+	});
+
 	test(
 		"attaches to a run's Python process as it runs, probes a line where a condition holds, records an exception, and detaches and attaches again",
 		SLOW,
@@ -951,7 +1005,7 @@ describe("tests under the debugger", () => {
 	}
 
 	test(
-		"Python's unittest: each Python process waits for the debugger, which records the probe's hits in both",
+		"Python's unittest: each Python process waits for the debugger, a spawned multiprocessing worker's too, which records the probe's hits in each",
 		SLOW,
 		async ({ editorServer, agent }) => {
 			const text = "amount = sum(lines)";
@@ -963,11 +1017,12 @@ describe("tests under the debugger", () => {
 			expect(run.followed.processes).toEqual([
 				expect.objectContaining({ kind: "python", attached: true }),
 				expect.objectContaining({ kind: "python", attached: true }),
+				expect.objectContaining({ kind: "python", attached: true }),
 			]);
-			const found = (await agent.until(hits("p1"), 2)) as Extract<DebugEvent, { kind: "hit" }>[];
+			const found = (await agent.until(hits("p1"), 3)) as Extract<DebugEvent, { kind: "hit" }>[];
 			const totals = found.map((hit) => hit.values.find((value) => value.name === "lines")?.value).sort();
-			expect(totals).toEqual(["[10, 20]", "[3, 4]"]);
-			expect(new Set(found.map((hit) => hit.app)).size).toBe(2);
+			expect(totals).toEqual(["[1, 2]", "[10, 20]", "[3, 4]"]);
+			expect(new Set(found.map((hit) => hit.app)).size).toBe(3);
 		},
 	);
 

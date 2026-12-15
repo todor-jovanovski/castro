@@ -1,6 +1,6 @@
 -- The debugger in the editor server (the spec's "Debugging", docs/phase-4-plan.md's steps 2 to 6): nvim-dap's sessions,
 -- which outlive the agent's restarts and which the editor shows, with netcoredbg for .NET, js-debug for Node and
--- browsers, Meteor for MAUI apps on phones, and debugpy for Python.
+-- browsers, Meteor for MAUI apps on phones, debugpy for Python, Delve for Go, and CodeLLDB for Rust, C and C++.
 -- The agent attaches them to its runs, which stay attached across their restarts, and sets probes, pauses and
 -- exception records; its requests come through castro.request, and what it records goes to it through castro.agents.
 --
@@ -14,8 +14,9 @@
 --   - exception filters carry the agent's beside yours.
 --
 -- The agent also runs commands under the debugger, above all tests (docs/phase-4-plan.md's step 3): the command runs in
--- the agent, as bash's do, in an environment Castro gives it, where js-debug follows every Node process, and .NET test
--- hosts and Python processes wait for the debugger, which Castro attaches to them, as to a run's apps.
+-- the agent, as bash's do, in an environment Castro gives it, where js-debug follows every Node process, .NET test
+-- hosts and Python processes wait for the debugger, and the programs go and cargo build start stopped until it comes,
+-- which Castro attaches to them, as to a run's apps.
 local log = require("castro.log")
 local marks = require("castro.debug_marks")
 local targets = require("castro.debug_targets")
@@ -72,8 +73,10 @@ local COMMAND_AGENT_MS = 30000
 local DOTNET_COMMAND_ENV = { VSTEST_HOST_DEBUG = "1", VSTEST_DEBUG_NOBP = "1", TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER = "1" }
 --- The file types of the code each kind of process runs, for nvim-dap's sessions; a native program's is Rust's or C++'s.
 local FILETYPES = { dotnet = "cs", phone = "cs", node = "javascript", browser = "javascript", python = "python", go = "go" }
---- How long a debug adapter's server has to start listening, as CodeLLDB loads LLDB first.
-local SERVER_START_RETRIES = 80
+--- How long a debug adapter's server has to start listening, in nvim-dap's tries a quarter of a second apart, as
+--- CodeLLDB loads LLDB first, and js-debug's, a Node program started for each debug session, starts slowly on a busy
+--- Mac.
+local SERVER_START_RETRIES = 120
 
 ---@class castro.SentLine
 ---@field line integer
@@ -187,7 +190,7 @@ local function language(session) return LANGUAGES[root_of(session).config.type] 
 
 ---@class castro.Target
 ---@field pid integer
----@field kind "dotnet"|"node"|"browser"|"phone"|"python"
+---@field kind "dotnet"|"node"|"browser"|"phone"|"python"|"go"|"native"
 ---@field command string
 ---@field state "attaching"|"attached"|"failed"|"ended"
 ---@field error string?
@@ -335,6 +338,7 @@ local function define_adapters()
       host = "127.0.0.1",
       port = "${port}",
       executable = { command = command[1], args = { "--require", guard, command[2], "${port}", "127.0.0.1" } },
+      options = { max_retries = SERVER_START_RETRIES },
     }
   end)
   -- js-debug debugs browsers too, as the project's browser (docs/phase-4-plan.md's step 4).
@@ -742,6 +746,35 @@ local function sent_line(session, path, line, ids)
   return line and file.lines[line] or nil, file
 end
 
+--- Whether a session has breakpoints of yours, as Castro last sent them.
+---@param session table
+local function has_user_breakpoints(session)
+  for _, file in pairs((states[session] or {}).sent or {}) do
+    for _, entry in pairs(file.lines) do
+      if entry.user then return true end
+    end
+  end
+  return false
+end
+
+--- A line's breakpoints as Castro would send them now, the agent's marks and yours, for a stop the session's record
+--- cannot place, as one that came before the adapter answered Castro's request for the file.
+---@param path string?
+---@param line integer?
+---@return castro.SentLine?
+local function line_now(path, line)
+  local wanted = real(path)
+  if not wanted or not line then return nil end
+  for buffer in pairs(marks.buffers()) do
+    if real(vim.api.nvim_buf_get_name(buffer)) == wanted then
+      local user = breakpoints.get(buffer)[buffer] or {}
+      local _, lines = merge(buffer, user)
+      return lines[line]
+    end
+  end
+  return nil
+end
+
 -- Stops.
 
 ---@param frames castro.Frame[]
@@ -977,13 +1010,21 @@ end
 local function at_breakpoint(session, stopped, pass_on, expected)
   local thread = stopped.threadId
   values.frames(private(session), thread, function(frames)
-    if not frames or #frames == 0 then return pass_on() end
+    if not frames or #frames == 0 then
+      -- Where it stopped is unknown: yours to see if you have breakpoints in the session, or else surely the agent's,
+      -- which would leave the app stopped for no one.
+      if expected or has_user_breakpoints(session) then return pass_on() end
+      return resume(session, thread)
+    end
     local top = frames[1]
-    local entry = sent_line(session, top.path, top.line, stopped.hitBreakpointIds)
+    local entry = sent_line(session, top.path, top.line, stopped.hitBreakpointIds) or line_now(top.path, top.line)
     if not entry or #entry.marks == 0 then
       if expected then return stop_for_agent(session, stopped, pass_on, expected, frames) end
       return pass_on()
     end
+    -- A stop proves its breakpoint bound, which js-debug does not say of one it set before its code loaded.
+    entry.verified = true
+    entry.message = nil
     local probes, pause, user = {}, nil, nil
     local pending = #entry.marks + 1
     local function settle()
@@ -1328,9 +1369,35 @@ local function command_terminal(session, request)
   return true
 end
 
+--- A debug session whose adapter's server never listened, which nvim-dap only notifies of: the attachment's target or
+--- the command it was for hears why at once, rather than once its deadline passes.
+---@param config table
+---@param err string
+local function server_not_listening(config, err)
+  local castro = config.castro
+  if not castro then return end
+  local why = string.format("the debugger's server did not start listening (%s)", tostring(err))
+  local attachment = castro.attachment and attachments[castro.attachment]
+  local target = attachment and attachment.targets[castro.pid]
+  if target and target.state == "attaching" then return fail(attachment, target, why) end
+  local command = castro.command and commands[castro.command]
+  if command and not command.prepared then
+    command.problem = why
+    command.ready()
+  end
+end
+
 -- Around nvim-dap's Session.
 
 local function wrap_session()
+  local connect = Session.connect
+  function Session.connect(adapter, config, opts, on_connect)
+    return connect(adapter, config, opts, function(err)
+      if err then vim.schedule(function() server_not_listening(config, err) end) end
+      return on_connect(err)
+    end)
+  end
+
   local set_breakpoints = Session.set_breakpoints
   function Session:set_breakpoints(bps, on_done)
     local state = state_of(self)
@@ -1535,6 +1602,9 @@ local function describe_mark(mark)
   local verified, pending, messages, sessions = 0, 0, {}, 0
   local place = marks.place(mark)
   each_session(function(session)
+    -- js-debug's root session runs no code itself, its children do, one for each process or page, so its breakpoints
+    -- never bind, which says nothing of the probe.
+    if not session.parent and LANGUAGES[session.config.type] == "javascript" then return end
     local state = states[session]
     local file = state and state.sent[real(place.path) or ""]
     if not file then return end

@@ -1,11 +1,14 @@
 // The agent's debug tool, with Castro installed as you would install it: it attaches the debugger of the editor server
 // it starts to a running Node app, sets a probe and waits for its hits; outside herdr, it says runs need herdr; and it
 // runs tests under the debugger, with the probes set before them, one of them moved to the background, where the
-// debugger follows it to its end. The debugger itself is in test/nvim/debug.test.ts.
+// debugger follows it to its end, and stops one whose editor server stops. The debugger itself is in
+// test/nvim/debug.test.ts.
 import { spawn } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
+import { editorServerPaths, readRecord } from "../../src/editor/server.ts";
+import { workspaceOf } from "../../src/editor/workspace.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
@@ -112,6 +115,45 @@ describe("the debug tool", () => {
 		// A command that fails says so, as in bash, and what the debugger followed.
 		expect(answers[2]?.text).toContain("Command exited with code 1");
 		expect(answers[2]?.text).toContain("The debugger found no process in the command to follow.");
+	});
+
+	test("stops a command under the debugger whose editor server stops, as its test hosts would wait for it", async ({
+		sandbox,
+	}) => {
+		const env = await install(sandbox);
+		await seedTools(sandbox.home, castroPackage, DEBUG_TOOLS);
+		writeFileSync(
+			join(sandbox.cwd, "waits.js"),
+			'require("node:fs").writeFileSync("started", "");\nsetTimeout(() => {}, 120_000);\n',
+		);
+		const node = inject("nodeProgram");
+		const model = scriptedModel(sandbox, [
+			{ toolCalls: [{ name: "debug", arguments: { action: "run", command: `'${node}' waits.js` } }] },
+			{ text: "Done." },
+		]);
+		const castro = join(sandbox.home, ".local", "bin", "castro");
+		const running = sandbox.exec(castro, [...model.args, "--mode", "json", "-p", "Run it"], {
+			env: { ...env, ...model.env },
+			timeoutMs: 120_000,
+		});
+		// Once the command runs, its editor server crashes.
+		const deadline = Date.now() + 90_000;
+		while (!existsSync(join(sandbox.cwd, "started"))) {
+			if (Date.now() > deadline) throw new Error("The command did not start");
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+		const record = readRecord(editorServerPaths(workspaceOf(sandbox.cwd, sandbox.home).root, sandbox.home).record);
+		process.kill(Number(record?.pid), "SIGKILL");
+		const result = await running;
+		expect(result.status, result.stderr).toBe(0);
+		const ran = result.stdout
+			.split("\n")
+			.filter((each) => each.trim())
+			.map((each) => JSON.parse(each))
+			.find((event) => event.type === "tool_execution_end");
+		expect(JSON.stringify(ran?.result)).toContain(
+			"which ran under the debugger: the editor server stopped, so the debugger no longer follows it",
+		);
 	});
 
 	test("moves a command under the debugger to the background, where the debugger follows it to its end", async ({

@@ -199,6 +199,11 @@ export class EditorLink {
 		return this.#connection !== undefined;
 	}
 
+	/** Resolves once the connection the agent has now closes, as when its editor server stops; at once without one. */
+	whenDisconnected(): Promise<void> {
+		return this.#connection?.closed ?? Promise.resolve();
+	}
+
 	/**
 	 * Tells the editor server of a session the agent works in, whose probes' hits it gets beside those of the sessions it
 	 * worked in before, as a continued session gets those of the one before it.

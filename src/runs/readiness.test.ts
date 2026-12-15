@@ -36,6 +36,10 @@ describe("readyLine", () => {
 			"<i> [webpack-dev-server] Project is running at:",
 			"Server listening on port 3000",
 			"INFO:     Uvicorn running on http://127.0.0.1:8000",
+			" * Running on http://127.0.0.1:5000",
+			"o.s.b.w.embedded.tomcat.TomcatWebServer  : Tomcat started on port 8080 (http) with context path '/'",
+			"com.example.DemoApplication              : Started DemoApplication in 1.87 seconds (process running for 2.1)",
+			"Waiting on http://localhost:8081",
 		]) {
 			expect(readyLine(line, undefined), line).toBe(true);
 		}

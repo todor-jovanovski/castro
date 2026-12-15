@@ -329,6 +329,12 @@ export function withDebugger(env: NodeJS.ProcessEnv, debuggers: Record<string, s
 	return merged;
 }
 
+/** A command's name in the answers, as the editor server gives it: its first line, cut short. */
+function commandName(command: string): string {
+	const first = (command.split("\n")[0] ?? "").trim();
+	return first.length > 60 ? `${first.slice(0, 59)}…` : first;
+}
+
 /** A result's text with more after it, and the debugger's noise taken out of the command's output. */
 function runResult(result: AgentToolResult<unknown>, more: string): AgentToolResult<undefined> {
 	const said = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
@@ -362,6 +368,21 @@ async function runUnderDebugger(
 		.finally(() => progress.stop());
 	const id = prepared.id;
 	const stopper = new AbortController();
+	let running = true;
+	let lost = false;
+	// An editor server that stops, as one that crashed, leaves the command's .NET test hosts waiting for a debugger that
+	// never comes, so the command is stopped, as one the debugger cannot follow is.
+	void editor.whenDisconnected().then(() => {
+		if (!running) return;
+		lost = true;
+		receiveDebugEvent({
+			kind: "run-stopped",
+			run: id,
+			app: commandName(command),
+			why: "the editor server stopped, so the debugger no longer follows it",
+			at: Date.now(),
+		});
+	});
 	let background: BackgroundCommand | undefined;
 	// Why, the debugger's event says, which the answer or a message carries.
 	shared.runs.set(id, {
@@ -374,11 +395,17 @@ async function runUnderDebugger(
 	let ending: Promise<RunFollowed> | undefined;
 	/** Tells the editor server the command ended, after it heard it started, and has which processes it followed. */
 	const end = () => {
-		ending ??= started
-			.catch(() => undefined)
-			.then(() => editor.request<RunFollowed>("debug", { action: "run-ended", id, owner }))
-			.catch((error: Error): RunFollowed => ({ processes: [], node: [], problem: error.message }))
-			.finally(() => shared.runs.delete(id));
+		running = false;
+		ending ??=
+			// A new editor server would know nothing of the command.
+			(
+				lost
+					? Promise.resolve<RunFollowed>({ processes: [], node: [], problem: "the editor server stopped while it ran" })
+					: started
+							.catch(() => undefined)
+							.then(() => editor.request<RunFollowed>("debug", { action: "run-ended", id, owner }))
+							.catch((error: Error): RunFollowed => ({ processes: [], node: [], problem: error.message }))
+			).finally(() => shared.runs.delete(id));
 		return ending;
 	};
 	const hooks: CommandHooks = {

@@ -2,7 +2,7 @@
 // agent that started them (docs/phase-4-plan.md's step 1). Starting, restarting and stopping one writes what it asks
 // into the run's folder and signals the run wrapper in its pane, or opens the pane; any agent in the herdr workspace
 // sees, starts and stops the same runs, and the restart shortcut does as an agent's restart does.
-import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { plainOutput } from "../background/describe.ts";
 import type { HerdrApi, HerdrPane } from "../herdr/api.ts";
@@ -132,7 +132,7 @@ function specOf(configuration: RunConfiguration, shell: RunsContext["shell"]): R
 }
 
 /** The record once the run's wrapper took a request. */
-async function answered(dir: string, request: RunRequest): Promise<RunRecord> {
+export async function answered(dir: string, request: RunRequest): Promise<RunRecord> {
 	try {
 		return await waitFor(dir, (record) => record.request.id === request.id, TAKE_REQUEST_MS);
 	} catch {
@@ -271,8 +271,42 @@ export function readOutput(
 	}
 }
 
-/** The first line of a run's current output that matches a pattern, if any. */
-export function matchingLine(record: RunRecord, pattern: RegExp): string | undefined {
-	const { text } = readOutput(record, 0, 32 * 1024 * 1024);
-	return text.split("\n").find((line) => pattern.test(line));
+/** How much of a run's output, from its end, a search for a line reads at most. */
+const SEARCHED_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Finds the first line of a run's current output that matches a pattern, as the run writes it: each look reads only the
+ * whole lines written since the last, and the line being written, so a wait on a long log costs little.
+ */
+export function lineMatcher(pattern: RegExp): (record: RunRecord) => string | undefined {
+	let file: { log: string; inode: number } | undefined;
+	let offset = 0;
+	return (record) => {
+		let fd: number;
+		try {
+			fd = openSync(record.log, "r");
+		} catch {
+			return undefined;
+		}
+		try {
+			const { size, ino } = fstatSync(fd);
+			// A restart's log is another file, which starts over.
+			if (file?.log !== record.log || file.inode !== ino || size < offset) {
+				file = { log: record.log, inode: ino };
+				offset = 0;
+			}
+			const start = Math.max(offset, size - SEARCHED_BYTES);
+			const buffer = Buffer.alloc(size - start);
+			readSync(fd, buffer, 0, buffer.length, start);
+			const whole = buffer.lastIndexOf(10) + 1;
+			const lines = plainOutput(buffer.subarray(0, whole).toString("utf8")).split("\n");
+			const found = lines.find((line) => pattern.test(line));
+			if (found !== undefined) return found;
+			offset = start + whole;
+			const writing = plainOutput(buffer.subarray(whole).toString("utf8"));
+			return writing && pattern.test(writing) ? writing : undefined;
+		} finally {
+			closeSync(fd);
+		}
+	};
 }

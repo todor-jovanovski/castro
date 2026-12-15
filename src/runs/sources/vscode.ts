@@ -2,8 +2,8 @@
 // npm tasks, with dependsOn as what they wait for and a background task's endsPattern as its readiness signal; .NET,
 // Node, Python, Go and LLDB launch configurations, run without the debugger, which steps 2 and 6 of
 // docs/phase-4-plan.md attach to as they run, with their preLaunchTask as what they wait for, and compounds as run
-// groups. VS Code's variables are resolved where Castro
-// knows their value; a configuration that uses another, such as ${file}, is left out, saying so.
+// groups. VS Code's variables are resolved where Castro knows their value; a configuration that uses another, such as
+// ${file}, is left out, saying so.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
