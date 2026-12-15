@@ -241,8 +241,12 @@ describe("the agent's debug tool", () => {
 		const told = sessions
 			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
 			.join("\n");
+		// nvim-dap's log, for a failure that happened once and cannot be had again.
+		const dapLog = globSync("**/dap.log", { cwd: herdr.home })
+			.map((file) => readFileSync(join(herdr.home, file), "utf8").slice(-6000))
+			.join("\n");
 		expect(told).toContain("orders: process");
-		expect(told).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
+		expect(told, `nvim-dap's log:\n${dapLog}`).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
 		rmSync(join(folder, ".castro"), { recursive: true, force: true });
 	});
 });
