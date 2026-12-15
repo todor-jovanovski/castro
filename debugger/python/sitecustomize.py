@@ -137,14 +137,21 @@ def _on_signal(signum, frame):
         _answer(request)
 
 
+def _worker(argv):
+    """Whether code given with -c is a worker that runs the app's code: multiprocessing's spawned process, as uvicorn's
+    --reload and --workers run the server in, or execnet's, as pytest-xdist runs tests in."""
+    return "--multiprocessing-fork" in argv or any("exec(eval(sys.stdin.readline()))" in arg for arg in argv)
+
+
 def _tool(argv):
     """Whether the process is a tool that manages Python's packages or environments, or runs code given on its command
-    line, as tools do to ask an interpreter about itself."""
+    line, as tools do to ask an interpreter about itself, but for the workers multiprocessing and pytest-xdist start
+    that way."""
     args = list(argv[1:])
     while args:
         arg = args.pop(0)
         if arg == "-c":
-            return True
+            return not _worker(argv)
         if arg == "-m":
             return bool(args) and args[0].split(".")[0] in _TOOLS
         if arg in ("-W", "-X"):

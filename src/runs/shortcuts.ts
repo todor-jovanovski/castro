@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { HerdrApi, HerdrPluginContext } from "../herdr/api.ts";
 import { withLock } from "../tasks/lock.ts";
 import { allLiveRecords, newRequest, REQUEST_FILE, type RunRecord, writeJson } from "./records.ts";
-import { RUNS_TAB } from "./runs.ts";
+import { answered, RUNS_TAB } from "./runs.ts";
 
 /** Focuses the herdr workspace's runs tab, and says so. */
 export async function goToRuns(api: HerdrApi, context: HerdrPluginContext): Promise<string> {
@@ -21,7 +21,7 @@ export async function goToRuns(api: HerdrApi, context: HerdrPluginContext): Prom
 
 /**
  * Restarts the run in the focused pane, or else the herdr workspace's last started run, and says which; under the run's
- * lock, so an agent's request made meanwhile is never overwritten before the run's wrapper takes it.
+ * lock until the run's wrapper took the request, so an agent's request made meanwhile never overwrites it first.
  */
 export async function restartFromShortcut(api: HerdrApi, context: HerdrPluginContext, root?: string): Promise<string> {
 	const runs = allLiveRecords(root).filter(
@@ -34,7 +34,9 @@ export async function restartFromShortcut(api: HerdrApi, context: HerdrPluginCon
 	return `restarted ${chosen.record.name}${focused ? ", the focused pane's run" : ", the workspace's last started run"}`;
 }
 
-function restart(dir: string, record: RunRecord): void {
-	writeJson(join(dir, REQUEST_FILE), newRequest("restart", "you"));
+async function restart(dir: string, record: RunRecord): Promise<void> {
+	const request = newRequest("restart", "you");
+	writeJson(join(dir, REQUEST_FILE), request);
 	process.kill(record.wrapper, "SIGUSR1");
+	await answered(dir, request);
 }

@@ -31,8 +31,8 @@ import { type Discovery, discover } from "../runs/discover.ts";
 import { RECORD_FILE, type RunRecord, readJson } from "../runs/records.ts";
 import {
 	isRunning,
+	lineMatcher,
 	liveRuns,
-	matchingLine,
 	type Run,
 	type RunsContext,
 	readOutput,
@@ -321,13 +321,13 @@ async function waitText(
 	signal: AbortSignal | undefined,
 ): Promise<string> {
 	const seconds = params.timeout ?? DEFAULT_WAIT_SECONDS;
-	const pattern = params.pattern ? new RegExp(params.pattern) : undefined;
+	const matching = params.pattern ? lineMatcher(new RegExp(params.pattern)) : undefined;
 	const generation = run.record.generation;
 	let matched: string | undefined;
 	const done = (record: RunRecord) => {
 		if (record.generation !== generation) return true;
-		if (pattern) {
-			matched = matchingLine(record, pattern);
+		if (matching) {
+			matched = matching(record);
 			return matched !== undefined || !isRunning(record);
 		}
 		if (params.until === "end") return !isRunning(record);

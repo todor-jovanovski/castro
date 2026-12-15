@@ -19,6 +19,12 @@ export const KNOWN_SERVER_LINES: readonly RegExp[] = [
 	/Server (?:is )?(?:listening|running) (?:on|at)|Listening on (?:port )?(?:https?:\/\/\S+|\d+)|Nest application successfully started/i,
 	// Uvicorn, Gunicorn and Django
 	/Uvicorn running on|Listening at: https?:\/\/|Starting development server at https?:\/\//,
+	// Flask, Hypercorn and Quart
+	/Running on https?:\/\//,
+	// Spring Boot's embedded servers
+	/(?:Tomcat|Jetty|Netty|Undertow) started on port|Started \S+ in [\d.]+ seconds/,
+	// Metro, as Expo and React Native start it
+	/Waiting on https?:\/\/|Metro waiting on /,
 ];
 
 const compiled = new Map<string, RegExp | undefined>();

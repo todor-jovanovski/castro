@@ -62,6 +62,9 @@ interface Options {
 
 const say = (line: string) => process.stdout.write(`[castro] ${line}\n`);
 
+/** The signals that stop a run: the wrapper's SIGTERM, Ctrl+C in its pane, and its pane closing. */
+const STOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
 export async function phoneRun(args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
 	const { values, positionals } = parseArgs({
 		args: [...args],
@@ -194,6 +197,15 @@ async function runAndroid(options: Options, runDir: string | undefined): Promise
 		return listeners.some((owner) => owner !== uid);
 	});
 	await android.stop(app);
+	// A stop of the run while the app starts clears the agent's settings first, so no other app starts with them, and
+	// stops the app, as a stop once it runs does.
+	const stopStarting = () =>
+		void clearDebugProperties(android)
+			.then(() => android.stop(app))
+			.then(() => android.adb(["forward", "--remove", `tcp:${port}`]))
+			.catch(() => undefined)
+			.finally(() => process.exit(0));
+	for (const signal of STOP_SIGNALS) process.once(signal, stopStarting);
 	// The agent listens until the time given, in seconds since the epoch on the device's clock; the app reads the
 	// properties as it starts, and they are cleared once it has.
 	const now = Number((await android.shell("date +%s")).trim()) || Math.floor(Date.now() / 1000);
@@ -202,6 +214,7 @@ async function runAndroid(options: Options, runDir: string | undefined): Promise
 	);
 	await android.shell(`setprop debug.mono.env ${deviceQuote("MONO_SDB_ENV_OPTIONS=suspend=n")}`);
 	const pid = await startWithAgent(android, app, port).finally(() => clearDebugProperties(android));
+	for (const signal of STOP_SIGNALS) process.off(signal, stopStarting);
 	const record: PhoneRecord = {
 		platform: "android",
 		device: { id: device.id, name: device.name, kind: device.kind },
@@ -282,9 +295,7 @@ async function followAndroid(
 		await android.adb(["forward", "--remove", `tcp:${port}`]).catch(() => undefined);
 		process.exit(0);
 	};
-	process.once("SIGTERM", () => void stop());
-	process.once("SIGINT", () => void stop());
-	process.once("SIGHUP", () => void stop());
+	for (const signal of STOP_SIGNALS) process.once(signal, () => void stop());
 	// Gone twice in a row, so a moment the device does not answer ends nothing.
 	let gone = 0;
 	while (gone < 2) {
@@ -427,9 +438,7 @@ async function runIos(options: Options, runDir: string | undefined): Promise<voi
 		if (simulator) await exec("xcrun", ["simctl", "terminate", device.id, app], { timeoutMs: 20_000 });
 		process.exit(0);
 	};
-	process.once("SIGTERM", () => void stop());
-	process.once("SIGINT", () => void stop());
-	process.once("SIGHUP", () => void stop());
+	for (const signal of STOP_SIGNALS) process.once(signal, () => void stop());
 	launch();
 	await new Promise(() => {});
 }

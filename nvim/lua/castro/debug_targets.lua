@@ -104,9 +104,17 @@ function M.is_node(args)
   return true
 end
 
+--- Whether a Python process given its code with -c is a worker that runs the app's code: multiprocessing's spawned
+--- process, as uvicorn's --reload and --workers run the server in, or execnet's, as pytest-xdist runs tests in.
+---@param args string
+local function python_worker(args)
+  return args:find("--multiprocessing-fork", 1, true) ~= nil
+    or args:find("exec(eval(sys.stdin.readline()))", 1, true) ~= nil
+end
+
 --- Whether a command line is a Python process the debugger attaches to: Python running something other than a tool
 --- that manages Python's packages or environments, or code given on its command line, as tools run to ask an
---- interpreter about itself.
+--- interpreter about itself, but for the workers multiprocessing and pytest-xdist start that way.
 ---@param args string
 function M.is_python(args)
   if not program(args):match("^[Pp]ython[%d.]*$") then return false end
@@ -114,7 +122,7 @@ function M.is_python(args)
   local index = 2
   while words[index] do
     local word = words[index]
-    if word == "-c" then return false end
+    if word == "-c" then return python_worker(args) end
     if word == "-m" then return not PYTHON_TOOLS[(words[index + 1] or ""):match("^[^.]*")] end
     if word == "-W" or word == "-X" then
       index = index + 2
