@@ -1,0 +1,3 @@
+#!/bin/sh
+# The program go test and go run run each program they build through, for a command under the debugger.
+exec "${0%/*}/run-suspended" go "$@"

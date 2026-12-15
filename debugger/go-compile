@@ -1,0 +1,36 @@
+#!/bin/sh
+# go's -toolexec for a command under the debugger, as dlv test would build: the compiler builds without optimizations
+# and inlining, and the linker keeps the debug information go test and go run otherwise leave out, so Delve sets
+# breakpoints and reads every variable; every other tool runs as it is. go's build cache keys what the compiler and the
+# linker build by their version lines, so those say so, and these builds never stand in for yours.
+tool=$1
+shift
+case "${tool##*/}" in
+compile | link)
+	case " $* " in
+	*" -V=full "*)
+		line=$("$tool" "$@") || exit
+		case "$line" in
+		# A development toolchain's is keyed by its build ID's last part.
+		*" buildID="*) printf '%s+castro-debug\n' "$line" ;;
+		*) printf '%s castro-debug\n' "$line" ;;
+		esac
+		exit 0
+		;;
+	esac
+	;;
+esac
+case "${tool##*/}" in
+compile) exec "$tool" -N -l "$@" ;;
+link)
+	for arg do
+		shift
+		case $arg in
+		-s | -w) ;;
+		*) set -- "$@" "$arg" ;;
+		esac
+	done
+	exec "$tool" "$@"
+	;;
+*) exec "$tool" "$@" ;;
+esac

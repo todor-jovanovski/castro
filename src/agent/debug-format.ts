@@ -60,7 +60,8 @@ export type DebugEvent =
 
 /** The processes of a command under the debugger that the debugger followed (nvim/lua/castro/debug.lua). */
 export interface RunFollowed {
-	dotnet: { pid: number; name: string; attached: boolean; error?: string }[];
+	/** The processes the editor server attached to itself, as .NET test hosts and Python processes. */
+	processes: { pid: number; kind: DebugTarget["kind"]; name: string; attached: boolean; error?: string }[];
 	/** js-debug's names for the Node processes, as vitest.mjs [1234]. */
 	node: string[];
 	/** Why the Node processes ran without the debugger. */
@@ -69,7 +70,7 @@ export interface RunFollowed {
 
 export interface DebugTarget {
 	pid: number;
-	kind: "dotnet" | "node" | "browser";
+	kind: "dotnet" | "node" | "browser" | "phone" | "python" | "go" | "native";
 	state: "attaching" | "attached" | "failed" | "ended";
 	error?: string;
 }
@@ -102,7 +103,7 @@ export interface DebugMark {
 export interface DebugList {
 	attachments: DebugAttachment[];
 	/** The commands running under the debugger. */
-	commands: { name: string; owner: string; dotnet: DebugTarget[]; node: string[] }[];
+	commands: { name: string; owner: string; processes: DebugTarget[]; node: string[] }[];
 	marks: DebugMark[];
 	breakpoints: { path: string; line: number; condition?: string; hitCondition?: string; logMessage?: string }[];
 	stops: { app: string; owner?: string; reason: string; place: DebugPlace }[];
@@ -117,7 +118,15 @@ export interface FormatContext {
 }
 
 const LINE_CHARS = 1000;
-const KINDS = { dotnet: ".NET", node: "Node", browser: "Chrome" } as const;
+const KINDS = {
+	dotnet: ".NET",
+	node: "Node",
+	browser: "Chrome",
+	phone: "MAUI app",
+	python: "Python",
+	go: "Go",
+	native: "native",
+} as const;
 /** Types every value of its kind has, which say nothing. */
 const PLAIN_TYPES = new Set(["Object", "object", "Array", "array"]);
 
@@ -228,23 +237,29 @@ function someOf(names: string[], shown = 5): string {
 	return `${names.slice(0, shown).join(", ")}${more}`;
 }
 
+/** Words in a list, as a sentence has them: one, one and two, or one, two and three. */
+function listed(words: string[]): string {
+	return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
 /** Which processes of a command the debugger followed, after it ran. */
 export function followedText(followed: RunFollowed): string {
-	const attached = followed.dotnet.filter((process) => process.attached);
+	const attached = followed.processes.filter((process) => process.attached);
 	const parts: string[] = [];
-	if (attached.length > 0) {
-		const names = attached.map((process) => `${process.name} ${process.pid}`);
-		parts.push(`${count(attached.length, ".NET process", ".NET processes")} (${someOf(names)})`);
+	for (const kind of new Set(attached.map((process) => process.kind))) {
+		const ofKind = attached.filter((process) => process.kind === kind);
+		const names = ofKind.map((process) => `${process.name} ${process.pid}`);
+		parts.push(`${count(ofKind.length, `${KINDS[kind]} process`, `${KINDS[kind]} processes`)} (${someOf(names)})`);
 	}
 	if (followed.node.length > 0) {
 		parts.push(`${count(followed.node.length, "Node process", "Node processes")} (${someOf(followed.node)})`);
 	}
 	const lines = [
 		parts.length > 0
-			? `The debugger followed ${parts.join(" and ")}.`
-			: "The debugger found no .NET or Node process in the command to follow.",
+			? `The debugger followed ${listed(parts)}.`
+			: "The debugger found no process in the command to follow.",
 	];
-	for (const process of followed.dotnet) {
+	for (const process of followed.processes) {
 		if (!process.attached && process.error) {
 			lines.push(`It could not attach to ${process.name} ${process.pid}: ${process.error}.`);
 		}
@@ -279,7 +294,7 @@ export function limited(text: string): string {
 export function attachmentText(attachment: DebugAttachment): string {
 	if (attachment.ended) return `${attachment.name}: ${attachment.ended}`;
 	if (attachment.targets.length === 0) {
-		return `${attachment.name}: no .NET or Node process runs in it yet; the debugger attaches to one once it starts`;
+		return `${attachment.name}: no process the debugger attaches to runs in it yet; it attaches to one once it starts`;
 	}
 	const targets = attachment.targets.map((target) => {
 		const state =
@@ -324,7 +339,7 @@ export function listText(list: DebugList, context: FormatContext): string {
 	if (list.commands.length > 0) lines.push("Commands under the debugger:");
 	for (const command of list.commands) {
 		const followed = [
-			...command.dotnet.map((target) => `process ${target.pid} (.NET) ${target.state}`),
+			...command.processes.map((target) => `process ${target.pid} (${KINDS[target.kind]}) ${target.state}`),
 			...(command.node.length > 0 ? [count(command.node.length, "Node process", "Node processes")] : []),
 		];
 		const whose = context.sessions.has(command.owner) ? "" : ", another session's";

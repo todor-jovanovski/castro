@@ -108,21 +108,29 @@ describe("a command under the debugger", () => {
 	it("says which processes the debugger followed, those it could not attach to, and why Node went without it", () => {
 		expect(
 			followedText({
-				dotnet: [
-					{ pid: 41, name: "testhost", attached: true },
-					{ pid: 42, name: "Orders.Tests", attached: false, error: "the debugger did not attach within 30 s" },
+				processes: [
+					{ pid: 41, kind: "dotnet", name: "testhost", attached: true },
+					{
+						pid: 42,
+						kind: "dotnet",
+						name: "Orders.Tests",
+						attached: false,
+						error: "the debugger did not attach within 30 s",
+					},
+					{ pid: 43, kind: "python", name: "Python", attached: true },
+					{ pid: 44, kind: "python", name: "Python", attached: true },
 				],
 				node: ["vitest.mjs [7]", "forks.js [8]"],
 			}),
 		).toBe(
 			[
-				"The debugger followed 1 .NET process (testhost 41) and 2 Node processes (vitest.mjs [7], forks.js [8]).",
+				"The debugger followed 1 .NET process (testhost 41), 2 Python processes (Python 43, Python 44) and 2 Node processes (vitest.mjs [7], forks.js [8]).",
 				"It could not attach to Orders.Tests 42: the debugger did not attach within 30 s.",
 			].join("\n"),
 		);
-		expect(followedText({ dotnet: [], node: [], problem: "js-debug did not start within 30 s" })).toBe(
+		expect(followedText({ processes: [], node: [], problem: "js-debug did not start within 30 s" })).toBe(
 			[
-				"The debugger found no .NET or Node process in the command to follow.",
+				"The debugger found no process in the command to follow.",
 				"Its Node processes ran without the debugger: js-debug did not start within 30 s.",
 			].join("\n"),
 		);
@@ -194,7 +202,7 @@ describe("what the debugger has set", () => {
 					{
 						name: "dotnet test",
 						owner: "mine",
-						dotnet: [{ pid: 9, kind: "dotnet", state: "attached" }],
+						processes: [{ pid: 9, kind: "dotnet", state: "attached" }],
 						node: ["vitest.mjs [3]"],
 					},
 				],
@@ -219,6 +227,8 @@ describe("what the debugger has set", () => {
 			"  src/a.cs:9 (when x == 1)",
 			"Stopped for the user: npm:api/dev at src/a.cs:9",
 		]);
-		expect(attachmentText({ name: "npm:web/dev", owner: "mine", targets: [] })).toContain("no .NET or Node process");
+		expect(attachmentText({ name: "npm:web/dev", owner: "mine", targets: [] })).toContain(
+			"no process the debugger attaches to",
+		);
 	});
 });

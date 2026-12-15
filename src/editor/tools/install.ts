@@ -22,7 +22,14 @@ import {
 import { dirname, join } from "node:path";
 import { lock } from "proper-lockfile";
 import { currentPlatform, downloadVerified, type Platform } from "../../setup/runtimes.ts";
-import { type ArchiveTool, type LockedTool, type NpmTool, toolFolderName, toolVersion } from "./lockfile.ts";
+import {
+	type ArchiveTool,
+	type GoTool,
+	type LockedTool,
+	type NpmTool,
+	toolFolderName,
+	toolVersion,
+} from "./lockfile.ts";
 import { makeStagingFolder } from "./staging.ts";
 
 export interface ToolInstaller {
@@ -97,7 +104,9 @@ function ensureLockedTool(installer: ToolInstaller, name: string, tool: LockedTo
 			const installed =
 				tool.source === "archive"
 					? await installArchive(tool, staging, platform)
-					: installNpm(tool, staging, installer.node);
+					: tool.source === "npm"
+						? installNpm(tool, staging, installer.node)
+						: installGo(tool, staging);
 			for (const command of Object.values(tool.commands)) {
 				const path = join(installed, command.path);
 				if (!existsSync(path)) throw new Error(`${name} ${version} has no ${command.path}`);
@@ -173,6 +182,33 @@ function installNpm(tool: NpmTool, staging: string, node: string): string {
 		env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH ?? ""}` },
 	});
 	if (npm.status !== 0) throw new Error(`Could not install ${tool.package} ${tool.version}:\n${npm.stderr}`);
+	return dir;
+}
+
+/**
+ * Builds a Go program with your go at its pinned version, into the tool's folder. go checks the module against Go's
+ * checksum database, which settings for private modules could skip, so those are left out, as is GOFLAGS, which may
+ * name a vendor folder of the project's.
+ */
+function installGo(tool: GoTool, staging: string): string {
+	const dir = join(staging, "bin");
+	mkdirSync(dir);
+	const go = spawnSync("go", ["install", `${tool.package}@v${tool.version}`], {
+		cwd: staging,
+		encoding: "utf8",
+		env: {
+			...process.env,
+			GOBIN: dir,
+			GOFLAGS: "",
+			GOWORK: "off",
+			GOPRIVATE: "",
+			GONOSUMDB: "",
+			GONOSUMCHECK: "",
+			GOINSECURE: "",
+		},
+	});
+	if (go.error) throw new Error(`${tool.package} is built with Go, which is not installed: ${go.error.message}`);
+	if (go.status !== 0) throw new Error(`Could not build ${tool.package} ${tool.version}:\n${go.stderr}`);
 	return dir;
 }
 

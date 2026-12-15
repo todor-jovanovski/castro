@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { keysPaths } from "../../src/keymap/places.ts";
+import { endProcessesUnder } from "./processes.ts";
 import { TerminalSession } from "./terminal.ts";
 
 export interface RunResult {
@@ -57,6 +58,8 @@ export class CastroSandbox {
 			PI_OFFLINE: "1",
 			PI_TELEMETRY: "0",
 			CASTRO_RELEASES_URL: "http://127.0.0.1:1",
+			// Where the debugger meets the processes it debugs, in place of the user's folder under /tmp.
+			CASTRO_DEBUG_DIR: join(this.root, "debug"),
 		};
 	}
 
@@ -163,6 +166,9 @@ export class CastroSandbox {
 	 * report their output and exit: a test that cannot see them for the length of its timeout fails.
 	 */
 	async dispose(): Promise<void> {
+		// What the castro it ran left running from its folders, as an editor server or a debug adapter, would write into
+		// them and outlive the test.
+		await endProcessesUnder(this.root);
 		// A castro stopped by the test may still be writing its last files for a moment.
 		await rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}

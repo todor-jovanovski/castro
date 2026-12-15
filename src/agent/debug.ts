@@ -4,7 +4,8 @@
 // agent to inspect, step and continue. What the debugger records for the agent's own probes comes over its connection
 // to the editor server (ADR-0020): into the answers of wait and the other actions, or else as a message once a second
 // passes without another, so you can reproduce a problem yourself while the agent waits. run runs a command, above all
-// tests, as bash runs it, with the debugger following its .NET and Node processes (docs/phase-4-plan.md's step 3).
+// tests, as bash runs it, with the debugger following its .NET, Node and Python processes and the programs go and cargo
+// build (docs/phase-4-plan.md's steps 3 and 6).
 import { relative, resolve } from "node:path";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
@@ -79,10 +80,12 @@ const debugParameters = Type.Object({
 			"list",
 		],
 		description:
-			"run: a command, as bash runs it, with the debugger following its .NET and Node processes, so probes set before it apply from its start; attach: the debugger to a run, a process or the project's browser, which stays attached across their restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
+			"run: a command, as bash runs it, with the debugger following its .NET, Node and Python processes and the programs go and cargo build, so probes set before it apply from its start; attach: the debugger to a run, a process or the project's browser, which stays attached across their restarts; detach; probe: record values each time a line runs, letting the app go on at once; break: set a pause, which stops the app at a line; exceptions: record thrown or unhandled exceptions; remove: a probe, a pause, or exceptions; wait: for hits, exceptions or a pause; inspect: values where the app is stopped; step: over, into or out; continue: a stopped app; list: what the debugger is attached to and has set, and the user's breakpoints",
 	}),
 	command: Type.Optional(
-		Type.String({ description: "run: the shell command, as bash takes it, such as dotnet test or npx vitest run" }),
+		Type.String({
+			description: "run: the shell command, as bash takes it, such as dotnet test, npx vitest run, pytest or go test",
+		}),
 	),
 	background: Type.Optional(
 		Type.Boolean({
@@ -312,12 +315,17 @@ type DebugExecute = ToolDefinition<typeof debugParameters>["execute"];
 
 /**
  * The environment a command runs in under the debugger: the editor server's variables beside the command's own, with
- * js-debug's options first in NODE_OPTIONS, before any of the command's.
+ * js-debug's options first in NODE_OPTIONS and Castro's Python hook first on PYTHONPATH, before any of the command's,
+ * and its -exec last in GOFLAGS, after them, so it is the one go takes.
  */
-function withDebugger(env: NodeJS.ProcessEnv, debuggers: Record<string, string>): NodeJS.ProcessEnv {
+export function withDebugger(env: NodeJS.ProcessEnv, debuggers: Record<string, string>): NodeJS.ProcessEnv {
 	const merged = { ...env, ...debuggers };
-	const own = env.NODE_OPTIONS?.trim();
-	if (debuggers.NODE_OPTIONS && own) merged.NODE_OPTIONS = `${debuggers.NODE_OPTIONS} ${own}`;
+	const options = env.NODE_OPTIONS?.trim();
+	if (debuggers.NODE_OPTIONS && options) merged.NODE_OPTIONS = `${debuggers.NODE_OPTIONS} ${options}`;
+	const path = env.PYTHONPATH;
+	if (debuggers.PYTHONPATH && path) merged.PYTHONPATH = `${debuggers.PYTHONPATH}:${path}`;
+	const goFlags = env.GOFLAGS?.trim();
+	if (debuggers.GOFLAGS && goFlags) merged.GOFLAGS = `${goFlags} ${debuggers.GOFLAGS}`;
 	return merged;
 }
 
@@ -346,7 +354,7 @@ async function runUnderDebugger(
 	const owner = ctx.sessionManager.getSessionId();
 	const progress = progressReporter(onUpdate);
 	const prepared = await editor
-		.request<{ id: string; env: Record<string, string>; problem?: string }>(
+		.request<{ id: string; env: Record<string, string>; problem?: string; problems?: string[] }>(
 			"debug",
 			{ action: "run", command, cwd: ctx.cwd, owner },
 			{ signal, onProgress: progress.update },
@@ -369,7 +377,7 @@ async function runUnderDebugger(
 		ending ??= started
 			.catch(() => undefined)
 			.then(() => editor.request<RunFollowed>("debug", { action: "run-ended", id, owner }))
-			.catch((error: Error): RunFollowed => ({ dotnet: [], node: [], problem: error.message }))
+			.catch((error: Error): RunFollowed => ({ processes: [], node: [], problem: error.message }))
 			.finally(() => shared.runs.delete(id));
 		return ending;
 	};
@@ -385,6 +393,7 @@ async function runUnderDebugger(
 		ended: () => void end(),
 	};
 	const problem = prepared.problem ? `\nIts Node processes run without the debugger: ${prepared.problem}.` : "";
+	const hookProblems = (prepared.problems ?? []).map((each) => `\n${each}.`).join("");
 	try {
 		const result = await runCommand(
 			shell,
@@ -398,15 +407,15 @@ async function runUnderDebugger(
 		if (background) {
 			return runResult(
 				result,
-				`\nThe debugger follows it until it ends; its probes' hits reach you as messages.${problem}${takePending(context)}`,
+				`\nThe debugger follows it until it ends; its probes' hits reach you as messages.${problem}${hookProblems}${takePending(context)}`,
 			);
 		}
 		const followed = await end();
-		return runResult(result, `\n\n${followedText(followed)}${takePending(context, "While it ran")}`);
+		return runResult(result, `\n\n${followedText(followed)}${hookProblems}${takePending(context, "While it ran")}`);
 	} catch (error) {
 		const followed = await end();
 		const message = withoutDebuggerNoise((error as Error).message);
-		throw new Error(`${message}\n\n${followedText(followed)}${takePending(context, "While it ran")}`);
+		throw new Error(`${message}\n\n${followedText(followed)}${hookProblems}${takePending(context, "While it ran")}`);
 	}
 }
 
@@ -418,7 +427,7 @@ export function debugTool(
 		name: "debug",
 		label: "debug",
 		description:
-			"Debug the project's .NET and Node apps, its front end in the browser, and its tests with the editor's debugger, which the user sees. run runs a command as bash does, such as dotnet test or npx vitest run, with the debugger following its .NET test hosts and Node processes, so probes set before it apply from its start: the answer has its output and what its probes recorded. attach to a run (as the runs tool names it), a process, or the project's browser, which the ui tool drives, where probes on the front end's source files (.tsx, .vue and the like) apply through its source maps; it stays attached across restarts. A MAUI app's run on Android takes the debugger as it runs; on an iOS simulator, attaching starts the app again. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
+			"Debug the project's apps, in .NET, Node, Python, Go, Rust, C and C++, its front end in the browser, and its tests with the editor's debugger, which the user sees. run runs a command as bash does, such as dotnet test, npx vitest run, pytest, go test or cargo test, with the debugger following its .NET test hosts, Node and Python processes and the programs go and cargo build, so probes set before it apply from its start: the answer has its output and what its probes recorded. attach to a run (as the runs tool names it), a process, or the project's browser, which the ui tool drives, where probes on the front end's source files (.tsx, .vue and the like) apply through its source maps; it stays attached across restarts. A Python process takes the debugger only in a run or a command run under it. A MAUI app's run on Android takes the debugger as it runs; on an iOS simulator, attaching starts the app again. A probe records values each time a line runs and lets the app go on at once, so it costs the app milliseconds: use probes to see what code does with real values, rather than adding logging. exceptions records exceptions the same way. A pause (break) stops the app so you can inspect values, step and continue; the app's requests may time out meanwhile, so pause only to follow code step by step. Hits and exceptions you are not waiting for reach you as a message, so the user can reproduce a problem while you wait.",
 		promptSnippet:
 			"Run tests and commands under the debugger, attach it to runs, set probes and pauses, record exceptions, inspect and step",
 		promptGuidelines: [

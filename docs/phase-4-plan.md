@@ -1,6 +1,6 @@
 # Phase 4 plan
 
-Status: steps 1 to 5, runs, the debugger for .NET and Node, commands under the debugger, the browser, and phone apps, are built, after experiment 5; step 6 is next.
+Status: the six steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, phone apps, and the debuggers for Python, Go and Rust, are built, after experiment 5; the phase's "Done when" check on a work web project and the work MAUI app is next.
 
 Phase 4 is "running and debugging" in [SPEC.md](SPEC.md#phase-4-running-and-debugging), built for the agent first, as [ADR-0025](adr/0025-running-and-debugging-built-for-the-agent.md) has it: you do nearly all your work through the agent, so the agent runs, drives and debugs the project's apps, when you ask or on its own to check a change, and the editor shows what it does.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
@@ -120,6 +120,9 @@ Done when, on a work web project with nothing set up beforehand, the agent start
   The .NET SDK's own commands, such as `dotnet run` and MSBuild's nodes, and the package managers that run Node scripts are left out.
 - A Node app's inspector opens with SIGUSR1, as js-debug's attach by process id opens it, and Castro attaches js-debug to its port; runs get `--inspect-port=0` in `NODE_OPTIONS`, unless they choose their own inspector, so the inspector opens on a free port rather than 9229, where a second app would fail.
 - An attachment watches its run's record every second, and looks for new processes every three seconds and whenever one of its sessions ends, so it attaches to the new process after a restart, `dotnet watch`'s included, and the breakpoints nvim-dap sends a new session carry the probes.
+- No debug adapter outlives its editor server.
+  nvim-dap starts an adapter that serves over a port, as js-debug does, in a session of its own, and stops it only as its debug session closes, which an exit alone never does: the editor server ends its debug sessions as it exits, as stopping debugging does, and js-debug loads `debugger/exit-with-parent.cjs` first, which ends it once the editor server is gone, as after a crash.
+  Adapters over standard input end as it closes, and Delve and CodeLLDB serve one session and end with its connection.
 - Castro wraps nvim-dap's Session:
   - its breakpoints requests carry the probes and pauses of each file beside your breakpoints, one breakpoint a line; where several share a line, the breakpoint has no condition, and Castro decides each one's at the stop, yours with its hit condition and log message;
   - a stopped event is Castro's to look at first: a stop at a probe records the hit and goes on without nvim-dap hearing of it, and Castro's own requests are answered without nvim-dap's listeners, so neither your cursor nor the debug view moves;
@@ -248,5 +251,38 @@ Done when, on a work web project with nothing set up beforehand, the agent start
 
 ## 6. Debuggers for Python, Go and Rust
 
-- debugpy debugs Python, with the project's own interpreter, Delve debugs Go, and CodeLLDB debugs Rust and the languages LLDB knows, all through the same `debug` tool.
-- Each is pinned in the tool lockfile where it publishes builds, and otherwise found where the project's toolchain installs it, as Delve is with Go.
+- debugpy debugs Python, in the project's own interpreter, Delve debugs Go, and CodeLLDB debugs Rust, C, C++ and the other languages LLDB knows, all through the same `debug` tool, attached to runs and processes, and following commands under the debugger.
+- Each is pinned in the tool lockfile: debugpy and CodeLLDB as their releases publish them, and Delve, which publishes no builds, at a version the project's own `go` builds.
+- A Python process takes the debugger as it runs, without starting again, as a Node process does: every Python process of a run has Castro's hook, which starts debugpy as the debugger attaches.
+  Attaching debugpy to a process without it, through LLDB, as debugpy's own attach by process id does, was the alternative, but it needs macOS's permission to debug and stops the process for a moment in native code.
+- Go and native programs are attached by their process id, through macOS's debugserver, which asks for your password the first time in a while unless developer tools access is on (`sudo DevToolsSecurity -enable`); an attach that fails says so.
+- In a command under the debugger, every Python process waits for the debugger at its start, as .NET's test hosts do, and the programs `go test`, `go run` and `cargo` build start stopped at their first instruction until it attaches, so probes apply from their start in every language.
+- A run's programs that the debugger attaches to are those the project builds: Go's, from the project's folders or `go run`, and native ones from the project's folders, as Rust's in `target/`, but not programs a package installed, as esbuild's in `node_modules`, or the tools that run them.
+- `launch.json`'s Python, Go and LLDB configurations become run configurations too, as .NET's and Node's are.
+
+### How step 6 is built
+
+- The debugger meets the processes it debugs in a folder only you can open, `/tmp/castro-<uid>/debug`, or `CASTRO_DEBUG_DIR`, as tests set it, through files named by each process's id: what a process says as it waits for the debugger, the editor server's answer, and the port a Python process's debugpy listens on.
+  A request makes a process load code, so a process takes one only from a folder that is yours alone.
+- The Python hook is `debugger/python/sitecustomize.py`, which the run wrapper puts first on `PYTHONPATH`, with the folder, so Python imports it as it starts; it then imports the `sitecustomize` it hides, if another is on `sys.path`.
+  - In a run, it takes SIGINFO, which macOS's processes otherwise ignore, as the editor server's signal to read its request, which names debugpy's folder, and starts debugpy listening on a free port; attached again, as after a detach, it answers with the same port, where its debugpy still listens.
+  - In a command under the debugger, where `CASTRO_DEBUG_WAIT` is set, each Python process says it waits, takes the editor server's answer, and waits until the debugger attached, a minute at most, then runs on without it; tools that manage Python's packages, such as pip, Poetry and tox, and code given with `-c` go on at once.
+  - debugpy runs in each process on its own, with its adapter in an environment without the hook, and follows no child process, since each waits for the debugger itself.
+  - It never stops a process: whatever goes wrong, the process runs on without the debugger, and an interpreter too old for debugpy says so.
+- debugpy is the tool lockfile's `debugpy`, from PyPI, whose pure wheel serves every Python debugpy supports, 3.10 and later, on both Macs; `npm run lock-tools` takes its newest release and the SHA-256 PyPI records.
+  The editor server attaches with `justMyCode` off, so a probe in a library's file is hit too, and counts debugpy's `userUnhandled`, an exception your code let a library catch, as a web framework catches a view's, as unhandled.
+  Conditions are Python's, asked as `bool(...)`.
+- Delve is the tool lockfile's `delve`, a Go module at the version Go's proxy names newest, built by `go install` into Castro's tools folder, where go checks it against Go's checksum database; settings that skip that check for private modules are left out of the build.
+  Its server, `dlv dap`, attaches to a Go program by its process id; its exception filters, a panic nothing recovers and the runtime's fatal errors, count as exceptions thrown and unhandled.
+- CodeLLDB is the tool lockfile's `codelldb`, its release's VSIX for each Mac, run as `adapter/codelldb --port`, which attaches to a native program by its process id; CodeLLDB stops on every C++ exception thrown by default, which Castro turns off, as it would halt an app the agent attached to.
+  An adapter that loads LLDB first takes a few seconds to listen, so nvim-dap waits 20 seconds for Delve's and CodeLLDB's servers.
+- A run's Go and native programs are found by their executables, the first file `lsof` lists as text for each, and Go's by `go version`, which reads a program's build information; a native program under a Cargo `target/` folder is debugged as Rust.
+- In a command under the debugger, `GOFLAGS` gets `-exec` naming `debugger/go-exec`, after the command's own flags, with `-count=1`, since a cached test result runs nothing, and Cargo's runner for both Macs names `debugger/cargo-runner`.
+  `GOFLAGS` also gets `-toolexec` naming `debugger/go-compile`, since `GOFLAGS` takes no value with a space, such as `-gcflags=all=-N -l`: it has the compiler build without optimizations and inlining, as `dlv test` would, and the linker keep the debug information `go test` and `go run` otherwise leave out; it adds to the compiler's and the linker's version lines, by which go's build cache keys what they build, so those builds never stand in for yours.
+  A run's Go programs are built as its command builds them, since a run may build what you ship, so Delve reads fewer of an optimized build's variables.
+  Both run `debugger/run-suspended`, which says it waits, and once the editor server answers, execs into LLDB's `darwin-debug`, from the Xcode or command line tools `xcode-select` names, which hands over its process's id through a socket the editor server listens on and starts the program in its own place, stopped at its first instruction.
+  The program is the same process as the helper, so it keeps the command's output and gives the command its exit status, and the editor server attaches to it once `ps` shows the process is the program; `darwin-debug` clears the terminal first, so its `PATH` starts with a folder whose `clear` does nothing.
+  Where the editor server answers with why it cannot attach, or not at all, the program runs without the debugger, saying so; a program the debugger then cannot attach to would wait forever, so it is ended, and the command sees it fail.
+- The answers name the processes a command's debugger followed by kind, .NET, Python, Go and native, beside js-debug's Node processes.
+- The tests are `test/nvim/debug.test.ts`: a Python app's run attached as it runs, probed where a condition holds, its exception recorded, detached and attached again; `python -m unittest` with a child process, both waiting for the debugger; and, where developer tools access is on, as on GitHub's Macs, a Go and a Rust app's run attached and probed, and `go test` and `cargo test` under the debugger; the editor server's exit and death, which end js-debug's server; `src/runs/discover.test.ts` for the launch configurations, and `src/runs/wrapper.test.ts` for a run's environment.
+  CI sets up Go at the version the Go fixture's module names; Python and Rust come with GitHub's Macs.

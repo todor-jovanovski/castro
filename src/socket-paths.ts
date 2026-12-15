@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** macOS's limit on a socket's path, less its terminating zero. */
 export const MAX_SOCKET_PATH = 103;
@@ -17,6 +17,21 @@ export function shortSocketDir(): string {
 export function socketPath(dir: string, name: string): string {
 	const path = join(dir, name);
 	return path.length > MAX_SOCKET_PATH ? join(shortSocketDir(), name) : path;
+}
+
+/**
+ * The folder where processes meet the debugger, as Castro's Python hook does (debugger/python/sitecustomize.py), whose
+ * requests make them load code, so only you can open it: CASTRO_DEBUG_DIR, as tests set it, or one in the short socket
+ * folder. Created as it is asked for; one that is not yours alone is refused.
+ */
+export function debugMeetingDir(env: NodeJS.ProcessEnv = process.env): string {
+	const dir = env.CASTRO_DEBUG_DIR || join(shortSocketDir(), "debug");
+	if (!env.CASTRO_DEBUG_DIR) ensureSocketDir(dirname(dir));
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const owner = spawnSync("/usr/bin/stat", ["-f", "%u %Lp", dir], { encoding: "utf8" }).stdout.trim();
+	if (owner !== `${userInfo().uid} 700`)
+		throw new Error(`${dir} is not a folder only you can open, so the debugger does not use it`);
+	return dir;
 }
 
 /** Creates a socket's folder for this user alone; the one under /tmp is checked to be this user's own. */

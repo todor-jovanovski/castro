@@ -186,17 +186,25 @@ function M.evaluate(request, frame, expressions, callback)
   end
 end
 
---- Whether a condition holds in a frame, as the language's debugger evaluates it; JavaScript's by its truthiness.
+--- How a language's condition is asked, so it evaluates to a boolean: JavaScript's and Python's by their truthiness.
+local AS_BOOLEAN = {
+  javascript = function(condition) return "!!(" .. condition .. ")" end,
+  python = function(condition) return "bool(" .. condition .. ")" end,
+}
+
+--- Whether a condition holds in a frame, as the language's debugger evaluates it.
 ---@param request castro.Request
 ---@param frame integer
 ---@param condition string
----@param javascript boolean
+---@param language string? the adapter's language, where Castro knows it
 ---@param callback fun(holds: boolean, err: string?)
-function M.holds(request, frame, condition, javascript, callback)
-  local expression = javascript and ("!!(" .. condition .. ")") or condition
+function M.holds(request, frame, condition, language, callback)
+  local as_boolean = AS_BOOLEAN[language or ""]
+  local expression = as_boolean and as_boolean(condition) or condition
   request("evaluate", { expression = expression, frameId = frame, context = "watch" }, function(err, response)
     if err or not response then return callback(false, err and err.message or "no value") end
-    callback(vim.trim(response.result or "") == "true")
+    -- Python's True.
+    callback(vim.trim(response.result or ""):lower() == "true")
   end)
 end
 

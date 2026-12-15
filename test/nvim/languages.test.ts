@@ -166,6 +166,11 @@ describe("Tree-sitter parsers beyond the configured languages", () => {
 		// A copy of the plugin folder, so the parser is compiled in this test whatever earlier runs compiled.
 		const copy = realpathSync(mkdtempSync(join(tmpdir(), "castro-plugins-")));
 		cpSync(castroNeovim.plugins, join(copy, "plugins"), { recursive: true, mode: constants.COPYFILE_FICLONE });
+		// Without Go's parser, which an earlier test that opened a Go file compiled into the shared plugin folder.
+		const site = join(copy, "plugins", "nvim", "site");
+		for (const path of ["parser/go.so", "parser-info/go.revision", "queries/go"]) {
+			rmSync(join(site, path), { recursive: true, force: true });
+		}
 		const server = await TestEditorServer.start({ ...castroNeovim, plugins: join(copy, "plugins") });
 		try {
 			const editor = await server.connect();

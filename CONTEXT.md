@@ -270,7 +270,7 @@ A breakpoint the agent sets that stops the app until the agent lets it go on.
 _Avoid_: breakpoint (one you set in the editor)
 
 **Command under the debugger**:
-A command the agent runs as bash runs it, above all a test, with the debugger following its .NET and Node processes from their start.
+A command the agent runs as bash runs it, above all a test, with the debugger following its .NET, Node and Python processes and the programs Go and Cargo build, from their start.
 _Avoid_: debug run (a run is a started run configuration)
 
 **Project's browser**:

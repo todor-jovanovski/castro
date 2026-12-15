@@ -1,5 +1,15 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
@@ -37,6 +47,8 @@ export class TestEditorServer {
 	readonly home: string;
 	/** The workspace it serves: that of the folder it started in. */
 	readonly workspace: Workspace;
+	/** The folder where processes meet its debugger, as Castro's Python hook does, in place of the user's. */
+	readonly debugDir: string;
 	readonly exited: Promise<number | null>;
 	readonly #process: ChildProcess;
 	readonly #root: string;
@@ -45,6 +57,7 @@ export class TestEditorServer {
 	private constructor(root: string, socketPath: string, child: ChildProcess, temporary: string, workspace: Workspace) {
 		this.#root = root;
 		this.#temporary = temporary;
+		this.debugDir = join(temporary, "debug");
 		this.workspace = workspace;
 		this.home = join(root, "home");
 		this.socketPath = socketPath;
@@ -72,6 +85,10 @@ export class TestEditorServer {
 				TMPDIR: `${temporary}/`,
 				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
 				ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME: `${basename(temporary)}-roslyn`,
+				CASTRO_DEBUG_DIR: join(temporary, "debug"),
+				// CodeLLDB's own log, on its standard error, which nvim-dap keeps and a failed test shows.
+				RUST_LOG: "error,codelldb=debug",
+				...toolchainHomes(),
 				...options.env,
 			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
@@ -156,6 +173,13 @@ export class TestEditorServer {
 		writeFileSync(paths.record, JSON.stringify({ ...record, castro: "test", neovim: "test" }));
 	}
 
+	/** Neovim's process. */
+	get pid(): number {
+		const { pid } = this.#process;
+		if (pid === undefined) throw new Error("Neovim did not start");
+		return pid;
+	}
+
 	/** Kills Neovim at once, as a crash would. */
 	kill(): void {
 		this.#process.kill("SIGKILL");
@@ -177,12 +201,38 @@ export class TestEditorServer {
 				process.kill(pid, "SIGKILL");
 			} catch {}
 		}
-		// Roslyn's daemon outlives its editor server by a moment, writing into the temporary folder as it ends.
+		// Roslyn's daemon outlives its editor server by a moment, writing into the temporary folder as it ends, and one
+		// killed for taking too long leaves its socket in /tmp, by the name the server gave it.
 		await endProcessesUsing(this.#temporary);
+		rmSync(join("/tmp", `${basename(this.#temporary)}-roslyn`), { force: true });
 		// Language servers the editor server started can still be writing as they exit.
 		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
+}
+
+let homes: Record<string, string> | undefined;
+
+/**
+ * Go's caches and Rust's toolchains as yours are, which the test's home folder lacks: a Go tool the editor server
+ * builds, as Delve, takes its modules from your caches rather than downloading them into the test's home, whose module
+ * cache go makes read-only, and CodeLLDB, which asks rustc where Rust's sources are, finds your toolchain rather than
+ * have rustup install one into the test's home.
+ */
+function toolchainHomes(): Record<string, string> {
+	if (!homes) {
+		homes = {};
+		const go = spawnSync("go", ["env", "GOMODCACHE", "GOCACHE", "GOPATH"], { encoding: "utf8" });
+		const [modules, build, path] = go.status === 0 ? go.stdout.trim().split("\n") : [];
+		if (modules && build && path) Object.assign(homes, { GOMODCACHE: modules, GOCACHE: build, GOPATH: path });
+		for (const [name, folder] of [
+			["RUSTUP_HOME", process.env.RUSTUP_HOME ?? join(homedir(), ".rustup")],
+			["CARGO_HOME", process.env.CARGO_HOME ?? join(homedir(), ".cargo")],
+		] as const) {
+			if (existsSync(folder)) homes[name] = folder;
+		}
+	}
+	return homes;
 }
 
 /**

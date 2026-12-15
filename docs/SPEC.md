@@ -1,6 +1,6 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's first five steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, and phone apps, are built, as the [Phase 4 plan](phase-4-plan.md) describes, after experiment 5, run within the phase.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's six steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, phone apps, and the debuggers for Python, Go and Rust, are built, as the [Phase 4 plan](phase-4-plan.md) describes, after experiment 5, run within the phase.
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
@@ -390,13 +390,16 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 
 - Debug sessions live in the editor server, through nvim-dap, where they outlive the agent's restarts and the editor shows them, so breakpoints, probes, stepping and variables are shared between you and the agent.
 - The agent attaches the debugger to a run when it needs one, without restarting it, or to any process by its id, and detaches afterwards; an attached run stays attached across its restarts.
-  .NET apps use netcoredbg and Node apps js-debug, and in the editor `launch.json` entries start under the debugger where Castro ships their debug adapter; Python, Go and Rust use debugpy, Delve and CodeLLDB.
+  .NET apps use netcoredbg, Node apps js-debug, Python apps debugpy, Go apps Delve, and Rust, C and C++ apps CodeLLDB, and in the editor `launch.json` entries start under the debugger where Castro ships their debug adapter.
+  A Python process takes the debugger in a run, through Castro's hook in it, which starts debugpy as the debugger attaches.
+  Delve and CodeLLDB attach through macOS's debugserver, which asks for your password the first time in a while unless developer tools access is on, and Castro says so when an attach fails for it.
+- Debug adapters never outlive the editor server: it ends its debug sessions as it exits, and a debug adapter's server that would otherwise run on ends itself once the editor server is gone.
 - A probe records chosen values, or the locals where it is, and the top of the stack, each time it is hit, then lets the app go on at once, so a hit costs the app milliseconds; it is removed after its last hit, five by default.
   It is set on the line holding the text the agent gives, stays on its line as files change, and says so when its line is gone rather than moving to another.
 - Exceptions can be recorded the same way, thrown or only unhandled, with their type, message, frames and locals.
 - A pause is a breakpoint that stops: the agent gets the place, the top frames and the locals, and can evaluate expressions, step and continue.
 - Probe hits and exceptions come back in the `debug` tool's answers, and those the agent is not waiting for reach it as a message once they stop coming, so you can reproduce a problem yourself while it waits; each agent gets the hits of its own probes.
-- The agent runs a command under the debugger, with its probes set first, above all a test, as bash runs it, in the foreground until moved to the background: .NET test hosts, VSTest's and Microsoft.Testing.Platform's, wait for the debugger, which attaches to them as they start, and js-debug follows every Node process the command starts.
+- The agent runs a command under the debugger, with its probes set first, above all a test, as bash runs it, in the foreground until moved to the background: .NET test hosts, VSTest's and Microsoft.Testing.Platform's, and the command's Python processes wait for the debugger, which attaches to them as they start, the programs `go test`, `go run` and `cargo` build start stopped until it attaches, and js-debug follows every Node process the command starts.
   The answer has the command's output, the processes the debugger followed and what its probes recorded; a command the debugger cannot follow is stopped, since its test hosts would wait for it forever.
 - The editor shows the agent's probes and pauses beside your breakpoints, each with its own sign, and the line a paused app stopped at, without moving your cursor; your breakpoints are listed to the agent, and from the editor, keys toggle breakpoints, continue, step, stop and open the debug view, stopping detaching from attached apps, which run on, and stopping the agent's commands under the debugger.
 

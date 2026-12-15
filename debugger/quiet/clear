@@ -1,0 +1,2 @@
+#!/bin/sh
+# clear, doing nothing, for LLDB's darwin-debug, which clears the terminal before it starts a program (run-suspended).

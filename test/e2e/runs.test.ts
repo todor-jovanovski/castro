@@ -219,8 +219,9 @@ describe("the agent's debug tool", () => {
 			{ toolCalls: [{ name: "runs", arguments: { action: "wait", name: "orders" } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "orders" } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "probe", file: "orders.js", line, text, hits: 1 } }] },
-			// The hit comes in the probe's answer or the wait's, as soon as it comes.
-			{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 5 } }] },
+			// The hit comes in the probe's answer or the wait's, as soon as it comes, which on a Mac busy with the other
+			// tests can take js-debug some seconds.
+			{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 20 } }] },
 			{ text: "Found it." },
 		]);
 		await herdr.cli(
@@ -241,8 +242,12 @@ describe("the agent's debug tool", () => {
 		const told = sessions
 			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
 			.join("\n");
+		// nvim-dap's log, for a failure that happened once and cannot be had again.
+		const dapLog = globSync("**/dap.log", { cwd: join(herdr.home, ".castro") })
+			.map((file) => readFileSync(join(herdr.home, ".castro", file), "utf8").slice(-6000))
+			.join("\n");
 		expect(told).toContain("orders: process");
-		expect(told).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
+		expect(told, `nvim-dap's log:\n${dapLog}`).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
 		rmSync(join(folder, ".castro"), { recursive: true, force: true });
 	});
 });

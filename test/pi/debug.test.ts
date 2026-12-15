@@ -111,7 +111,7 @@ describe("the debug tool", () => {
 		expect(ran).not.toContain("Debugger attached.");
 		// A command that fails says so, as in bash, and what the debugger followed.
 		expect(answers[2]?.text).toContain("Command exited with code 1");
-		expect(answers[2]?.text).toContain("The debugger found no .NET or Node process in the command to follow.");
+		expect(answers[2]?.text).toContain("The debugger found no process in the command to follow.");
 	});
 
 	test("moves a command under the debugger to the background, where the debugger follows it to its end", async ({

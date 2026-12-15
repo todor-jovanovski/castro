@@ -6,7 +6,7 @@
 //   - the files plugins would download for themselves, at the release their pinned revision is tagged as
 //   - the newest mason registry release, for the language servers you add
 // Files whose URL is unchanged keep their recorded hash, so a run downloads only what changed. GitHub's own digests
-// stand for its release assets; everything else is downloaded and hashed here. Run npm run lock-plugins first, since
+// stand for its release assets, and PyPI's for its wheels; everything else is downloaded and hashed here. Run npm run lock-plugins first, since
 // parsers and plugin files follow the plugin lockfile.
 // npm run lock-tools -- <tool>... locks only the tools named, at their newest release, and keeps the rest as they are,
 // as when a tool is added. npm run lock-tools -- --tools locks every tool and the mason registry, and -- --plugins
@@ -19,6 +19,7 @@ import { pluginLockfile } from "../src/editor/plugins.ts";
 import { npmCli, npmManifest } from "../src/editor/tools/install.ts";
 import {
 	type ArchiveTool,
+	type GoTool,
 	type LockedParser,
 	type LockedTool,
 	type NpmTool,
@@ -98,6 +99,8 @@ function* previousFiles(lockfile: ToolLockfile | undefined): Generator<PinnedFil
 async function lockTool(name: string, source: ToolSource): Promise<LockedTool> {
 	if (source.kind === "npm") return lockNpm(name, source.package, source.commands);
 	if (source.kind === "chrome-for-testing") return lockChromeForTesting(source.roots, source.commands);
+	if (source.kind === "pypi") return lockPyPI(source.package, source.commands);
+	if (source.kind === "go") return lockGo(source.module, source.package, source.commands);
 	if (source.kind === "github") {
 		const latest = await githubRelease(source.repository, source.release ? `tags/${source.release}` : "latest");
 		const version = (release: GitHubRelease) => release.tag_name.replace(/^v/, "");
@@ -161,6 +164,29 @@ async function lockChromeForTesting(
 		files[platform] = { url, sha256: await hashOf(url), format: "zip", root: roots[platform] };
 	}
 	return { source: "archive", version: stable.version, commands, files };
+}
+
+/** A pure Python package's newest wheel on PyPI, with the SHA-256 PyPI records for it, the same file for every Mac. */
+async function lockPyPI(pkg: string, commands: ArchiveTool["commands"]): Promise<ArchiveTool> {
+	const release = (await getJson(`https://pypi.org/pypi/${pkg}/json`)) as {
+		info: { version: string };
+		urls: { filename: string; url: string; digests: { sha256: string } }[];
+	};
+	const wheel = release.urls.find((file) => file.filename.endsWith("-none-any.whl"));
+	if (!wheel) throw new Error(`${pkg} ${release.info.version} has no pure Python wheel on PyPI`);
+	const file = { url: wheel.url, sha256: wheel.digests.sha256, format: "zip" as const, root: "." };
+	return {
+		source: "archive",
+		version: release.info.version,
+		commands,
+		files: Object.fromEntries(PLATFORMS.map((platform) => [platform, file])) as ArchiveTool["files"],
+	};
+}
+
+/** A Go program at its module's newest version, as Go's proxy names it; go checks the module's hash as it builds it. */
+async function lockGo(module: string, pkg: string, commands: GoTool["commands"]): Promise<GoTool> {
+	const latest = (await getJson(`https://proxy.golang.org/${module}/@latest`)) as { Version: string };
+	return { source: "go", version: latest.Version.replace(/^v/, ""), package: pkg, commands };
 }
 
 /** An npm tool at its newest version, with the lockfile Castro's own npm writes for it. */
