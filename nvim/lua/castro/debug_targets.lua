@@ -121,6 +121,8 @@ function M.is_python(args)
     elseif word:sub(1, 1) == "-" then
       index = index + 1
     else
+      -- debugpy's adapter, which runs below the app for a moment as it starts.
+      if word:find("/debugpy/", 1, true) then return false end
       local name = vim.fs.basename(word)
       return not PYTHON_TOOLS[name] and not PYTHON_TOOLS[name:gsub("[%d.]+$", "")]
     end

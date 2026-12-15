@@ -14,7 +14,13 @@ export const test = base.extend<{ sandbox: CastroSandbox }>({
 	sandbox: async ({}, use) => {
 		const sandbox = new CastroSandbox(castroPackage);
 		await use(sandbox);
-		for (const record of liveEditorServers(sandbox.home)) process.kill(record.pid, "SIGKILL");
+		for (const record of liveEditorServers(sandbox.home)) {
+			try {
+				process.kill(record.pid, "SIGKILL");
+			} catch {
+				// It ended since it was found.
+			}
+		}
 		await sandbox.dispose();
 	},
 });

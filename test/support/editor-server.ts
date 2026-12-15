@@ -1,5 +1,15 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
 import { EditorConnection } from "../../src/editor/rpc.ts";
@@ -78,7 +88,7 @@ export class TestEditorServer {
 				CASTRO_DEBUG_DIR: join(temporary, "debug"),
 				// CodeLLDB's own log, on its standard error, which nvim-dap keeps and a failed test shows.
 				RUST_LOG: "error,codelldb=debug",
-				...goCaches(),
+				...toolchainHomes(),
 				...options.env,
 			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
@@ -201,19 +211,28 @@ export class TestEditorServer {
 	}
 }
 
-let caches: Record<string, string> | undefined;
+let homes: Record<string, string> | undefined;
 
 /**
- * Go's caches as yours are, where go is installed, so a Go tool the editor server builds, as Delve, takes its modules
- * from them rather than downloading them into the test's home folder, whose module cache go makes read-only.
+ * Go's caches and Rust's toolchains as yours are, which the test's home folder lacks: a Go tool the editor server
+ * builds, as Delve, takes its modules from your caches rather than downloading them into the test's home, whose module
+ * cache go makes read-only, and CodeLLDB, which asks rustc where Rust's sources are, finds your toolchain rather than
+ * have rustup install one into the test's home.
  */
-function goCaches(): Record<string, string> {
-	if (!caches) {
-		const found = spawnSync("go", ["env", "GOMODCACHE", "GOCACHE", "GOPATH"], { encoding: "utf8" });
-		const [modules, build, path] = found.status === 0 ? found.stdout.trim().split("\n") : [];
-		caches = modules && build && path ? { GOMODCACHE: modules, GOCACHE: build, GOPATH: path } : {};
+function toolchainHomes(): Record<string, string> {
+	if (!homes) {
+		homes = {};
+		const go = spawnSync("go", ["env", "GOMODCACHE", "GOCACHE", "GOPATH"], { encoding: "utf8" });
+		const [modules, build, path] = go.status === 0 ? go.stdout.trim().split("\n") : [];
+		if (modules && build && path) Object.assign(homes, { GOMODCACHE: modules, GOCACHE: build, GOPATH: path });
+		for (const [name, folder] of [
+			["RUSTUP_HOME", process.env.RUSTUP_HOME ?? join(homedir(), ".rustup")],
+			["CARGO_HOME", process.env.CARGO_HOME ?? join(homedir(), ".cargo")],
+		] as const) {
+			if (existsSync(folder)) homes[name] = folder;
+		}
 	}
-	return caches;
+	return homes;
 }
 
 /**
