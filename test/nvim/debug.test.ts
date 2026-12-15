@@ -135,7 +135,9 @@ describe("the debugger, on a Node app", () => {
 					action: "attach",
 					pid: app.process.pid,
 				});
-				expect(attached.attachment.targets).toEqual([expect.objectContaining({ kind: "node", state: "attached" })]);
+				expect(attached.attachment.targets, agent.diagnosis()).toEqual([
+					expect.objectContaining({ kind: "node", state: "attached" }),
+				]);
 				const text = "const discount = order.id % 3 === 0 ? 0.1 : 0;";
 				const set = await agent.debug<{ mark: DebugMark }>({
 					action: "probe",
@@ -473,7 +475,9 @@ describe("the debugger, on a run", () => {
 					action: "attach",
 					run: { name: "npm:orders", dir: run.dir },
 				});
-				expect(attached.attachment.targets).toEqual([expect.objectContaining({ kind: "node", state: "attached" })]);
+				expect(attached.attachment.targets, agent.diagnosis()).toEqual([
+					expect.objectContaining({ kind: "node", state: "attached" }),
+				]);
 				const text = "const discount = order.id % 3 === 0 ? 0.1 : 0;";
 				// Hits enough to outlast the restart, at about ten a second.
 				await agent.debug({ action: "probe", path: first.file, line: first.line(text), text, hits: 500 });
@@ -712,7 +716,9 @@ describe("the debugger, on a .NET app", () => {
 				action: "attach",
 				pid: app.process.pid,
 			});
-			expect(attached.attachment.targets).toEqual([expect.objectContaining({ kind: "dotnet", state: "attached" })]);
+			expect(attached.attachment.targets, agent.diagnosis()).toEqual([
+				expect.objectContaining({ kind: "dotnet", state: "attached" }),
+			]);
 			const text = "var discount = order.Id % 3 == 0 ? 0.1m : 0m;";
 			await agent.debug({ action: "probe", path: file, line: app.line(text), text, hits: 1 });
 			const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
@@ -837,7 +843,7 @@ describe("the debugger, on the project's browser", () => {
 						sourceMapPathOverrides: mapping.sourceMapPathOverrides,
 					},
 				});
-				expect(attached.attachment.targets).toEqual([
+				expect(attached.attachment.targets, agent.diagnosis()).toEqual([
 					expect.objectContaining({ pid: record.pid, kind: "browser", state: "attached" }),
 				]);
 				const file = join(web, "src", "cart.ts");
