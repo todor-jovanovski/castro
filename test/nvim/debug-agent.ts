@@ -1,9 +1,11 @@
 // The agent's side of the debugger in the editor server, for the tests that drive it as the agent does: through its
 // EditorLink, with its events gathered, and, when a wait fails, what the debugger had set and nvim-dap's log.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { DebugEvent } from "../../src/agent/debug-format.ts";
 import { EditorLink } from "../../src/agent/editor-link.ts";
 import type { EditorServerRuntime } from "../../src/editor/server.ts";
+import { logFile } from "../../src/log.ts";
 import { test as base } from "./fixtures.ts";
 
 export const SESSION = "debug-test-session";
@@ -13,6 +15,8 @@ export interface DebugAgent {
 	debug<T>(params: Record<string, unknown>): Promise<T>;
 	/** Waits until the events satisfy done, and returns those that do. */
 	until(done: (event: DebugEvent) => boolean, count?: number, ms?: number): Promise<DebugEvent[]>;
+	/** What says why the debugger did not do what a test expected: nvim-dap's log, its adapters' and Castro's. */
+	diagnosis(): string;
 }
 
 /** What sets a debug session up: attaching, its breakpoints and their changes. */
@@ -60,6 +64,17 @@ export const test = base.extend<{ agent: DebugAgent }>({
 		link.start();
 		await use({
 			events,
+			diagnosis: () => {
+				const folder = dirname(dapLog);
+				const adapters = readdirSync(folder)
+					.filter((name) => /^dap-.*\.log$/.test(name))
+					.map((name) => `${name}:\n${readFileSync(join(folder, name), "utf8").slice(-3000)}`);
+				let castroLog = "";
+				try {
+					castroLog = readFileSync(logFile(editorServer.home), "utf8").slice(-3000);
+				} catch {}
+				return [`nvim-dap's log:\n${dapLogEnd(dapLog)}`, ...adapters, `Castro's log:\n${castroLog}`].join("\n\n");
+			},
 			debug: (params) => link.request("debug", { ...params, owner: SESSION }),
 			async until(done, count = 1, ms = 60_000) {
 				const deadline = Date.now() + ms;

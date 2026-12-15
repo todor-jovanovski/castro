@@ -645,7 +645,7 @@ for (const language of [
 						action: "attach",
 						run: { name: "orders", dir: run.dir },
 					});
-					expect(attached.attachment.targets).toEqual([
+					expect(attached.attachment.targets, agent.diagnosis()).toEqual([
 						expect.objectContaining({ kind: language.kind, state: "attached" }),
 					]);
 					await agent.debug({
@@ -680,9 +680,11 @@ for (const language of [
 				const text = language.kind === "go" ? "discount := 0.0" : language.text;
 				const cwd = await probed(editorServer, agent, language.fixture, language.file, text);
 				const run = await underDebugger(agent, language.test, cwd);
+				expect(run.followed.processes, `${run.output}\n${agent.diagnosis()}`).toEqual([
+					expect.objectContaining({ kind: language.kind, attached: true }),
+				]);
 				expect(run.code, run.output).toBe(0);
 				expect(run.output).not.toContain("[castro]");
-				expect(run.followed.processes).toEqual([expect.objectContaining({ kind: language.kind, attached: true })]);
 				const [hit] = (await agent.until(hits("p1"))) as Extract<DebugEvent, { kind: "hit" }>[];
 				expect(hit?.values.find((value) => value.name === "amount")?.value).toContain("7");
 			},

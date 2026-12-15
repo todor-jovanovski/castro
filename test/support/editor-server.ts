@@ -76,6 +76,7 @@ export class TestEditorServer {
 				ROSLYN_LANGUAGE_SERVER_DAEMON_KEEPALIVE: "0",
 				ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME: `${basename(temporary)}-roslyn`,
 				CASTRO_DEBUG_DIR: join(temporary, "debug"),
+				...goCaches(),
 				...options.env,
 			},
 			{ configHome: options.configHome, plugins: options.plugins, editorHome: join(home, ".castro", "nvim") },
@@ -196,6 +197,21 @@ export class TestEditorServer {
 		rmSync(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		rmSync(this.#temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
+}
+
+let caches: Record<string, string> | undefined;
+
+/**
+ * Go's caches as yours are, where go is installed, so a Go tool the editor server builds, as Delve, takes its modules
+ * from them rather than downloading them into the test's home folder, whose module cache go makes read-only.
+ */
+function goCaches(): Record<string, string> {
+	if (!caches) {
+		const found = spawnSync("go", ["env", "GOMODCACHE", "GOCACHE", "GOPATH"], { encoding: "utf8" });
+		const [modules, build, path] = found.status === 0 ? found.stdout.trim().split("\n") : [];
+		caches = modules && build && path ? { GOMODCACHE: modules, GOCACHE: build, GOPATH: path } : {};
+	}
+	return caches;
 }
 
 /**

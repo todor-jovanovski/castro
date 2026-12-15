@@ -393,7 +393,8 @@ end
 ---@type table<string, boolean> whether each executable, by its path and modification time, is a Go program
 local go_programs = {}
 
---- Whether an executable is a Go program, as go version reads its build information; none is without go.
+--- Whether an executable is a Go program, as go version reads its build information, by what it prints, since older
+--- go versions answer 0 for other programs too; none is without go.
 ---@param path string
 ---@param callback fun(yes: boolean)
 local function is_go(path, callback)
@@ -401,7 +402,8 @@ local function is_go(path, callback)
   local key = path .. "@" .. (stat and stat.mtime.sec or 0)
   if go_programs[key] ~= nil then return callback(go_programs[key]) end
   local started = pcall(vim.system, { "go", "version", path }, { text = true }, function(out)
-    go_programs[key] = out.code == 0
+    local said = out.stdout or ""
+    go_programs[key] = out.code == 0 and (said:find(": go%d") ~= nil or said:find(": devel go%d") ~= nil)
     callback(go_programs[key])
   end)
   if not started then

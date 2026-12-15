@@ -44,8 +44,9 @@ M.PROBE_HITS = 5
 M.EXCEPTIONS = 10
 --- How long an attach waits for a run's app to start, as while it builds, before it answers that it goes on waiting.
 local APP_WAIT_MS = 120000
---- How long the debugger has to attach to a process.
+--- How long the debugger has to attach to a process, once it is installed, and to be installed, as Delve is built.
 local ATTACH_MS = 30000
+local INSTALL_MS = 10 * 60 * 1000
 --- How long a step waits for the app to stop again before it answers that the app runs on.
 local STEP_MS = 10000
 --- How long list waits for the stack of an app stopped for you, as when its debug adapter has stopped answering.
@@ -427,6 +428,12 @@ local function attach_target(attachment, target)
     vim.schedule(function()
       if entry.state ~= "attaching" then return end
       if not folder then return fail(attachment, entry, "Castro could not install " .. tool .. ": " .. tostring(err)) end
+      -- From here, as installing a debugger the first time, as building Delve, takes longer.
+      vim.defer_fn(function()
+        if entry.state == "attaching" then
+          fail(attachment, entry, string.format("the debugger did not attach within %d s", ATTACH_MS / 1000))
+        end
+      end, ATTACH_MS)
       if target.kind == "dotnet" then
         return run({ type = "coreclr", request = "attach", processId = target.pid })
       end
@@ -502,9 +509,9 @@ local function attach_target(attachment, target)
   end)
   vim.defer_fn(function()
     if entry.state == "attaching" then
-      fail(attachment, entry, string.format("the debugger did not attach within %d s", ATTACH_MS / 1000))
+      fail(attachment, entry, string.format("the debugger was not installed within %d minutes", INSTALL_MS / 60000))
     end
-  end, ATTACH_MS)
+  end, INSTALL_MS)
 end
 
 ---@param pid integer
