@@ -14,7 +14,7 @@ import { TestHerdr } from "../support/herdr.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { castroTest, installCastro } from "./fixtures.ts";
-import { invoke, newWorkspace, panes, tabs } from "./herdr-session.ts";
+import { inEditor, invoke, newWorkspace, panes, serverOf, tabs } from "./herdr-session.ts";
 
 function socketOf(herdr: TestHerdr): string {
 	return join(herdr.home, ".config", "herdr", "sessions", herdr.session, "herdr.sock");
@@ -215,6 +215,10 @@ describe("the agent's debug tool", () => {
 				.split("\n")
 				.findIndex((each) => each.includes(text)) + 1;
 		script([
+			// list starts the workspace's editor server, and the question holds the agent while the test has nvim-dap log
+			// each message, for a failure seen only on CI.
+			{ toolCalls: [{ name: "debug", arguments: { action: "list" } }] },
+			{ toolCalls: [{ name: "castro_test_ask", arguments: {} }] },
 			{ toolCalls: [{ name: "runs", arguments: { action: "start", name: "orders" } }] },
 			{ toolCalls: [{ name: "runs", arguments: { action: "wait", name: "orders" } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "orders" } }] },
@@ -234,6 +238,9 @@ describe("the agent's debug tool", () => {
 		await herdr.cli("agent", "wait", pane, "--until", "idle", "--timeout", "60000");
 		await herdr.cli("pane", "send-text", pane, "Why is the total off?");
 		await herdr.cli("pane", "send-keys", pane, "enter");
+		await herdr.cli("agent", "wait", pane, "--until", "blocked", "--timeout", "60000");
+		await inEditor(serverOf(herdr, folder).socket, "require('dap.log').set_level('DEBUG')");
+		await herdr.cli("pane", "send-keys", pane, "enter");
 		await expectSoon(async () => {
 			const screen = await herdr.cliText("pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60");
 			return screen.includes("Found it.") ? true : undefined;
@@ -242,12 +249,41 @@ describe("the agent's debug tool", () => {
 		const told = sessions
 			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
 			.join("\n");
-		// nvim-dap's log, for a failure that happened once and cannot be had again.
+		// nvim-dap's log, for a failure seen only on CI, without the app's output, ten lines a second, and the hundreds of
+		// Node's own scripts js-debug says it loaded.
+		const noise = (entry: string) =>
+			/event = "loadedSource"/.test(entry) ||
+			(/event = "output"/.test(entry) && /category = "std(out|err)"/.test(entry));
 		const dapLog = globSync("**/dap.log", { cwd: join(herdr.home, ".castro") })
-			.map((file) => readFileSync(join(herdr.home, ".castro", file), "utf8").slice(-6000))
+			.map((file) =>
+				readFileSync(join(herdr.home, ".castro", file), "utf8")
+					.split(/^(?=\[[A-Z]+\] )/m)
+					.filter((entry) => !noise(entry))
+					.join("")
+					.slice(-40_000),
+			)
 			.join("\n");
-		expect(told).toContain("orders: process");
-		expect(told, `nvim-dap's log:\n${dapLog}`).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
+		// The app's last lines, which stop when it stays paused.
+		const runs = join(herdr.home, ".castro", "runs");
+		const output = globSync("**/output.log", { cwd: runs })
+			.map((file) => readFileSync(join(runs, file), "utf8").trimEnd().split("\n").slice(-3).join("\n"))
+			.join("\n");
+		const results = told
+			.split("\n")
+			.filter((each) => each.startsWith("{"))
+			.flatMap((each) => {
+				const { message } = JSON.parse(each) as {
+					message?: { role: string; toolName?: string; content?: { text?: string }[]; timestamp?: number };
+				};
+				if (message?.role !== "toolResult") return [];
+				const text = message.content?.map((part) => part.text ?? "").join("");
+				return [`${new Date(message.timestamp ?? 0).toISOString()} ${message.toolName}: ${text}`];
+			})
+			.join("\n");
+		expect(results).toContain("orders: process");
+		expect(results, `The app's last lines:\n${output}\nnvim-dap's log:\n${dapLog}`).toContain(
+			`Probe p1 hit 1 of 1 at orders.js:${line}`,
+		);
 		rmSync(join(folder, ".castro"), { recursive: true, force: true });
 	});
 });

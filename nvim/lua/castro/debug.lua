@@ -540,12 +540,22 @@ end
 ---@param attachment castro.Attachment
 ---@param why string
 ---@param by_agent boolean?
-local function end_attachment(attachment, why, by_agent)
+---@param done fun()? called once its debuggers let go of its apps, as their answers to disconnect say, or nvim-dap
+---  stopped waiting for them
+local function end_attachment(attachment, why, by_agent, done)
   attachment.ended = why
   if not by_agent then deliver(attachment.owner, { kind = "detached", app = attachment.name, why = why, at = now_ms() }) end
   if attachment.timer and not attachment.timer:is_closing() then attachment.timer:close() end
+  local disconnecting = 1
+  local function disconnected()
+    disconnecting = disconnecting - 1
+    if disconnecting == 0 and done then done() end
+  end
   for _, target in pairs(attachment.targets) do
-    if target.session and not target.session.closed then target.session:disconnect({ terminateDebuggee = false }) end
+    if target.session and not target.session.closed then
+      disconnecting = disconnecting + 1
+      target.session:disconnect({ terminateDebuggee = false }, disconnected)
+    end
     -- A command's process that still waits for the debugger runs on without it, but for a program Castro's helper
     -- started stopped, which would wait forever.
     if target.state == "attaching" and attachment.command then
@@ -559,6 +569,7 @@ local function end_attachment(attachment, why, by_agent)
   if attachments[attachment.key] == attachment then attachments[attachment.key] = nil end
   changed(attachment)
   if attachment.on_end then attachment.on_end() end
+  disconnected()
 end
 
 --- Follows the project's browser by its record: a Chrome started again, as to show or hide the browser, has the
@@ -1775,7 +1786,7 @@ end
 ---@param job castro.DebugJob
 ---@param params table
 local function detach(job, params)
-  local detached = {}
+  local detached, ending = {}, {}
   for key, attachment in pairs(attachments) do
     local browser = params.browser ~= vim.NIL and params.browser or nil
     local wanted = params.run and key == "run:" .. params.run.dir
@@ -1785,10 +1796,19 @@ local function detach(job, params)
     -- A command's test hosts wait for the debugger, so it follows the command until the command ends.
     if wanted and not attachment.command then
       table.insert(detached, attachment.name)
-      end_attachment(attachment, "detached", true)
+      table.insert(ending, attachment)
     end
   end
-  job.finish({ result = { detached = detached } })
+  -- The answer waits until the debuggers let go, so the apps run free once the agent hears they do.
+  local pending = #ending + 1
+  local function settle()
+    pending = pending - 1
+    if pending == 0 then job.finish({ result = { detached = detached } }) end
+  end
+  for _, attachment in ipairs(ending) do
+    end_attachment(attachment, "detached", true, settle)
+  end
+  settle()
 end
 
 --- Sets a probe or a pause, and answers once the sessions took it.
