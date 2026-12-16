@@ -11,7 +11,7 @@
       "version": "9.0.0 - 10.0.0"
     },
     "diffview-plus.nvim": {
-      "rev": "a64565c39065e0e665766c3bac535ee8dfb3b2d0",
+      "rev": "0b02a40451c9bf78ced0cba8298338a85bf19500",
       "src": "https://github.com/dlyongemallo/diffview-plus.nvim",
       "version": "'main'"
     },
