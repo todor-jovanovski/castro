@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -57,7 +58,7 @@ describe("background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Run it\r");
 			await agent.waitForScreen("Started it.", 30_000);
 			await agent.waitForScreen("▸ 1 in background ↓");
@@ -118,7 +119,7 @@ describe("background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Run it\r");
 			await agent.waitForScreen("Started it.", 30_000);
 			await eventually(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", "the pid file");

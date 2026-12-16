@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { ASK_GUIDELINE } from "../../src/agent/ask-before-editing.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
@@ -43,7 +44,7 @@ describe("ask before editing", () => {
 			env: { ...model.env, CASTRO_TEST_PROBE: "system-prompt", CASTRO_TEST_RESULTS: results },
 		});
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("/ask\r");
 			await agent.waitForScreen("Ask before editing is on");
 			await agent.waitForScreen("ask before editing");
@@ -91,7 +92,7 @@ describe("ask before editing", () => {
 			env: { ...model.env, CASTRO_TEST_PROBE: "system-prompt", CASTRO_TEST_RESULTS: results },
 		});
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Make it\r");
 			await agent.waitForScreen("Made it.", 30_000);
 			expect(readFileSync(join(sandbox.cwd, "plain.txt"), "utf8")).toBe("made\n");

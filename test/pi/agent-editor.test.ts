@@ -9,6 +9,7 @@ import { describe, expect } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { seedSearchTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import { castroPackage, install, test } from "./installed.ts";
@@ -187,7 +188,7 @@ describe("the agent and the editor", () => {
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Change it\r");
 			await agent.waitForScreen("Changed it.", 30_000);
 			agent.write("/review\r");
@@ -233,7 +234,7 @@ describe("the agent and the editor", () => {
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		let editor: EditorConnection | undefined;
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("/ask on\r");
 			await agent.waitForScreen("Ask before editing is on");
 			agent.write("Shorten it\r");
@@ -327,7 +328,7 @@ describe("the agent and the editor", () => {
 			env: { ...model.env, TERM_PROGRAM: "herdr" },
 		});
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Look\r");
 			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
 			const links = agent

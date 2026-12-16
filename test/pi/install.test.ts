@@ -20,6 +20,7 @@ import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-se
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import { test } from "./fixtures.ts";
@@ -133,7 +134,7 @@ describe.concurrent("castro update --from", { timeout: 2 * INSTALL_MS + 120_000 
 			env: { ...sandbox.env, ...env, ...model.env },
 		});
 		try {
-			await agent.waitForScreen("ctx", 60_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Hi\r");
 			await agent.waitForScreen("Hello there.", 30_000);
 			const [before] = openSessions(sandbox.home);

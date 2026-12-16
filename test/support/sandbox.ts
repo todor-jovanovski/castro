@@ -7,6 +7,12 @@ import { keysPaths } from "../../src/keymap/places.ts";
 import { endProcessesUnder } from "./processes.ts";
 import { TerminalSession } from "./terminal.ts";
 
+/**
+ * How long castro may take to show Castro's footer, which only bounds a hang: half a second on an idle Mac, but over 30
+ * seconds on a loaded Intel runner.
+ */
+export const STARTUP_MS = 60_000;
+
 export interface RunResult {
 	status: number | null;
 	stdout: string;
@@ -151,8 +157,9 @@ export class CastroSandbox {
 	}
 
 	/**
-	 * Starts castro in a terminal, as you would. A test types once Castro's footer shows "ctx": pi's own footer and the
-	 * loaded resources show while startup goes on, when pi puts a message sent back into the editor.
+	 * Starts castro in a terminal, as you would. A test types once Castro's footer shows "ctx", waiting up to STARTUP_MS:
+	 * pi's own footer and the loaded resources show while startup goes on, when pi puts a message sent back into the
+	 * editor.
 	 */
 	startTerminal(args: string[], { env }: Pick<RunOptions, "env"> = {}): TerminalSession {
 		return TerminalSession.start(process.execPath, [this.#launcher, ...args], {

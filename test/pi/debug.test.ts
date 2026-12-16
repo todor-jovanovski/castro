@@ -10,6 +10,7 @@ import { describe, expect, inject } from "vitest";
 import { editorServerPaths, readRecord } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
 import { dapLogs } from "../support/dap-log.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
@@ -195,7 +196,7 @@ describe("the debug tool", () => {
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Debug it\r");
 			// The command starts once the editor server, which starts with the call, has js-debug running, which took over
 			// 26 s on CI's Intel Mac while the rest of the suite ran.

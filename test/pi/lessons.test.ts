@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { acceptedLessons, lessonsDir, listLessons } from "../../src/tasks/lessons.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
@@ -48,7 +49,7 @@ describe("lessons", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Learn\r");
 			await agent.waitForScreen("Proposed a lesson and a preference.", 30_000);
 			await agent.waitForScreen("✎ 2 to review", 10_000);
