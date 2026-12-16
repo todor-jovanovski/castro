@@ -174,7 +174,7 @@ describe("Castro's Neovim beside yours", () => {
 describe("Castro's Neovim steps", () => {
 	// castro update runs the installer of the version you have, which installs the new version's plugins with the new
 	// version's configuration: 0.1.0's asks for no result of installing plugins, so a configuration that needs one hung.
-	test("quit when the installer of an older version asks for no result", { timeout: 30_000 }, async () => {
+	test("quit when the installer of an older version asks for no result", async () => {
 		const editorHome = mkdtempSync(join(tmpdir(), "castro-old-step-"));
 		try {
 			const folders = { configHome: castroNeovim.configHome, plugins: castroNeovim.plugins, editorHome };

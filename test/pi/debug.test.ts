@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { editorServerPaths, readRecord } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
+import { dapLogs } from "../support/dap-log.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
@@ -29,7 +31,11 @@ describe("the debug tool", () => {
 		const app = spawn(inject("nodeProgram"), ["orders.js"], {
 			cwd: sandbox.cwd,
 			env: { ...process.env, NODE_OPTIONS: "--inspect-port=0" },
-			stdio: "ignore",
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		let printed = "";
+		app.stdout?.on("data", (chunk) => {
+			printed += chunk;
 		});
 		const pid = Number(app.pid);
 		try {
@@ -41,8 +47,9 @@ describe("the debug tool", () => {
 				{ text: "Done." },
 			]);
 			const castro = join(sandbox.home, ".local", "bin", "castro");
+			// nvim-dap logs every message, for a failure seen only on CI.
 			const result = await sandbox.exec(castro, [...model.args, "--mode", "json", "-p", "Why is the total off?"], {
-				env: { ...env, ...model.env },
+				env: { ...env, ...model.env, CASTRO_DAP_LOG_LEVEL: "DEBUG" },
 				timeoutMs: 120_000,
 			});
 			expect(result.status, result.stderr).toBe(0);
@@ -59,7 +66,11 @@ describe("the debug tool", () => {
 			expect(answers[1]).toMatchObject({ error: false, text: expect.stringContaining(`Probe p1 orders.js:${line}`) });
 			// The hits come in the answer of wait, or of the probe itself when they come at once, ten a second.
 			const told = `${answers[1]?.text}${answers[2]?.text}`;
-			expect(told).toContain(`Probe p1 hit 1 of 2 at orders.js:${line} in global.total`);
+			const lastOrders = printed.trimEnd().split("\n").slice(-3).join("\n");
+			expect(
+				told,
+				`The app's last lines:\n${lastOrders}\nnvim-dap's log:\n${dapLogs(join(sandbox.home, ".castro"))}`,
+			).toContain(`Probe p1 hit 1 of 2 at orders.js:${line} in global.total`);
 			expect(told).toContain("order = {");
 			expect(answers[3]).toMatchObject({ error: true, text: expect.stringContaining("Runs need herdr") });
 		} finally {
@@ -185,7 +196,7 @@ describe("the debug tool", () => {
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Debug it\r");
 			// The command starts once the editor server, which starts with the call, has js-debug running, which took over
 			// 26 s on CI's Intel Mac while the rest of the suite ran.

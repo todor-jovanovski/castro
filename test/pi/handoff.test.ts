@@ -9,6 +9,7 @@ import { ASK_GUIDELINE } from "../../src/agent/ask-before-editing.ts";
 import { settingsFile } from "../../src/settings.ts";
 import { ideasDir } from "../../src/tasks/ideas.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
@@ -115,7 +116,7 @@ describe("handoffs", () => {
 			env: { ...model.env, CASTRO_TEST_PROBE: "system-prompt", CASTRO_TEST_RESULTS: results },
 		});
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			// While handoffs are automatic, the meter measures against the threshold, at most 3/4 of the model's window.
 			await agent.waitForScreen(/\/96k/, 10_000);
 			agent.write("Build the login form\r");
@@ -221,7 +222,7 @@ describe("handoffs", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Hello\r");
 			await agent.waitForScreen("Hi.", 30_000);
 			agent.write("/handoff\r");
@@ -275,7 +276,7 @@ describe("a handoff's background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Start the build\r");
 			await agent.waitForScreen("Started the build.", 30_000);
 			agent.write("/handoff\r");

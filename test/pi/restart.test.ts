@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-sessions.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { type ScriptStep, scriptedModel } from "./scripted-model.ts";
 
@@ -109,7 +110,7 @@ describe("restarting the agent", () => {
 			);
 			expect(cleared.pid).toBe(first.pid);
 			expect(cleared.session.id).not.toBe(first.session.id);
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			expect(agent.screen()).not.toContain("Before the restart.");
 
 			agent.write("\x04");

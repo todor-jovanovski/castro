@@ -1,9 +1,8 @@
-import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PROCESS_TITLE } from "../setup/running.ts";
+import { startTitledAsCastro } from "../../test/support/processes.ts";
 import type { HerdrApi, HerdrPane, HerdrProcessInfo } from "./api.ts";
 import { type EditorPaneRecord, editorPaneRecords, recordEditorPane } from "./editor-pane-records.ts";
 import { bringBackEditors, tidyEditorServers } from "./tidy.ts";
@@ -95,9 +94,8 @@ describe("bringBackEditors", () => {
 	});
 
 	it("leaves a pane whose castro editor still runs, as after herdr's live handoff, and keeps its record", async () => {
-		const castro = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);
+		const castro = await startTitledAsCastro();
 		try {
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			recordEditorPane({ ...record("w1:p1", true), pid: castro.pid ?? 0, at: Date.now() }, home);
 			recordEditorPane({ ...record("w1:p2", false), pid: castro.pid ?? 0, at: Date.now() }, home);
 			// As the pane's own program, castro editor leads the pane's process group, so herdr shows it as the shell; run
@@ -119,9 +117,8 @@ describe("bringBackEditors", () => {
 	});
 
 	it("brings back the editor of a pane whose castro editor herdr's restart ended but is still exiting", async () => {
-		const castro = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);
+		const castro = await startTitledAsCastro();
 		try {
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			recordEditorPane({ ...record("w1:p1", false), pid: castro.pid ?? 0, at: Date.now() }, home);
 			// The restored pane runs a new shell, without the castro editor the old one ran.
 			const { api, typed } = fakeHerdr({ "w1:p1": { cwd: folder, running: "shell" } });

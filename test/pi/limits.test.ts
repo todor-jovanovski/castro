@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
 import { settingsFile } from "../../src/settings.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { addLogin, answers, sessions } from "./account-sessions.ts";
 import { test } from "./fixtures.ts";
 import { type ScriptStep, scriptedModel } from "./scripted-model.ts";
@@ -47,7 +48,7 @@ describe("the limit prompt", () => {
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Do the work\r");
 			await agent.waitForScreen("castro-test hit its 5-hour limit, which resets at", 30_000);
 			await agent.waitForScreen("Pick a model to carry the work on with.");
@@ -94,7 +95,7 @@ describe("the limit prompt", () => {
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Sleep\r");
 			await agent.waitForScreen("sleep 3", 30_000);
 			agent.write("\x0c");
@@ -117,7 +118,7 @@ describe("the limit prompt", () => {
 		const model = scriptedModel(sandbox, [fiveHourLimit(), { text: "Asked again." }, { text: "Hello again." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Hello\r");
 			await agent.waitForScreen("Pick a model to carry the work on with.", 30_000);
 			agent.write("\x1b");

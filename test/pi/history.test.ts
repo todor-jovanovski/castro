@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel } from "./scripted-model.ts";
@@ -35,7 +36,7 @@ describe("session history", () => {
 		]);
 		const earlier = sandbox.startTerminal(first.args, { env: first.env });
 		try {
-			await earlier.waitForScreen("ctx", 30_000);
+			await earlier.waitForScreen("ctx", STARTUP_MS);
 			earlier.write("Deploy it now\r");
 			await earlier.waitForScreen("Gave up for today.", 30_000);
 			earlier.write("\x04");
@@ -50,7 +51,7 @@ describe("session history", () => {
 		]);
 		const later = sandbox.startTerminal(second.args, { env: second.env });
 		try {
-			await later.waitForScreen("ctx", 30_000);
+			await later.waitForScreen("ctx", STARTUP_MS);
 			later.write("Why did the deploy fail?\r");
 			await later.waitForScreen("It failed at the capacitor before.", 30_000);
 			const [found] = historyResults(sandbox);

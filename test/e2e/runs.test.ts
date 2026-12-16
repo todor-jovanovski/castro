@@ -10,6 +10,7 @@ import type { RunConfiguration } from "../../src/runs/configuration.ts";
 import type { RunRecord } from "../../src/runs/records.ts";
 import { liveRuns, type RunsContext, startRun, stopRun, waitFor } from "../../src/runs/runs.ts";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
+import { dapLogs } from "../support/dap-log.ts";
 import { TestHerdr } from "../support/herdr.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
@@ -224,11 +225,12 @@ describe("the agent's debug tool", () => {
 			{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 20 } }] },
 			{ text: "Found it." },
 		]);
+		// nvim-dap logs every message, for a failure seen only on CI.
 		await herdr.cli(
 			"pane",
 			"run",
 			pane,
-			`CASTRO_TEST_SCRIPT=${herdr.env.CASTRO_TEST_SCRIPT} castro --model castro-test/scripted`,
+			`CASTRO_DAP_LOG_LEVEL=DEBUG CASTRO_TEST_SCRIPT=${herdr.env.CASTRO_TEST_SCRIPT} castro --model castro-test/scripted`,
 		);
 		await expectSoon(async () => ((await paneAgent(herdr, pane)) === "castro" ? true : undefined), "castro");
 		await herdr.cli("agent", "wait", pane, "--until", "idle", "--timeout", "60000");
@@ -242,12 +244,28 @@ describe("the agent's debug tool", () => {
 		const told = sessions
 			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
 			.join("\n");
-		// nvim-dap's log, for a failure that happened once and cannot be had again.
-		const dapLog = globSync("**/dap.log", { cwd: join(herdr.home, ".castro") })
-			.map((file) => readFileSync(join(herdr.home, ".castro", file), "utf8").slice(-6000))
+		const dapLog = dapLogs(join(herdr.home, ".castro"));
+		// The app's last lines, which stop when it stays paused.
+		const runs = join(herdr.home, ".castro", "runs");
+		const output = globSync("**/output.log", { cwd: runs })
+			.map((file) => readFileSync(join(runs, file), "utf8").trimEnd().split("\n").slice(-3).join("\n"))
 			.join("\n");
-		expect(told).toContain("orders: process");
-		expect(told, `nvim-dap's log:\n${dapLog}`).toContain(`Probe p1 hit 1 of 1 at orders.js:${line}`);
+		const results = told
+			.split("\n")
+			.filter((each) => each.startsWith("{"))
+			.flatMap((each) => {
+				const { message } = JSON.parse(each) as {
+					message?: { role: string; toolName?: string; content?: { text?: string }[]; timestamp?: number };
+				};
+				if (message?.role !== "toolResult") return [];
+				const text = message.content?.map((part) => part.text ?? "").join("");
+				return [`${new Date(message.timestamp ?? 0).toISOString()} ${message.toolName}: ${text}`];
+			})
+			.join("\n");
+		expect(results).toContain("orders: process");
+		expect(results, `The app's last lines:\n${output}\nnvim-dap's log:\n${dapLog}`).toContain(
+			`Probe p1 hit 1 of 1 at orders.js:${line}`,
+		);
 		rmSync(join(folder, ".castro"), { recursive: true, force: true });
 	});
 });

@@ -394,6 +394,8 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   A Python process takes the debugger in a run, through Castro's hook in it, which starts debugpy as the debugger attaches.
   Delve and CodeLLDB attach through macOS's debugserver, which asks for your password the first time in a while unless developer tools access is on, and Castro says so when an attach fails for it.
 - Debug adapters never outlive the editor server: it ends its debug sessions as it exits, and a debug adapter's server that would otherwise run on ends itself once the editor server is gone.
+- Detaching answers once each debugger has let go of its app, so a detached app is running free when the agent hears it is.
+- nvim-dap's log, which `:DapShowLog` opens, has every message Castro and the debug adapters exchange when the editor server starts from a `castro` run with `CASTRO_DAP_LOG_LEVEL=DEBUG`, for a debugger that misbehaves.
 - A probe records chosen values, or the locals where it is, and the top of the stack, each time it is hit, then lets the app go on at once, so a hit costs the app milliseconds; it is removed after its last hit, five by default.
   It is set on the line holding the text the agent gives, stays on its line as files change, and says so when its line is gone rather than moving to another.
 - Exceptions can be recorded the same way, thrown or only unhandled, with their type, message, frames and locals.

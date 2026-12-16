@@ -151,11 +151,16 @@ export class TestEditorServer {
 			return table.concat(lines, '\\n')`,
 			[buffer],
 		]);
-		let castroLog = "";
+		return `${state}\ncastro.log: ${this.castroLog(4000)}`;
+	}
+
+	/** The end of Castro's log in the test's home folder, which the editor server and an agent's link write to. */
+	castroLog(characters: number): string {
 		try {
-			castroLog = readFileSync(logFile(this.home), "utf8").slice(-4000);
-		} catch {}
-		return `${state}\ncastro.log: ${castroLog}`;
+			return readFileSync(logFile(this.home), "utf8").slice(-characters);
+		} catch {
+			return "";
+		}
 	}
 
 	/**

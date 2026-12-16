@@ -4,7 +4,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { type EditAnswerFromEditor, EditorLink, type SentFromEditor } from "../../src/agent/editor-link.ts";
+import {
+	type EditAnswerFromEditor,
+	EditorLink,
+	NOT_ANSWERING_MS,
+	type SentFromEditor,
+} from "../../src/agent/editor-link.ts";
 import type { FileDiagnostics, FoundLocations } from "../../src/agent/editor-tools.ts";
 import type { EditorState } from "../../src/agent/location-line.ts";
 import { type EditorConnection, EditorRequestAbandonedError } from "../../src/editor/rpc.ts";
@@ -23,7 +28,11 @@ interface Agent {
 	state(done: (state: EditorState | undefined) => boolean): Promise<EditorState | undefined>;
 }
 
-async function eventually<T>(ask: () => T, done: (answer: T) => boolean, ms = 10_000): Promise<T> {
+/**
+ * Waits until an answer satisfies done, for as long as the agent's link lets an editor server take to answer, which only
+ * bounds a hang: on a loaded Intel runner, tests of under a second have taken 15.
+ */
+async function eventually<T>(ask: () => T, done: (answer: T) => boolean, ms = NOT_ANSWERING_MS): Promise<T> {
 	const deadline = Date.now() + ms;
 	let answer = ask();
 	while (!done(answer)) {
@@ -51,10 +60,19 @@ const test = base.extend<{ agent: Agent; screen: EditorConnection }>({
 			onEditAnswer: (answer) => answers.push(answer),
 		});
 		link.start();
-		await eventually(
-			() => link.connected,
-			(connected) => connected,
-		);
+		try {
+			await eventually(
+				() => link.connected,
+				(connected) => connected,
+			);
+		} catch (error) {
+			throw new Error(
+				`The agent did not connect to the editor server.\nCastro's log:\n${editorServer.castroLog(3000)}`,
+				{
+					cause: error,
+				},
+			);
+		}
 		await use({
 			link,
 			states,
@@ -100,7 +118,6 @@ describe("the agent's connection", () => {
 			await eventually(
 				() => link.connected,
 				(connected) => connected,
-				15_000,
 			);
 		} finally {
 			await link.stop();
@@ -169,7 +186,6 @@ describe("sending from the editor", () => {
 		const [sent] = await eventually(
 			() => agent.sent,
 			(sent) => sent.length > 0,
-			30_000,
 		);
 		expect(sent).toMatchObject({
 			path: file,
@@ -195,7 +211,6 @@ describe("sending from the editor", () => {
 		const [sent] = await eventually(
 			() => agent.sent,
 			(sent) => sent.length > 0,
-			30_000,
 		);
 		expect(sent?.diagnostics).toEqual([
 			{

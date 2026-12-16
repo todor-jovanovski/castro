@@ -6,7 +6,7 @@ import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, describe, expect, inject } from "vitest";
 import { turnsOfSession } from "../../src/checkpoints/checkpoints.ts";
-import { CastroSandbox } from "../support/sandbox.ts";
+import { CastroSandbox, STARTUP_MS } from "../support/sandbox.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
@@ -70,7 +70,7 @@ describe("checkpoints and review", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("Change the first line\r");
 			await agent.waitForScreen("Changed it.", 30_000);
 			expect(readFileSync(app, "utf8")).toBe("changed line\n");
@@ -115,7 +115,7 @@ describe("checkpoints and review", () => {
 		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", 30_000);
+			await agent.waitForScreen("ctx", STARTUP_MS);
 			agent.write("/review\r");
 			await agent.waitForScreen("This folder is outside git, so Castro takes no checkpoints of it");
 		} finally {
