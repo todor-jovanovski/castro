@@ -47,7 +47,9 @@ export default defineConfig({
 						"test/support/editor-plugins.ts",
 						"test/support/herdr-registry-guard.ts",
 					],
-					testTimeout: 30_000,
+					// Waits of up to 30 seconds, as long as an agent lets an editor server take to answer, which only bound a hang: on
+					// a loaded Intel runner, tests of under a second have taken 15.
+					testTimeout: 60_000,
 				},
 			},
 			{

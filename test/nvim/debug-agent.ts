@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import type { DebugEvent } from "../../src/agent/debug-format.ts";
 import { EditorLink } from "../../src/agent/editor-link.ts";
 import type { EditorServerRuntime } from "../../src/editor/server.ts";
-import { logFile } from "../../src/log.ts";
 import { test as base } from "./fixtures.ts";
 
 export const SESSION = "debug-test-session";
@@ -69,11 +68,11 @@ export const test = base.extend<{ agent: DebugAgent }>({
 				const adapters = readdirSync(folder)
 					.filter((name) => /^dap-.*\.log$/.test(name))
 					.map((name) => `${name}:\n${readFileSync(join(folder, name), "utf8").slice(-3000)}`);
-				let castroLog = "";
-				try {
-					castroLog = readFileSync(logFile(editorServer.home), "utf8").slice(-3000);
-				} catch {}
-				return [`nvim-dap's log:\n${dapLogEnd(dapLog)}`, ...adapters, `Castro's log:\n${castroLog}`].join("\n\n");
+				return [
+					`nvim-dap's log:\n${dapLogEnd(dapLog)}`,
+					...adapters,
+					`Castro's log:\n${editorServer.castroLog(3000)}`,
+				].join("\n\n");
 			},
 			debug: (params) => link.request("debug", { ...params, owner: SESSION }),
 			async until(done, count = 1, ms = 60_000) {
