@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	advanceQueue,
 	advanceQueueThroughMerges,
@@ -9,6 +9,7 @@ import {
 	MERGE_WAIT_MS,
 	type QueuedPullRequest,
 	type QueueGithub,
+	type QueueStep,
 	rerunWatchedRuns,
 	type WatchedRun,
 } from "./merge-queue.ts";
@@ -22,6 +23,8 @@ interface Pull extends QueuedPullRequest {
 	committedAt?: string;
 	/** Why GitHub refuses to update its branch, if it does. */
 	refuses?: string;
+	/** Why turning its auto-merge off and on fails, if it does. */
+	refusesRenewal?: string;
 }
 
 const check = (bucket: string, completedMinutesAgo = 5, run = "100"): Check => ({
@@ -69,7 +72,13 @@ function github(pulls: Pull[], runs: Runs = {}): QueueGithub & { did: string[] }
 		.map((each, index) => Object.assign(each, { id: index + 1 }));
 	return {
 		did,
-		queued: () => pulls.map(({ number, createdAt, headRefOid }) => ({ number, createdAt, headRefOid })),
+		queued: () =>
+			pulls.map(({ number, createdAt, headRefOid, autoMergeEnabledAt }) => ({
+				number,
+				createdAt,
+				headRefOid,
+				autoMergeEnabledAt,
+			})),
 		behind: (pull) => find(pull).behind ?? false,
 		requiredChecks: (pull) => find(pull).checks,
 		committedAt: (commit) => new Date(pulls.find((pull) => pull.headRefOid === commit)?.committedAt ?? minutesAgo(600)),
@@ -85,6 +94,11 @@ function github(pulls: Pull[], runs: Runs = {}): QueueGithub & { did: string[] }
 			const refusal = find(pull).refuses;
 			if (refusal) throw new Error(refusal);
 			did.push(`update #${pull.number}`);
+		},
+		renewAutoMerge: (pull) => {
+			const refusal = find(pull).refusesRenewal;
+			if (refusal) throw new Error(refusal);
+			did.push(`renew #${pull.number}`);
 		},
 	};
 }
@@ -235,10 +249,66 @@ describe("the merge queue", () => {
 		const queue = github([
 			pull(5, 10, { checks: [check("fail")] }),
 			pull(6, 10, { committedAt: minutesAgo(180) }),
-			pull(7, 10, { checks: [check("pass", 120)] }),
+			// Its auto-merge renewed after the pass, which did not merge it either.
+			pull(7, 10, { checks: [check("pass", 120)], autoMergeEnabledAt: minutesAgo(100) }),
 			pull(1, 60, { behind: true }),
 		]);
 		expect(advanceQueue(queue, NOW).said).toBe("Brought #1 up to date with main; CI runs on it now.");
+	});
+
+	it("turns auto-merge off and on again on one that passed minutes ago without merging, once a pass", () => {
+		const renewed = {
+			said: "#5 passed 5 minutes ago, but auto-merge did not merge it; turned auto-merge off and on again, which merges it.",
+			merging: 5,
+		};
+		const cases: [Partial<Pull>, QueueStep, string[]][] = [
+			[{ checks: [check("pass")], autoMergeEnabledAt: minutesAgo(30) }, renewed, ["renew #5"]],
+			// Within the hour a pass holds the queue for, or past it.
+			[
+				{ checks: [check("pass", 120)], autoMergeEnabledAt: minutesAgo(200) },
+				{ ...renewed, said: renewed.said.replace("5 minutes", "120 minutes") },
+				["renew #5"],
+			],
+			// Auto-merge has had too little time to act yet.
+			[
+				{ checks: [check("pass", 1)], autoMergeEnabledAt: minutesAgo(30) },
+				{ said: "#5 passed and merges itself.", merging: 5 },
+				[],
+			],
+			// Renewed already since the pass.
+			[
+				{ checks: [check("pass")], autoMergeEnabledAt: minutesAgo(3) },
+				{ said: "#5 passed and merges itself.", merging: 5 },
+				[],
+			],
+		];
+		for (const [rest, step, did] of cases) {
+			const queue = github([pull(5, 10, rest), pull(1, 60, { behind: true })]);
+			expect(advanceQueue(queue, NOW)).toEqual(step);
+			expect(queue.did).toEqual(did);
+		}
+	});
+
+	it("holds the queue as any pass does when turning auto-merge off and on fails", () => {
+		const refusesRenewal = "it changes a workflow, which the App may not merge; turning it off and on is yours";
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const queue = github([
+				pull(5, 10, { checks: [check("pass")], autoMergeEnabledAt: minutesAgo(30), refusesRenewal }),
+				pull(1, 60, { behind: true }),
+			]);
+			expect(advanceQueue(queue, NOW)).toEqual({ said: "#5 passed and merges itself.", merging: 5 });
+			expect(queue.did).toEqual([]);
+			expect(errors).toHaveBeenCalledWith(expect.stringContaining(refusesRenewal));
+			// For an hour at most.
+			const stale = github([
+				pull(5, 10, { checks: [check("pass", 120)], autoMergeEnabledAt: minutesAgo(200), refusesRenewal }),
+				pull(1, 60, { behind: true }),
+			]);
+			expect(advanceQueue(stale, NOW).said).toBe("Brought #1 up to date with main; CI runs on it now.");
+		} finally {
+			errors.mockRestore();
+		}
 	});
 
 	it("goes on with the next when GitHub refuses to update one", () => {

@@ -3,7 +3,8 @@
 // oldest of them up to date, one at a time, as Castro's GitHub App, whose push starts CI on it, while none up to date
 // is still being tested. It also runs again the jobs GitHub cancelled because no runner took them, a pull request's,
 // main's last CI run's and the last release's, so a release publishes and main passes once a runner is found; a job
-// that failed, timed out or that someone cancelled leaves its run failed.
+// that failed, timed out or that someone cancelled leaves its run failed. And it turns auto-merge off and on again on a
+// pull request that passed minutes ago without merging, since GitHub's auto-merge now and then never acts on a pass.
 // merge-queue.yml runs it after each push to main, after each CI and release run, and hourly.
 // It uses Node's built-ins alone, and gh with the App's token.
 import { spawnSync } from "node:child_process";
@@ -13,6 +14,8 @@ export interface QueuedPullRequest {
 	number: number;
 	createdAt: string;
 	headRefOid: string;
+	/** When auto-merge was last turned on. */
+	autoMergeEnabledAt?: string;
 }
 
 export interface Check {
@@ -41,6 +44,8 @@ export interface QueueGithub {
 	rerunFailedJobs(run: string): void;
 	/** Merges main into its branch; throws why GitHub refused. */
 	updateBranch(pull: QueuedPullRequest): void;
+	/** Turns its auto-merge off and on again, which merges it at once when it can; throws why it could not. */
+	renewAutoMerge(pull: QueuedPullRequest): void;
 }
 
 export interface WatchedRun {
@@ -66,6 +71,8 @@ export interface Job {
 export const MAX_ATTEMPTS = 10;
 
 const HOUR_MS = 60 * 60 * 1000;
+/** How long after a pass auto-merge has to merge a pull request, which it does in seconds when it acts. */
+export const AUTO_MERGE_GRACE_MS = 2 * 60_000;
 export const MERGE_POLL_MS = 15_000;
 export const MERGE_WAIT_MS = 3 * 60_000;
 
@@ -177,7 +184,8 @@ function foundNoRunner(github: QueueGithub, job: Job): boolean {
 
 /**
  * What an up-to-date pull request holds the queue for, if anything: CI about to start or running on it, jobs no runner
- * took, which run again, or a pass auto-merge acts on; one that failed, or that CI never came to, holds nothing.
+ * took, which run again, or a pass auto-merge acts on, renewed when it did not act on it; one that failed, or that CI
+ * never came to, holds nothing.
  */
 function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueStep | undefined {
 	const checks = github.requiredChecks(pull);
@@ -204,11 +212,21 @@ function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueSt
 		if (ranAgain.length === 0) return undefined;
 		return { said: `Ran #${pull.number}'s jobs again that no runner took: ${ranAgain.join(", ")}.` };
 	}
-	const passed = checks.every((check) => check.bucket === "pass" || check.bucket === "skipping");
+	if (!checks.every((check) => check.bucket === "pass" || check.bucket === "skipping")) return undefined;
 	const latest = Math.max(...checks.map((check) => Date.parse(check.completedAt) || 0));
-	if (passed && now.getTime() - latest < HOUR_MS) {
-		return { said: `#${pull.number} passed and merges itself.`, merging: pull.number };
+	const since = now.getTime() - latest;
+	// Renewed once a pass, since renewing makes auto-merge newer than the pass.
+	if (since >= AUTO_MERGE_GRACE_MS && Date.parse(pull.autoMergeEnabledAt ?? "") < latest) {
+		const passed = `#${pull.number} passed ${Math.round(since / 60_000)} minutes ago, but auto-merge did not merge it`;
+		try {
+			github.renewAutoMerge(pull);
+			return { said: `${passed}; turned auto-merge off and on again, which merges it.`, merging: pull.number };
+		} catch (error) {
+			// It holds the queue as any pass does, for an hour at most.
+			console.error(`${passed}, and turning auto-merge off and on again failed: ${(error as Error).message}`);
+		}
 	}
+	if (since < HOUR_MS) return { said: `#${pull.number} passed and merges itself.`, merging: pull.number };
 	return undefined;
 }
 
@@ -216,7 +234,13 @@ function holds(github: QueueGithub, pull: QueuedPullRequest, now: Date): QueueSt
 function ghGithub(): QueueGithub {
 	return {
 		queued: () =>
-			gh<(QueuedPullRequest & { autoMergeRequest: unknown; isDraft: boolean; isCrossRepository: boolean })[]>(
+			gh<
+				(QueuedPullRequest & {
+					autoMergeRequest: { enabledAt: string } | null;
+					isDraft: boolean;
+					isCrossRepository: boolean;
+				})[]
+			>(
 				"pr",
 				"list",
 				"--state",
@@ -227,7 +251,14 @@ function ghGithub(): QueueGithub {
 				"100",
 				"--json",
 				"number,createdAt,headRefOid,autoMergeRequest,isDraft,isCrossRepository",
-			).filter((pull) => pull.autoMergeRequest && !pull.isDraft && !pull.isCrossRepository),
+			)
+				.filter((pull) => pull.autoMergeRequest && !pull.isDraft && !pull.isCrossRepository)
+				.map(({ number, createdAt, headRefOid, autoMergeRequest }) => ({
+					number,
+					createdAt,
+					headRefOid,
+					autoMergeEnabledAt: autoMergeRequest?.enabledAt,
+				})),
 		behind: (pull) =>
 			gh<{ behind_by: number }>("api", `repos/{owner}/{repo}/compare/main...${pull.headRefOid}`).behind_by > 0,
 		requiredChecks: (pull) => {
@@ -273,6 +304,19 @@ function ghGithub(): QueueGithub {
 		},
 		updateBranch: (pull) => {
 			ghText("pr", "update-branch", String(pull.number));
+		},
+		renewAutoMerge: (pull) => {
+			const number = String(pull.number);
+			const { files } = gh<{ files: { path: string }[] }>("pr", "view", number, "--json", "files");
+			if (files.some((file) => file.path.startsWith(".github/workflows/"))) {
+				throw new Error("it changes a workflow, which the App may not merge; turning it off and on is yours");
+			}
+			ghText("pr", "merge", number, "--disable-auto");
+			try {
+				ghText("pr", "merge", number, "--auto", "--merge");
+			} catch (error) {
+				throw new Error(`auto-merge is off now, and turning it on again is yours: ${(error as Error).message}`);
+			}
 		},
 	};
 }
