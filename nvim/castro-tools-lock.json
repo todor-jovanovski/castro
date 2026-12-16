@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-14-yearly-period",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-14-yearly-period/registry.json.zip",
-		"sha256": "dbc79b11ef9c3b654174ac99aad8a83c778101cb73902b93afdd9591e4708bf1"
+		"tag": "2026-12-15-creepy-power",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-15-creepy-power/registry.json.zip",
+		"sha256": "7e8cbcf43256e99eb93f29b55a8c084d529954e1ca8d2c3e9e96ad8773873da6"
 	},
 	"tools": {
 		"roslyn-language-server": {
@@ -505,7 +505,7 @@
 		},
 		"chrome-for-testing": {
 			"source": "archive",
-			"version": "159.0.8154.59",
+			"version": "159.0.8154.107",
 			"commands": {
 				"chrome": {
 					"path": "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -513,14 +513,14 @@
 			},
 			"files": {
 				"darwin-arm64": {
-					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-arm64/chrome-mac-arm64.zip",
-					"sha256": "f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4",
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-arm64/chrome-mac-arm64.zip",
+					"sha256": "fc62ec5f509e67da3e354f9ca1b65621965120fb7aa4dfa7e40521586b18351a",
 					"format": "zip",
 					"root": "chrome-mac-arm64"
 				},
 				"darwin-x64": {
-					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-x64/chrome-mac-x64.zip",
-					"sha256": "e1d5e822c1d4041ca189a316996476d88f1925169d6f8398e1d2234f55eece05",
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-x64/chrome-mac-x64.zip",
+					"sha256": "922ce038d97d8280ec79fe32cd64c96177673ec1633350345d68a2cc733a9ebf",
 					"format": "zip",
 					"root": "chrome-mac-x64"
 				}
