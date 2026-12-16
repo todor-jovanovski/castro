@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startTitledAsCastro } from "../../test/support/processes.ts";
 import { type LockedTool, toolFolderName } from "../editor/tools/lockfile.ts";
 import { checkHerdrPlugin } from "../herdr/plugin.ts";
 import { type OpenSessionRecord, writeOpenSession } from "../sessions/open-sessions.ts";
@@ -26,7 +27,6 @@ import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
 import { type InstallLayout, installLayout, readCurrent, readPrevious, versionDir } from "./install-layout.ts";
 import { unlessSwitching, withInstallLock } from "./install-lock.ts";
 import { installVersion, rollback } from "./installer.ts";
-import { PROCESS_TITLE } from "./running.ts";
 import {
 	currentPlatform,
 	extractedFolder,
@@ -290,9 +290,8 @@ describe("installVersion", SPAWNS, () => {
 
 	it("keeps a version while an agent runs from it", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
-		const agent = spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]);
+		const agent = await startTitledAsCastro();
 		try {
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			mkdirSync(layout.runningDir, { recursive: true });
 			writeFileSync(join(layout.runningDir, String(agent.pid)), "0.1.0+aaaaaaa\n");
 			// A record left by an agent that is gone protects nothing.
@@ -314,11 +313,8 @@ describe("installVersion", SPAWNS, () => {
 	it("says how the open agents that run another version start on the one now current", async () => {
 		await installVersion(layout, fakePackage("0.1.0+aaaaaaa"), options());
 		await installVersion(layout, fakePackage("0.1.0+bbbbbbb"), options());
-		const agents = [0, 1, 2].map(() =>
-			spawn(process.execPath, ["-e", `process.title = "${PROCESS_TITLE}"; setInterval(() => {}, 1000)`]),
-		);
+		const agents = await Promise.all([0, 1, 2].map(() => startTitledAsCastro()));
 		try {
-			await new Promise((resolve) => setTimeout(resolve, 300));
 			const [onA = 0, onB = 0, before = 0] = agents.map((agent) => agent.pid ?? 0);
 			const agent = (pid: number, castro: string, restarts: boolean | undefined): OpenSessionRecord => ({
 				pid,
