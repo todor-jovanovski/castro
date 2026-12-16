@@ -146,7 +146,9 @@ describe("the debugger, on a Node app", () => {
 					text,
 					hits: 2,
 				});
-				expect(set.mark).toMatchObject({ id: "p1", kind: "probe", hits: 0, count: 2 });
+				// The app runs the line ten times a second, so its hits may come before the probe's answer, which waits for the
+				// adapters.
+				expect(set.mark).toMatchObject({ id: "p1", kind: "probe", count: 2 });
 				const found = await agent.until(hits("p1"), 2);
 				const [first, second] = found as Extract<DebugEvent, { kind: "hit" }>[];
 				expect(first).toMatchObject({ number: 1, last: false, place: { line: app.line(text) } });
