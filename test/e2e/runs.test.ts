@@ -10,11 +10,12 @@ import type { RunConfiguration } from "../../src/runs/configuration.ts";
 import type { RunRecord } from "../../src/runs/records.ts";
 import { liveRuns, type RunsContext, startRun, stopRun, waitFor } from "../../src/runs/runs.ts";
 import { TEST_EXTENSION } from "../pi/scripted-model.ts";
+import { dapLogs } from "../support/dap-log.ts";
 import { TestHerdr } from "../support/herdr.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { castroTest, installCastro } from "./fixtures.ts";
-import { inEditor, invoke, newWorkspace, panes, serverOf, tabs } from "./herdr-session.ts";
+import { invoke, newWorkspace, panes, tabs } from "./herdr-session.ts";
 
 function socketOf(herdr: TestHerdr): string {
 	return join(herdr.home, ".config", "herdr", "sessions", herdr.session, "herdr.sock");
@@ -215,10 +216,6 @@ describe("the agent's debug tool", () => {
 				.split("\n")
 				.findIndex((each) => each.includes(text)) + 1;
 		script([
-			// list starts the workspace's editor server, and the question holds the agent while the test has nvim-dap log
-			// each message, for a failure seen only on CI.
-			{ toolCalls: [{ name: "debug", arguments: { action: "list" } }] },
-			{ toolCalls: [{ name: "castro_test_ask", arguments: {} }] },
 			{ toolCalls: [{ name: "runs", arguments: { action: "start", name: "orders" } }] },
 			{ toolCalls: [{ name: "runs", arguments: { action: "wait", name: "orders" } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "orders" } }] },
@@ -228,18 +225,16 @@ describe("the agent's debug tool", () => {
 			{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 20 } }] },
 			{ text: "Found it." },
 		]);
+		// nvim-dap logs every message, for a failure seen only on CI.
 		await herdr.cli(
 			"pane",
 			"run",
 			pane,
-			`CASTRO_TEST_SCRIPT=${herdr.env.CASTRO_TEST_SCRIPT} castro --model castro-test/scripted`,
+			`CASTRO_DAP_LOG_LEVEL=DEBUG CASTRO_TEST_SCRIPT=${herdr.env.CASTRO_TEST_SCRIPT} castro --model castro-test/scripted`,
 		);
 		await expectSoon(async () => ((await paneAgent(herdr, pane)) === "castro" ? true : undefined), "castro");
 		await herdr.cli("agent", "wait", pane, "--until", "idle", "--timeout", "60000");
 		await herdr.cli("pane", "send-text", pane, "Why is the total off?");
-		await herdr.cli("pane", "send-keys", pane, "enter");
-		await herdr.cli("agent", "wait", pane, "--until", "blocked", "--timeout", "60000");
-		await inEditor(serverOf(herdr, folder).socket, "require('dap.log').set_level('DEBUG')");
 		await herdr.cli("pane", "send-keys", pane, "enter");
 		await expectSoon(async () => {
 			const screen = await herdr.cliText("pane", "read", pane, "--source", "recent-unwrapped", "--lines", "60");
@@ -249,20 +244,7 @@ describe("the agent's debug tool", () => {
 		const told = sessions
 			.map((file) => readFileSync(join(herdr.home, ".castro", "agent", "sessions", file), "utf8"))
 			.join("\n");
-		// nvim-dap's log, for a failure seen only on CI, without the app's output, ten lines a second, and the hundreds of
-		// Node's own scripts js-debug says it loaded.
-		const noise = (entry: string) =>
-			/event = "loadedSource"/.test(entry) ||
-			(/event = "output"/.test(entry) && /category = "std(out|err)"/.test(entry));
-		const dapLog = globSync("**/dap.log", { cwd: join(herdr.home, ".castro") })
-			.map((file) =>
-				readFileSync(join(herdr.home, ".castro", file), "utf8")
-					.split(/^(?=\[[A-Z]+\] )/m)
-					.filter((entry) => !noise(entry))
-					.join("")
-					.slice(-40_000),
-			)
-			.join("\n");
+		const dapLog = dapLogs(join(herdr.home, ".castro"));
 		// The app's last lines, which stop when it stays paused.
 		const runs = join(herdr.home, ".castro", "runs");
 		const output = globSync("**/output.log", { cwd: runs })

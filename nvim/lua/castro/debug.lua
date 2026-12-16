@@ -535,13 +535,38 @@ local function run_record(dir)
   return record
 end
 
+--- Disconnects a session, leaving its app running, and calls done once the debugger let go of the app: once it answers,
+--- as Delve, CodeLLDB, debugpy and netcoredbg do after detaching, or once the session's children ended, as js-debug's
+--- do at once while its root session never answers, or once nvim-dap stopped waiting, after 3 s.
+---@param session table
+---@param done fun()
+local function let_go(session, done)
+  local called = false
+  local function once()
+    if called then return end
+    called = true
+    done()
+  end
+  local open = 0
+  for _, child in pairs(session.children or {}) do
+    if not child.closed then
+      open = open + 1
+      -- Called as the session closes, which may be from the adapter's connection, outside the main loop.
+      child.on_close["castro.let_go"] = function()
+        open = open - 1
+        if open == 0 then vim.schedule(once) end
+      end
+    end
+  end
+  session:disconnect({ terminateDebuggee = false }, once)
+end
+
 --- Ends an attachment: its sessions leave their apps running, and the agent that attached it hears why, unless it
 --- detached itself.
 ---@param attachment castro.Attachment
 ---@param why string
 ---@param by_agent boolean?
----@param done fun()? called once its debuggers let go of its apps, as their answers to disconnect say, or nvim-dap
----  stopped waiting for them
+---@param done fun()? called once its debuggers let go of its apps
 local function end_attachment(attachment, why, by_agent, done)
   attachment.ended = why
   if not by_agent then deliver(attachment.owner, { kind = "detached", app = attachment.name, why = why, at = now_ms() }) end
@@ -554,7 +579,7 @@ local function end_attachment(attachment, why, by_agent, done)
   for _, target in pairs(attachment.targets) do
     if target.session and not target.session.closed then
       disconnecting = disconnecting + 1
-      target.session:disconnect({ terminateDebuggee = false }, disconnected)
+      let_go(target.session, disconnected)
     end
     -- A command's process that still waits for the debugger runs on without it, but for a program Castro's helper
     -- started stopped, which would wait forever.
@@ -2314,6 +2339,11 @@ end
 
 function M.setup()
   dap = require("dap")
+  -- CASTRO_DAP_LOG_LEVEL, as DEBUG, has nvim-dap log every message, for a debugger that misbehaves.
+  if vim.env.CASTRO_DAP_LOG_LEVEL then
+    local set, problem = pcall(require("dap.log").set_level, vim.env.CASTRO_DAP_LOG_LEVEL)
+    if not set then log.write("debug: CASTRO_DAP_LOG_LEVEL: " .. tostring(problem)) end
+  end
   breakpoints = require("dap.breakpoints")
   Session = require("dap.session")
   STOPPED_NAMESPACE = vim.api.nvim_create_namespace("castro.debug.stopped")
