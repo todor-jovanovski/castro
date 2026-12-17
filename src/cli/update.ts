@@ -11,6 +11,7 @@ import { installLayout, readCurrent } from "../setup/install-layout.ts";
 import { installVersion, rollback } from "../setup/installer.ts";
 import { downloadRelease, latestRelease } from "../setup/releases.ts";
 import { reason } from "../setup/runtimes.ts";
+import { installItself, isThisPackage, readInstallable } from "../setup/self-install.ts";
 import { compareVersions } from "../setup/versions.ts";
 import { includesCastro, parseUpdateArgs, piUpdateArgs } from "./update-args.ts";
 
@@ -85,18 +86,27 @@ export async function runUpdate(args: readonly string[]): Promise<string[] | und
 	return piUpdateArgs(update);
 }
 
+/**
+ * Installs a package, or the newest release, which always installs itself: this package with this code, and any other
+ * by running its own installer, which reads its files with the code that came with them (ADR-0026).
+ */
 async function updateCastro(from: string | undefined, force: boolean): Promise<void> {
 	const log = (line: string) => console.log(line);
-	if (from !== undefined) {
-		await installVersion(installLayout(), readCastroPackage(resolve(from)), { force, log, herdr: herdrCli() });
+	if (from === undefined) {
+		await updateFromRelease(force, log);
 		return;
 	}
-	await updateFromRelease(force, log);
+	const dir = resolve(from);
+	if (isThisPackage(dir)) {
+		await installVersion(installLayout(), readCastroPackage(dir), { force, log, herdr: herdrCli() });
+		return;
+	}
+	await installItself(readInstallable(dir), { force, nodeDir: installLayout().nodeDir, log });
 }
 
 /**
  * Installs the newest release when it is newer than the current version, or whatever it is with --force, once its
- * package matches the build provenance published beside it (ADR-0021).
+ * package matches the build provenance published beside it (ADR-0021), with its own installer (ADR-0026).
  */
 async function updateFromRelease(force: boolean, log: (line: string) => void): Promise<void> {
 	const layout = installLayout();
@@ -132,7 +142,7 @@ async function updateFromRelease(force: boolean, log: (line: string) => void): P
 	);
 	try {
 		logToFile("update", `verified the build provenance of release ${latest.tag} of ${running.releases.repository}`);
-		await installVersion(layout, downloaded.pkg, { force, log, herdr: herdrCli() });
+		await installItself(downloaded.pkg, { force, nodeDir: layout.nodeDir, log });
 	} finally {
 		downloaded.dispose();
 	}

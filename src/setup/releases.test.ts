@@ -71,10 +71,25 @@ describe("the newest release", () => {
 		expect(await latestRelease(source, { env: env() })).toBeUndefined();
 	});
 
-	it("says why GitHub could not be reached", async () => {
-		await expect(latestRelease(source, { env: { CASTRO_RELEASES_URL: "http://127.0.0.1:1" } })).rejects.toThrow(
-			/^Could not reach GitHub for Castro's newest release: fetch failed \(.+\)$/,
+	it("says why GitHub could not be reached, after trying again", async () => {
+		await expect(
+			latestRelease(source, { env: { CASTRO_RELEASES_URL: "http://127.0.0.1:1" }, retryDelaysMs: [0, 0] }),
+		).rejects.toThrow(/^Could not reach GitHub for Castro's newest release: fetch failed \(.+\)$/);
+	});
+
+	it("is asked for again while GitHub answers with an error of its own, three times in all", async () => {
+		server = await startReleasesServer({ repository: source.repository, latestTag: "v0.3.1", failing: 2 });
+		expect(await latestRelease(source, { env: env(), retryDelaysMs: [0, 0] })).toEqual({
+			tag: "v0.3.1",
+			version: "0.3.1",
+		});
+		expect(server.requests).toHaveLength(3);
+		await server.close();
+		server = await startReleasesServer({ repository: source.repository, latestTag: "v0.3.1", failing: 3 });
+		await expect(latestRelease(source, { env: env(), retryDelaysMs: [0, 0] })).rejects.toThrow(
+			"GitHub answered 503 for the newest release of todor-jovanovski/castro",
 		);
+		expect(server.requests).toHaveLength(3);
 	});
 
 	it("fails for a repository GitHub does not show, and a tag that names no version", async () => {
@@ -114,7 +129,7 @@ describe("downloading a release", () => {
 					},
 				],
 			]);
-			expect(downloaded.pkg).toMatchObject({ build: "0.3.1", version: "0.3.1" });
+			expect(downloaded.pkg).toMatchObject({ build: "0.3.1" });
 		} finally {
 			downloaded.dispose();
 		}
@@ -143,10 +158,47 @@ describe("downloading a release", () => {
 		);
 	});
 
+	it("downloads a file again when the server fails on the way", async () => {
+		const { file } = releasePackage("0.3.1");
+		server = await startReleasesServer({
+			repository: source.repository,
+			files: { "v0.3.1/castro-0.3.1.tar.gz": file, "v0.3.1/castro-0.3.1.tar.gz.sigstore.json": "{}" },
+			failing: 1,
+		});
+		const downloaded = await downloadRelease(source, { tag: "v0.3.1", version: "0.3.1" }, () => {}, {
+			env: env(),
+			retryDelaysMs: [0, 0],
+		});
+		downloaded.dispose();
+		expect(server.requests[0]).toBe(server.requests[1]);
+	});
+
+	it("downloads a file again when its connection drops halfway", async () => {
+		const { file, sha256 } = releasePackage("0.3.1");
+		server = await startReleasesServer({
+			repository: source.repository,
+			files: { "v0.3.1/castro-0.3.1.tar.gz": file, "v0.3.1/castro-0.3.1.tar.gz.sigstore.json": "{}" },
+			dropping: { "v0.3.1/castro-0.3.1.tar.gz": 2 },
+		});
+		const checked: string[] = [];
+		const downloaded = await downloadRelease(
+			source,
+			{ tag: "v0.3.1", version: "0.3.1" },
+			(_bundle, expected) => checked.push(expected.subject.sha256),
+			{ env: env(), retryDelaysMs: [0, 0] },
+		);
+		downloaded.dispose();
+		// The hash is of the whole file, never of the part that came before the connection dropped.
+		expect(checked).toEqual([sha256]);
+		expect(server.requests.filter((path) => path.endsWith("/castro-0.3.1.tar.gz"))).toHaveLength(6);
+	});
+
 	it("fails when a file is missing from the release", async () => {
 		server = await startReleasesServer({ repository: source.repository, files: {} });
 		await expect(
 			downloadRelease(source, { tag: "v0.3.1", version: "0.3.1" }, () => {}, { env: env() }),
 		).rejects.toThrow(/Could not download .*castro-0\.3\.1\.tar\.gz\.sigstore\.json: HTTP 404/);
+		// Not asked for again, since a missing file stays missing.
+		expect(server.requests).toHaveLength(2);
 	});
 });
