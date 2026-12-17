@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-15-creepy-power",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-15-creepy-power/registry.json.zip",
-		"sha256": "7e8cbcf43256e99eb93f29b55a8c084d529954e1ca8d2c3e9e96ad8773873da6"
+		"tag": "2026-12-17-lean-wound",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-17-lean-wound/registry.json.zip",
+		"sha256": "ee7dc2507abef250884186142f3da6cd8a8829f55583e2da25da6cbccad729a1"
 	},
 	"tools": {
 		"roslyn-language-server": {
