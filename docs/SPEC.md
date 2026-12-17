@@ -52,7 +52,7 @@ The folders of a major version no installed version runs any more are removed: y
 - `castro update` updates Castro itself to its newest release, which brings its pinned pi, Node and Neovim, as the next section describes, and `--all` also updates your packages.
 - `--extensions`, `--extension <source>` and `--models` update packages and refresh model catalogs as pi does.
 - `castro update pi` explains that pi comes with Castro's releases.
-- `castro update --from <build folder>` installs a local build as a new version beside the others, which is how a build is tried during development.
+- `castro update --from <build folder>` installs a local build as a new version beside the others, which is how a build is tried during development; the build installs itself, as a release does.
 - `castro rollback` goes back to the version that was current before the last update or rollback.
 
 ## Releases and updates
@@ -65,13 +65,17 @@ The folders of a major version no installed version runs any more are removed: y
 - `castro update` installs the newest release, never a draft or a prerelease, when its version is newer than the current version's.
   A local build counts as its version, so a newer local build is never replaced by an older release, and `--force` installs the newest release anyway.
   It checks the download against its provenance, which must verify against Sigstore's trust root and say that Castro's release workflow built that very file from that tag in Castro's repository, and installs nothing that fails.
-  It then installs it as it installs a local build, Node, Neovim, plugins and keys included, and Castro's log says what it did.
+  It then has the release install itself: it runs the release's own installer on the release's own Node, which installs the release, Node, Neovim, plugins and keys included, and Castro's log says what each did ([ADR-0026](adr/0026-each-release-installs-itself.md)).
+  A release's files are so only ever read by the code that came with them, and what an installed version relies on in a newer release is the short list in that ADR, which CI checks on every build, with 0.6.0 and the newest release updating to the build and the build updating to the newest release.
+  Versions up to 0.6.0 install a release with their own installer, so 0.5.0 cannot install 0.6.0 or later; `install.sh` updates them.
+  Asking GitHub for the newest release and downloading a release, its Node and Neovim try again on a dropped connection or a server error, three times in all.
   It reads GitHub's release pages rather than its API, whose hourly limit for requests without a token is shared by everyone behind one address and often used up, so it needs no token.
 - An agent starting in your terminal checks for a newer release at most once a day, in the background so the start never waits, and says so: `Castro 0.3.0 is out; castro update installs it.`
   Castro's log says what each check found.
   pi's offline mode and `PI_SKIP_VERSION_CHECK`, pi's own switch for its notice, turn the check off.
 - `curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/install.sh | sh` installs Castro on a Mac that has none.
   It downloads the release and Castro's Node, checks both against SHA-256 hashes written into the script when the release was made, and installs the release as `castro update --from` does, which links `castro` into `~/.local/bin`.
+  Running it again repairs an install, or updates one that `castro update` cannot.
 
 ### Restarting the agent
 
@@ -697,7 +701,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - macOS only, until there is a reason for Linux.
 - A public GitHub repository, opened before Castro's first release, so releases and CI need no credentials, the upgrade job only its own GitHub App's, and all have what GitHub gives public repositories: free hosted runners, macOS included, rulesets with required checks, auto-merge and artifact attestations.
 - Castro is MIT-licensed, as pi is, and each release carries the license notices of the packages it ships.
-- CI runs on GitHub's hosted macOS runners, Apple silicon and Intel, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch; each run also installs Castro with `install.sh` under a throwaway home.
+- CI runs on GitHub's hosted macOS runners, Apple silicon and Intel, so every run starts from a clean Mac, which is the only real test of installing and setting up Castro from scratch; each run also installs Castro with `install.sh` under a throwaway home, and updates between the build and Castro's real releases ([ADR-0026](adr/0026-each-release-installs-itself.md)).
   It runs on every push to `main`, every pull request and every release tag, and the end-to-end level runs again on the oldest herdr the plugin supports, its `min_herdr_version`, which is raised by hand only when Castro starts relying on something newer; the full suite also runs locally at the end of each step of the work.
   Its workflows pin every action by commit, give each job only the permissions it needs, and are linted by actionlint and zizmor, and a daily audit checks the packages Castro ships against known vulnerabilities, failing on any advisory that is not reviewed, with the reason it does not reach Castro, in `build/audit-exceptions.json`.
 - An automated job, run daily, moves Castro to each new pi version, after checking that Castro's patched copy of pi's build script still reproduces pi's own bundle ([ADR-0014](adr/0014-one-bundle-built-with-pis-own-build-script.md)), and moves Node, Neovim, Neovim plugins, Castro's tools and mason's registry, and the herdr and .NET SDK that CI tests with, to their newest versions ([ADR-0021](adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).

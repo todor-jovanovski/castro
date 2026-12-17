@@ -1,15 +1,17 @@
 // Castro's releases on GitHub (ADR-0021), read through GitHub's web pages rather than its API, whose limit of 60
 // requests an hour is shared by everyone behind one address and often used up: the redirect from releases/latest names
 // the newest release, never a draft or a prerelease, and each release's files download from releases/download.
-// A release is installed only once its package matches the build provenance published beside it.
+// A release is installed only once its package matches the build provenance published beside it, and then by its own
+// installer (ADR-0026).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EnvHttpProxyAgent, fetch } from "undici";
 import type { ExpectedProvenance } from "./attestation.ts";
-import { type CastroPackage, type ReleaseSource, readCastroPackage } from "./castro-package.ts";
-import { download, reason } from "./runtimes.ts";
+import type { ReleaseSource } from "./castro-package.ts";
+import { download, RETRY_DELAYS_MS, reason, TransientError, transientStatus, withRetries } from "./runtimes.ts";
+import { type Installable, readInstallable } from "./self-install.ts";
 import { parseVersion } from "./versions.ts";
 
 /** GitHub's web, or a stand-in for it in tests. */
@@ -25,22 +27,31 @@ export interface Release {
 export interface ReleaseOptions {
 	env?: NodeJS.ProcessEnv;
 	signal?: AbortSignal;
+	/** How long to wait before each try again of a request that failed on the way; RETRY_DELAYS_MS unless a test says. */
+	retryDelaysMs?: readonly number[];
 }
 
 /** The newest release, or undefined when there is none yet. */
 export async function latestRelease(source: ReleaseSource, options: ReleaseOptions = {}): Promise<Release | undefined> {
 	const base = `${githubUrl(options.env ?? process.env)}/${source.repository}/releases`;
-	let response: Awaited<ReturnType<typeof fetch>>;
-	try {
-		response = await fetch(`${base}/latest`, {
-			method: "HEAD",
-			redirect: "manual",
-			dispatcher: new EnvHttpProxyAgent(),
-			signal: options.signal ?? AbortSignal.timeout(30_000),
-		});
-	} catch (error) {
-		throw new Error(`Could not reach GitHub for Castro's newest release: ${reason(error)}`);
-	}
+	const response = await withRetries(async () => {
+		let answer: Awaited<ReturnType<typeof fetch>>;
+		try {
+			answer = await fetch(`${base}/latest`, {
+				method: "HEAD",
+				redirect: "manual",
+				dispatcher: new EnvHttpProxyAgent(),
+				signal: options.signal ?? AbortSignal.timeout(30_000),
+			});
+		} catch (error) {
+			const message = `Could not reach GitHub for Castro's newest release: ${reason(error)}`;
+			throw options.signal?.aborted ? new Error(message) : new TransientError(message);
+		}
+		if (transientStatus(answer.status)) {
+			throw new TransientError(`GitHub answered ${answer.status} for the newest release of ${source.repository}`);
+		}
+		return answer;
+	}, options.retryDelaysMs ?? RETRY_DELAYS_MS);
 	// GitHub answers 404 for a repository it does not show, as a private one.
 	if (response.status === 404) throw new Error(`GitHub shows no releases of ${source.repository}`);
 	const location = response.headers.get("location");
@@ -69,7 +80,8 @@ export function releaseProvenanceFile(version: string): string {
 }
 
 export interface DownloadedRelease {
-	pkg: CastroPackage;
+	/** What installing it needs, which its own installer does (ADR-0026). */
+	pkg: Installable;
 	/** Removes the downloaded files. */
 	dispose(): void;
 }
@@ -78,8 +90,8 @@ export interface DownloadedRelease {
 export type ProvenanceCheck = (bundle: unknown, expected: ExpectedProvenance) => void;
 
 /**
- * Downloads a release, checks its package against its build provenance, and extracts it into a temporary folder, as
- * a package castro update --from would install.
+ * Downloads a release, checks its package against its build provenance, and extracts it into a temporary folder, from
+ * which its own installer installs it.
  */
 export async function downloadRelease(
 	source: ReleaseSource,
@@ -94,8 +106,8 @@ export async function downloadRelease(
 		const packageFile = releasePackageFile(release.version);
 		const provenanceFile = releaseProvenanceFile(release.version);
 		options.log?.(`Downloading Castro ${release.version} from ${base}/${packageFile}`);
-		await download(`${base}/${provenanceFile}`, join(dir, provenanceFile));
-		const sha256 = await download(`${base}/${packageFile}`, join(dir, packageFile));
+		await download(`${base}/${provenanceFile}`, join(dir, provenanceFile), options.retryDelaysMs);
+		const sha256 = await download(`${base}/${packageFile}`, join(dir, packageFile), options.retryDelaysMs);
 		let provenance: unknown;
 		try {
 			provenance = JSON.parse(readFileSync(join(dir, provenanceFile), "utf8"));
@@ -116,7 +128,7 @@ export async function downloadRelease(
 		const tar = spawnSync("/usr/bin/tar", ["-xzf", join(dir, packageFile), "-C", extracted], { encoding: "utf8" });
 		if (tar.status !== 0)
 			throw new Error(`Could not extract ${packageFile}: ${tar.stderr.trim() || tar.error?.message}`);
-		const pkg = readCastroPackage(join(extracted, "castro"));
+		const pkg = readInstallable(join(extracted, "castro"));
 		if (pkg.build !== release.version) {
 			throw new Error(`${packageFile} holds the build ${pkg.build}, not the release ${release.version}`);
 		}

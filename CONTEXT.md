@@ -45,6 +45,11 @@ _Avoid_: dev build, release
 Moving your Mac to a newer release of Castro, with `castro update`.
 _Avoid_: upgrade
 
+**Self-install**:
+The last step of an update: the installed version, once it has found the release and checked its provenance, runs the release's own installer on the release's own Node, so a release's files are only ever read by the code that came with them.
+A local build installed with `castro update --from` installs itself the same way.
+_Avoid_: handoff (a session's), handover
+
 **Upgrade**:
 Moving something Castro pins, such as pi, Node, Neovim, a plugin or a language server, to a newer version in Castro's repository, which reaches you with the next release.
 _Avoid_: update, bump

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { arch, platform } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -96,6 +96,8 @@ export interface EnsureRuntimeOptions {
 	/** Where the runtime's releases are, laid out as <mirror>/v<version>/<file>; an https:, http: or file: URL. */
 	mirror?: string;
 	log?: (line: string) => void;
+	/** How long to wait before each try again of a download that failed on the way; RETRY_DELAYS_MS unless a test says. */
+	retryDelaysMs?: readonly number[];
 }
 
 /**
@@ -115,30 +117,11 @@ export async function ensureRuntime(
 	const target = join(dir, name);
 	if (existsSync(join(target, runtime.program))) return name;
 
-	const { file, sha256 } = pin.downloads[platform];
-	const mirror = (options.mirror ?? process.env[runtime.mirrorVariable] ?? runtime.defaultMirror).replace(/\/+$/, "");
-	const url = `${mirror}/v${pin.version}/${file}`;
-	// install.sh hands Castro the Node it has just downloaded, from a file: mirror.
-	options.log?.(
-		url.startsWith("file:")
-			? `Installing ${runtime.name} ${pin.version} for ${platform} from ${fileURLToPath(url)}`
-			: `Downloading ${runtime.name} ${pin.version} for ${platform} from ${url}`,
-	);
-
 	mkdirSync(stagingDir, { recursive: true });
 	const staging = mkdtempSync(join(stagingDir, `${runtime.dir}-`));
 	try {
-		const archive = join(staging, file);
-		await downloadVerified(url, archive, sha256);
-		const tar = spawnSync("/usr/bin/tar", ["-xf", archive, "-C", staging], { encoding: "utf8" });
-		if (tar.status !== 0) throw new Error(`Could not extract ${file}: ${tar.stderr.trim() || tar.error?.message}`);
-		const extracted = join(staging, extractedFolder(file));
-		const version = spawnSync(join(extracted, runtime.program), ["--version"], { encoding: "utf8" });
-		if (version.stdout?.split("\n")[0]?.trim() !== runtime.versionLine(pin.version)) {
-			throw new Error(
-				`The ${runtime.name} in ${file} does not run here: ${version.stderr?.trim() || version.error?.message}`,
-			);
-		}
+		const build = { version: pin.version, platform, ...pin.downloads[platform] };
+		const extracted = await fetchRuntime(runtime, build, staging, options);
 		mkdirSync(dir, { recursive: true });
 		renameSync(extracted, target);
 		return name;
@@ -147,16 +130,102 @@ export async function ensureRuntime(
 	}
 }
 
+/** One build of a runtime, for one platform, with the SHA-256 of its download. */
+export interface RuntimeBuild {
+	version: string;
+	platform: Platform;
+	file: string;
+	sha256: string;
+}
+
+/**
+ * Downloads a build of a runtime into folder/mirror, laid out as its mirrors are, checks it against its SHA-256,
+ * extracts it into folder and checks that it runs here, then returns the folder it extracted to.
+ */
+export async function fetchRuntime(
+	runtime: Runtime,
+	build: RuntimeBuild,
+	folder: string,
+	options: Pick<EnsureRuntimeOptions, "mirror" | "log" | "retryDelaysMs"> = {},
+): Promise<string> {
+	const { version, platform, file, sha256 } = build;
+	const mirror = (options.mirror ?? process.env[runtime.mirrorVariable] ?? runtime.defaultMirror).replace(/\/+$/, "");
+	const url = `${mirror}/v${version}/${file}`;
+	// install.sh, and castro update as it has a release install itself, give the installer the Node they have just
+	// downloaded, from a file: mirror.
+	options.log?.(
+		url.startsWith("file:")
+			? `Installing ${runtime.name} ${version} for ${platform} from ${fileURLToPath(url)}`
+			: `Downloading ${runtime.name} ${version} for ${platform} from ${url}`,
+	);
+	const archive = join(folder, "mirror", `v${version}`, file);
+	mkdirSync(dirname(archive), { recursive: true });
+	await downloadVerified(url, archive, sha256, options.retryDelaysMs);
+	const tar = spawnSync("/usr/bin/tar", ["-xf", archive, "-C", folder], { encoding: "utf8" });
+	if (tar.status !== 0) throw new Error(`Could not extract ${file}: ${tar.stderr.trim() || tar.error?.message}`);
+	const extracted = join(folder, extractedFolder(file));
+	const reported = spawnSync(join(extracted, runtime.program), ["--version"], { encoding: "utf8" });
+	if (reported.stdout?.split("\n")[0]?.trim() !== runtime.versionLine(version)) {
+		throw new Error(
+			`The ${runtime.name} in ${file} does not run here: ${reported.stderr?.trim() || reported.error?.message}`,
+		);
+	}
+	return extracted;
+}
+
 /** Saves url to path, and fails, leaving no file, unless it has the expected SHA-256. */
-export async function downloadVerified(url: string, path: string, sha256: string): Promise<void> {
-	const actual = await download(url, path);
+export async function downloadVerified(
+	url: string,
+	path: string,
+	sha256: string,
+	retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
+): Promise<void> {
+	const actual = await download(url, path, retryDelaysMs);
 	if (actual === sha256) return;
 	rmSync(path, { force: true });
 	throw new Error(`${url} has SHA-256 ${actual}, not the ${sha256} this Castro build pinned; it was not installed`);
 }
 
-/** Saves url to path and returns its SHA-256 in hex. */
-export async function download(url: string, path: string): Promise<string> {
+/**
+ * How long to wait before each try again of a request that failed on the way, as when a connection dropped or a server
+ * answered with an error of its own: three tries in all, as install.sh's curl makes.
+ */
+export const RETRY_DELAYS_MS: readonly number[] = [1000, 3000];
+
+/** A failure that trying again may get past: the connection, or the server's own error. */
+export class TransientError extends Error {}
+
+/** Does work, and again after each delay while it fails in a way that may pass. */
+export async function withRetries<T>(
+	work: () => Promise<T>,
+	delaysMs: readonly number[] = RETRY_DELAYS_MS,
+): Promise<T> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await work();
+		} catch (error) {
+			const delay = delaysMs[attempt];
+			if (!(error instanceof TransientError) || delay === undefined) throw error;
+			await new Promise((resolve) => setTimeout(resolve, delay));
+		}
+	}
+}
+
+/** Whether an HTTP status says the server failed or is busy for now, rather than that the request is wrong. */
+export function transientStatus(status: number): boolean {
+	return status >= 500 || status === 408 || status === 429;
+}
+
+/** Saves url to path and returns its SHA-256 in hex, trying again while it fails in a way that may pass. */
+export async function download(
+	url: string,
+	path: string,
+	retryDelaysMs: readonly number[] = RETRY_DELAYS_MS,
+): Promise<string> {
+	return withRetries(() => downloadOnce(url, path), retryDelaysMs);
+}
+
+async function downloadOnce(url: string, path: string): Promise<string> {
 	const hash = createHash("sha256");
 	const hashing = new Transform({
 		transform(chunk: Buffer, _encoding, done) {
@@ -164,7 +233,25 @@ export async function download(url: string, path: string): Promise<string> {
 			done(null, chunk);
 		},
 	});
-	await pipeline(await openDownload(url), hashing, createWriteStream(path));
+	const source = await openDownload(url);
+	const file = createWriteStream(path);
+	// A connection that drops on the way may hold on the next try; a file that cannot be written will not. Whichever
+	// fails first failed: pipeline then ends the other with the same error.
+	let failed: "connection" | "file" | undefined;
+	source.once("error", () => {
+		failed ??= "connection";
+	});
+	file.once("error", () => {
+		failed ??= "file";
+	});
+	try {
+		await pipeline(source, hashing, file);
+	} catch (error) {
+		if (failed === "connection" && !url.startsWith("file:")) {
+			throw new TransientError(`Could not download ${url}: ${reason(error)}`);
+		}
+		throw error;
+	}
 	return hash.digest("hex");
 }
 
@@ -180,8 +267,11 @@ async function openDownload(url: string): Promise<Readable> {
 	if (url.startsWith("file:")) return createReadStream(fileURLToPath(url));
 	// HTTP_PROXY, HTTPS_PROXY and NO_PROXY, as pi's own requests use them.
 	const response = await fetch(url, { dispatcher: new EnvHttpProxyAgent() }).catch((error: unknown) => {
-		throw new Error(`Could not download ${url}: ${reason(error)}`);
+		throw new TransientError(`Could not download ${url}: ${reason(error)}`);
 	});
-	if (!response.ok || !response.body) throw new Error(`Could not download ${url}: HTTP ${response.status}`);
+	if (!response.ok || !response.body) {
+		const message = `Could not download ${url}: HTTP ${response.status}`;
+		throw transientStatus(response.status) ? new TransientError(message) : new Error(message);
+	}
 	return Readable.fromWeb(response.body);
 }
