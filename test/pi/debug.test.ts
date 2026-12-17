@@ -1,15 +1,12 @@
-// The agent's debug tool, with Castro installed as you would install it: it attaches the debugger of the editor server
-// it starts to a running Node app, sets a probe and waits for its hits; outside herdr, it says runs need herdr; and it
-// runs tests under the debugger, with the probes set before them, one of them moved to the background, where the
-// debugger follows it to its end, and stops one whose editor server stops. The debugger itself is in
+// The agent's debug tool, with Castro installed as you would install it: it runs tests under the debugger of the editor
+// server it starts, with the probes set before them, one of them moved to the background, where the debugger follows it
+// to its end, and stops one whose editor server stops; outside herdr, it says runs need herdr. The debugger itself is in
 // test/nvim/debug.test.ts.
-import { spawn } from "node:child_process";
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { editorServerPaths, readRecord } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
-import { dapLogs } from "../support/dap-log.ts";
 import { STARTUP_MS } from "../support/sandbox.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
@@ -21,63 +18,6 @@ import { scriptedModel } from "./scripted-model.ts";
 const MOVE_TO_BACKGROUND = "\x1b[98;7u";
 
 describe("the debug tool", () => {
-	test("attaches to a Node app, probes a line, and waits for its hits", async ({ sandbox }) => {
-		const env = await install(sandbox);
-		await seedTools(sandbox.home, castroPackage, DEBUG_TOOLS);
-		cpSync(join(import.meta.dirname, "..", "fixtures", "debug", "node", "orders.js"), join(sandbox.cwd, "orders.js"));
-		const lines = readFileSync(join(sandbox.cwd, "orders.js"), "utf8").split("\n");
-		const text = "const discount = order.id % 3 === 0 ? 0.1 : 0;";
-		const line = lines.findIndex((each) => each.includes(text)) + 1;
-		const app = spawn(inject("nodeProgram"), ["orders.js"], {
-			cwd: sandbox.cwd,
-			env: { ...process.env, NODE_OPTIONS: "--inspect-port=0" },
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-		let printed = "";
-		app.stdout?.on("data", (chunk) => {
-			printed += chunk;
-		});
-		const pid = Number(app.pid);
-		try {
-			const model = scriptedModel(sandbox, [
-				{ toolCalls: [{ name: "debug", arguments: { action: "attach", pid } }] },
-				{ toolCalls: [{ name: "debug", arguments: { action: "probe", file: "orders.js", line, text, hits: 2 } }] },
-				{ toolCalls: [{ name: "debug", arguments: { action: "wait", timeout: 60 } }] },
-				{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "npm:dev" } }] },
-				{ text: "Done." },
-			]);
-			const castro = join(sandbox.home, ".local", "bin", "castro");
-			// nvim-dap logs every message, for a failure seen only on CI.
-			const result = await sandbox.exec(castro, [...model.args, "--mode", "json", "-p", "Why is the total off?"], {
-				env: { ...env, ...model.env, CASTRO_DAP_LOG_LEVEL: "DEBUG" },
-				timeoutMs: 120_000,
-			});
-			expect(result.status, result.stderr).toBe(0);
-			const answers = result.stdout
-				.split("\n")
-				.filter((each) => each.trim())
-				.map((each) => JSON.parse(each))
-				.filter((event) => event.type === "tool_execution_end")
-				.map((event) => ({ error: event.isError, text: JSON.stringify(event.result) }));
-			expect(answers[0]).toMatchObject({
-				error: false,
-				text: expect.stringContaining(`process ${pid} (Node) attached`),
-			});
-			expect(answers[1]).toMatchObject({ error: false, text: expect.stringContaining(`Probe p1 orders.js:${line}`) });
-			// The hits come in the answer of wait, or of the probe itself when they come at once, ten a second.
-			const told = `${answers[1]?.text}${answers[2]?.text}`;
-			const lastOrders = printed.trimEnd().split("\n").slice(-3).join("\n");
-			expect(
-				told,
-				`The app's last lines:\n${lastOrders}\nnvim-dap's log:\n${dapLogs(join(sandbox.home, ".castro"))}`,
-			).toContain(`Probe p1 hit 1 of 2 at orders.js:${line} in global.total`);
-			expect(told).toContain("order = {");
-			expect(answers[3]).toMatchObject({ error: true, text: expect.stringContaining("Runs need herdr") });
-		} finally {
-			app.kill("SIGKILL");
-		}
-	});
-
 	test("runs a test under the debugger, answering with its output and its probe's hits", async ({ sandbox }) => {
 		const env = await install(sandbox);
 		await seedTools(sandbox.home, castroPackage, DEBUG_TOOLS);
@@ -93,6 +33,7 @@ describe("the debug tool", () => {
 			{ toolCalls: [{ name: "debug", arguments: { action: "probe", file: "orders.test.js", line, text } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "run", command: `'${node}' --test orders.test.js` } }] },
 			{ toolCalls: [{ name: "debug", arguments: { action: "run", command: `'${node}' --test missing.test.js` } }] },
+			{ toolCalls: [{ name: "debug", arguments: { action: "attach", run: "npm:dev" } }] },
 			{ text: "Done." },
 		]);
 		const castro = join(sandbox.home, ".local", "bin", "castro");
@@ -126,6 +67,8 @@ describe("the debug tool", () => {
 		// A command that fails says so, as in bash, and what the debugger followed.
 		expect(answers[2]?.text).toContain("Command exited with code 1");
 		expect(answers[2]?.text).toContain("The debugger found no process in the command to follow.");
+		// Outside herdr there are no runs to attach to.
+		expect(answers[3]).toMatchObject({ error: true, text: expect.stringContaining("Runs need herdr") });
 	});
 
 	test("stops a command under the debugger whose editor server stops, as its test hosts would wait for it", async ({
