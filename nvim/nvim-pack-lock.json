@@ -11,7 +11,7 @@
       "version": "9.0.0 - 10.0.0"
     },
     "diffview-plus.nvim": {
-      "rev": "0b02a40451c9bf78ced0cba8298338a85bf19500",
+      "rev": "b9ffd81324626f5505da4f5866efb3d0f3387e74",
       "src": "https://github.com/dlyongemallo/diffview-plus.nvim",
       "version": "'main'"
     },
@@ -36,7 +36,7 @@
       "version": "1.0.0 - 2.0.0"
     },
     "nvim-lspconfig": {
-      "rev": "4648fd8ba5c678d7e2db75ae44ffac269bb589d8",
+      "rev": "f196f193519c804a86a0bf84d31663c3e80f6625",
       "src": "https://github.com/neovim/nvim-lspconfig",
       "version": "2.0.0 - 3.0.0"
     },
