@@ -18,6 +18,7 @@ curl -fsSL https://github.com/todor-jovanovski/castro/releases/latest/download/i
 ```
 
 The script downloads the newest release and the Node it runs on, checks both against the SHA-256 hashes written into it when the release was made, and installs Castro into `~/.castro`, with `castro` linked into `~/.local/bin`.
+Running it again repairs an install, or updates one that `castro update` cannot, as 0.5.0, which cannot read 0.6.0's files.
 Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH`.
 
 - `castro` starts the agent; `castro editor` attaches an editor to the workspace's editor server.
@@ -35,7 +36,7 @@ Castro brings its own pi, Node and Neovim, and never uses the ones on your `PATH
 - In the agent, `/usage` shows the limit windows of every subscription account you are logged in to, and the agent runs long commands in the background, which Down in the empty message editor shows and Ctrl+Option+B moves a running command to.
 - In herdr, the agent runs the project's apps, from its `launchSettings.json`, npm scripts, Makefile and just targets, VS Code's tasks and launch configurations, docker compose services and the run file it keeps its notes in, each in a pane of the workspace's runs tab that runs on after the agent quits; Ctrl+Option+4 goes to the runs tab, and Ctrl+Option+R restarts the run you are in, or the last one started.
 - `castro import` brings over what you choose from your pi and Claude Code setups.
-- `castro update` installs the newest release once its build provenance verifies, and `castro rollback` returns to the version before.
+- `castro update` installs the newest release once its build provenance verifies, with the release's own installer, and `castro rollback` returns to the version before.
   An agent already open says when another version becomes current; `/restart` starts it again on that version, continuing its session, and `/restart-and-clear` in a new session.
 - `castro doctor` checks, and fixes, every place Castro reaches into another tool.
 
