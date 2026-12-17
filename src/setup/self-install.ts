@@ -95,16 +95,42 @@ export async function installItself(pkg: Installable, options: InstallItselfOpti
 		const args = [join(pkg.dir, "bin", "castro.js"), "update", "--self", "--from", pkg.dir];
 		if (options.force) args.push("--force");
 		logToFile("update", `had ${pkg.build} install itself from ${pkg.dir}`);
-		const ended = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-			const installer = spawn(node, args, { env, stdio: "inherit" });
-			installer.once("error", reject);
-			installer.once("close", (code, signal) => resolve({ code, signal }));
-		});
+		const ended = await runInstaller(node, args, env);
+		if (ended.signal) throw new Error(`Castro ${pkg.build}'s installer was stopped by ${ended.signal}`);
 		if (ended.code !== 0) {
-			const how = ended.signal ? `was stopped by ${ended.signal}` : `exited with ${ended.code}`;
-			throw new Error(`Castro ${pkg.build}'s installer ${how}; what it printed above says why`);
+			throw new Error(`Castro ${pkg.build}'s installer exited with ${ended.code}; what it printed above says why`);
 		}
 	} finally {
 		if (temporary) rmSync(temporary, { recursive: true, force: true });
 	}
+}
+
+/** The signals that stop castro update, which reach the installer too, so it is never left running on its own. */
+const STOPPING: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+/**
+ * Runs an installer to its end. A signal that would stop castro update goes to the installer instead, which a terminal's
+ * Ctrl+C reaches anyway, so castro update outlives it and removes what it downloaded for it.
+ */
+function runInstaller(
+	node: string,
+	args: string[],
+	env: NodeJS.ProcessEnv,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+	return new Promise((resolve, reject) => {
+		const installer = spawn(node, args, { env, stdio: "inherit" });
+		const forward = (signal: NodeJS.Signals) => installer.kill(signal);
+		for (const signal of STOPPING) process.on(signal, forward);
+		const done = () => {
+			for (const signal of STOPPING) process.off(signal, forward);
+		};
+		installer.once("error", (error) => {
+			done();
+			reject(error);
+		});
+		installer.once("close", (code, signal) => {
+			done();
+			resolve({ code, signal });
+		});
+	});
 }

@@ -18,7 +18,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { thisPackageDir } from "./castro-package.ts";
 import { currentPlatform, NODE } from "./runtimes.ts";
-import { installItself, isThisPackage, readInstallable } from "./self-install.ts";
+import {
+	type Installable,
+	type InstallItselfOptions,
+	installItself,
+	isThisPackage,
+	readInstallable,
+} from "./self-install.ts";
 
 const platform = currentPlatform();
 const nodeFile = NODE.file("1.2.3", platform);
@@ -38,7 +44,8 @@ function fakePackage(castro: Record<string, unknown>, sha256 = "0".repeat(64)): 
 	writeFileSync(
 		join(dir, "bin", "castro.js"),
 		`require("node:fs").writeFileSync(process.env.RECORD, JSON.stringify({ args: process.argv.slice(2), mirror: process.env.CASTRO_NODE_MIRROR ?? null }));
-process.exit(Number(process.env.EXIT ?? 0));
+if (process.env.WAIT) setInterval(() => {}, 1000);
+else process.exit(Number(process.env.EXIT ?? 0));
 `,
 	);
 	writeFileSync(
@@ -78,6 +85,17 @@ function nodeMirror(): { mirror: string; sha256: string } {
 		mirror: pathToFileURL(join(root, "mirror")).href,
 		sha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
 	};
+}
+
+/** Has a package install itself, and once its installer runs, has castro update be stopped as kill would stop it. */
+async function installAndStop(pkg: Installable, options: InstallItselfOptions): Promise<void> {
+	const recorded = join(root, "record.json");
+	rmSync(recorded, { force: true });
+	const installing = installItself(pkg, options);
+	while (!existsSync(recorded)) await new Promise((resolve) => setTimeout(resolve, 20));
+	// Only to the listeners castro update has for it, which is all a real SIGTERM would reach while they are there.
+	process.emit("SIGTERM", "SIGTERM");
+	return installing;
 }
 
 function record(): { args: string[]; mirror: string | null } {
@@ -155,6 +173,10 @@ describe("installing itself", () => {
 		await expect(
 			installItself(pkg, { ...options, env: env({ CASTRO_NODE_MIRROR: mirror, EXIT: "3" }) }),
 		).rejects.toThrow("Castro 9.9.9's installer exited with 3; what it printed above says why");
+		// Stopping castro update stops the installer, and castro update removes the Node it downloaded for it.
+		const stopping = installAndStop(pkg, { ...options, env: env({ CASTRO_NODE_MIRROR: mirror, WAIT: "1" }) });
+		await expect(stopping).rejects.toThrow("Castro 9.9.9's installer was stopped by SIGTERM");
+		expect(existsSync(fileURLToPath(record().mirror ?? ""))).toBe(false);
 		// A Node whose download is not the one the package names never runs.
 		const tampered = readInstallable(fakePackage({}, "1".repeat(64)));
 		await expect(installItself(tampered, { ...options, env: env({ CASTRO_NODE_MIRROR: mirror }) })).rejects.toThrow(
