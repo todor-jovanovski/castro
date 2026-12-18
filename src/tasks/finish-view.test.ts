@@ -10,6 +10,7 @@ function proposal(id: string): Lesson {
 	return {
 		id,
 		dir: "/p/lessons",
+		scope: "project",
 		kind: "lesson",
 		status: "proposed",
 		title: `Title of ${id}`,

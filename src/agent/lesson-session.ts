@@ -1,11 +1,18 @@
-// What a session knows of lessons (the spec's "Memory" and "Who writes memory"): the index of the project's accepted
-// lessons, fixed as the session starts for its memory section, the context files pi loaded, which a preference may
-// change, and the count of the project's proposals waiting, which the footer shows whichever session proposed them. It
+// What a session knows of lessons (the spec's "Memory" and "Who writes memory"): the index of the accepted lessons,
+// general and the project's, fixed as the session starts for its memory section, the context files pi loaded, which a
+// preference may change, and the count of the proposals waiting, which the footer shows whichever session proposed them. It
 // lives at module level, as the session's task does, since pi rebuilds the extension runtime on /reload and as it
 // replaces the session.
 import { statSync } from "node:fs";
 import { castroAgentDir } from "../setup/agent-dir.ts";
-import { type LessonIndex, lessonIndex, lessonsDir, listLessons, preferenceFiles } from "../tasks/lessons.ts";
+import {
+	allLessons,
+	type LessonIndex,
+	type LessonStores,
+	lessonIndex,
+	lessonStores,
+	preferenceFiles,
+} from "../tasks/lessons.ts";
 import { taskSession } from "./task-session.ts";
 
 /** How often the count of proposals waiting is checked, for those other sessions propose. */
@@ -21,11 +28,16 @@ function modified(dir: string): number {
 	}
 }
 
-/** The count of a project's proposals waiting for review, read again as its folder changes. */
+/** When either store last changed, as the files in it come and go. */
+function stamp(stores: LessonStores | undefined): string {
+	return stores ? `${modified(stores.general)} ${modified(stores.project)}` : "";
+}
+
+/** The count of the proposals waiting for review, general and the project's, read again as their folders change. */
 class LessonQueue {
-	#dir: string | undefined;
+	#stores: LessonStores | undefined;
 	#count = 0;
-	#stamp = -1;
+	#stamp = "";
 	#timer: NodeJS.Timeout | undefined;
 	readonly #listeners = new Set<() => void>();
 
@@ -35,11 +47,11 @@ class LessonQueue {
 
 	watch(project: string | undefined): void {
 		this.stop();
-		this.#dir = project && lessonsDir(project);
+		this.#stores = project ? lessonStores(project) : undefined;
 		this.refresh();
-		if (!this.#dir) return;
+		if (!this.#stores) return;
 		this.#timer = setInterval(() => {
-			if (this.#dir && modified(this.#dir) !== this.#stamp) this.refresh();
+			if (stamp(this.#stores) !== this.#stamp) this.refresh();
 		}, CHECK_MS);
 		this.#timer.unref();
 	}
@@ -51,9 +63,9 @@ class LessonQueue {
 
 	/** Counts the proposals waiting now, as after one is proposed or reviewed. */
 	refresh(): void {
-		const dir = this.#dir;
-		this.#stamp = dir ? modified(dir) : -1;
-		const count = dir ? listLessons(dir).filter((lesson) => lesson.status === "proposed").length : 0;
+		const stores = this.#stores;
+		this.#stamp = stamp(stores);
+		const count = stores ? allLessons(stores).filter((lesson) => lesson.status === "proposed").length : 0;
 		if (count === this.#count) return;
 		this.#count = count;
 		for (const listener of this.#listeners) listener();
@@ -78,7 +90,7 @@ class LessonSession {
 	}
 
 	start(project: string | undefined): void {
-		this.#index = project ? lessonIndex(listLessons(lessonsDir(project))) : NO_INDEX;
+		this.#index = project ? lessonIndex(allLessons(lessonStores(project))) : NO_INDEX;
 		lessonQueue.watch(project);
 	}
 

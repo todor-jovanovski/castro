@@ -55,6 +55,7 @@ function manyLessons(): Lesson[] {
 	return Array.from({ length: 80 }, (_, index) => ({
 		id: `a-lesson-of-the-project-${index}`,
 		dir: "/p/lessons",
+		scope: "project" as const,
 		kind: "lesson" as const,
 		status: "accepted" as const,
 		title: `A gotcha this project taught, written as one line the agent can act on, number ${index} of them all`,
