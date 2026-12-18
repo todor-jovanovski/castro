@@ -6,11 +6,12 @@ import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { ensureProjectDir, projectLabel } from "../editor/workspace.ts";
+import type { AfterRunQuestion } from "../handoffs/after-run.ts";
 import { quitsForGood } from "../herdr/agent-reporting.ts";
 import { HerdrApi } from "../herdr/api.ts";
 import { log } from "../log.ts";
 import { openSessions } from "../sessions/open-sessions.ts";
-import { type FinishChoices, FinishView } from "../tasks/finish-view.ts";
+import { type FinishChoices, type FinishState, FinishView } from "../tasks/finish-view.ts";
 import { applyFinishing, type FinishingPlan, finishingPlan, removeAfterQuit } from "../tasks/finishing.ts";
 import { IdeaView } from "../tasks/idea-view.ts";
 import {
@@ -27,6 +28,7 @@ import {
 import { acceptLesson, type Lesson, lessonsDir, listLessons, rejectLesson } from "../tasks/lessons.ts";
 import { type ActionDone, TaskView } from "../tasks/task-view.ts";
 import { listTasks, type Task, taskFile, tasksDir } from "../tasks/tasks.ts";
+import { askAfterRun } from "./handoff.ts";
 import { lessonQueue } from "./lesson-session.ts";
 import { openInWorkspaceEditor } from "./open-in-editor.ts";
 import { OVERLAY, overlayHeight, paintOf, showOwnOverlay, watchFolder } from "./own-overlays.ts";
@@ -70,11 +72,43 @@ function herdrHere(): { api: HerdrApi; bin: string } | undefined {
 }
 
 /**
+ * The finishing dialog of a task the agent finished, as a question after the run: asked once the run's handoffs are
+ * decided, since it needs no model, and asked again as you left it in the continued session of a handoff that sets it
+ * aside.
+ */
+function finishingQuestion(task: Task, restore?: FinishState): AfterRunQuestion<ExtensionContext> {
+	return {
+		ask: async (ctx, signal) => {
+			if (signal.aborted) return finishingQuestion(task, restore);
+			try {
+				const aside = await finishWithDialog(ctx, task, { byAgent: true, signal, restore });
+				return aside && finishingQuestion(task, aside);
+			} catch (error) {
+				ctx.ui.notify((error as Error).message, "error");
+				return undefined;
+			}
+		},
+	};
+}
+
+interface FinishOptions {
+	byAgent: boolean;
+	/** Sets the dialog aside, as a handoff does, which then resolves with what you chose so far. */
+	signal?: AbortSignal;
+	/** What you chose before a handoff set the dialog aside. */
+	restore?: FinishState;
+}
+
+/**
  * Finishes a task with its dialog: its outcome when you finish it yourself, its ideas' fates, its lesson proposals'
  * review, and what to delete. A task the agent finished is finished already, so Esc skips the rest; one you finish
- * stays open on Esc.
+ * stays open on Esc. Set aside by the signal, it does nothing and resolves with what you chose so far.
  */
-async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: { byAgent: boolean }): Promise<void> {
+async function finishWithDialog(
+	ctx: ExtensionContext,
+	task: Task,
+	{ byAgent, signal, restore }: FinishOptions,
+): Promise<FinishState | undefined> {
 	const ideas = takenIdeas(task);
 	const lessons = waitingProposals(task);
 	const main = mainCheckoutOf(task);
@@ -82,28 +116,31 @@ async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: 
 	const plan: Promise<FinishingPlan> = main
 		? finishingPlan(task, main, { here: workspace?.root ?? "", sessions: openSessions(), pid: process.pid })
 		: Promise.resolve({ main: "", choices: [] });
+	let view: FinishView | undefined;
 	const show = () =>
-		ctx.ui.custom<FinishChoices | undefined>(
-			(tui, _theme, _keybindings, done) =>
-				new FinishView({
-					task: task.name,
-					askOutcome: !byAgent,
-					finished: byAgent,
-					ideas,
-					lessons,
-					plan,
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					done,
-					height: () => overlayHeight(tui.terminal.rows, 12),
-				}),
-			OVERLAY,
-		);
+		ctx.ui.custom<FinishChoices | "aside" | undefined>((tui, _theme, _keybindings, done) => {
+			view = new FinishView({
+				task: task.name,
+				askOutcome: !byAgent,
+				finished: byAgent,
+				ideas,
+				lessons,
+				plan,
+				restore,
+				paint: () => paintOf(ctx),
+				requestRender: () => tui.requestRender(),
+				done,
+				height: () => overlayHeight(tui.terminal.rows, 12),
+			});
+			signal?.addEventListener("abort", () => done("aside"), { once: true });
+			return view;
+		}, OVERLAY);
 	// Opened after the agent finished it, the dialog asks you something, so the session shows as waiting meanwhile.
 	const choices = byAgent ? await show() : await showOwnOverlay(show);
+	if (choices === "aside") return view?.state() ?? restore;
 	if (!choices) {
 		if (!byAgent) ctx.ui.notify(`${task.name} stays open`, "info");
-		return;
+		return undefined;
 	}
 	if (!byAgent) {
 		const outcome = choices.outcome || "Finished";
@@ -148,6 +185,7 @@ async function finishWithDialog(ctx: ExtensionContext, task: Task, { byAgent }: 
 	}
 	log("tasks", said.join("; "));
 	ctx.ui.notify(said.join("\n"), "info");
+	return undefined;
 }
 
 function taskActions(ctx: ExtensionContext, after: { run?: () => Promise<void> }) {
@@ -168,7 +206,9 @@ function taskActions(ctx: ExtensionContext, after: { run?: () => Promise<void> }
 			return { said: `Renamed ${task.name} to ${name}` };
 		},
 		finish: async (task: Task): Promise<ActionDone> => {
-			after.run = () => finishWithDialog(ctx, task, { byAgent: false });
+			after.run = async () => {
+				await finishWithDialog(ctx, task, { byAgent: false });
+			};
 			return { close: true };
 		},
 		edit: async (task: Task): Promise<ActionDone> => {
@@ -359,7 +399,7 @@ export function tasksInterface(pi: ExtensionAPI): void {
 		if (!event.parentToolCallId) taskSession.commandEnded();
 	});
 
-	pi.on("agent_settled", async (_event, ctx) => {
+	pi.on("agent_settled", (_event, ctx) => {
 		taskSession.settled();
 		const finished = taskSession.finishedByAgent;
 		taskSession.finishedByAgent = undefined;
@@ -368,9 +408,9 @@ export function tasksInterface(pi: ExtensionAPI): void {
 		const main = mainCheckoutOf(finished);
 		// Nothing to ask of a task with no ideas, no lesson proposals waiting and nothing of its own in git.
 		if (ideas.length === 0 && waitingProposals(finished).length === 0 && !main) return;
-		await finishWithDialog(ctx, finished, { byAgent: true }).catch((error: Error) =>
-			ctx.ui.notify(error.message, "error"),
-		);
+		// Never awaited here, which would hold every later handler of the run's end, the handoffs' among them, until you
+		// answer, maybe hours later, once the prompt cache a handoff reads has expired.
+		askAfterRun(finishingQuestion(finished));
 	});
 
 	pi.registerCommand("task", {

@@ -53,8 +53,9 @@ export function castroExtension(pi: ExtensionAPI): void {
 	askBeforeEditing(pi);
 	// After the location line's, which its line goes before.
 	reviewInterface(pi);
-	// After the other handlers of a run's end, as the finishing dialog's, which asks you something first, and of your
-	// messages, as the location line's, which a message held for the continued session keeps.
+	// After the other handlers of a run's end, as the finishing dialog's, which leaves its question for the handoffs to
+	// ask once they have decided, and of your messages, as the location line's, which a message held for the continued
+	// session keeps.
 	handoffs(pi);
 	checkOnce(pi);
 	releaseNotice(pi);

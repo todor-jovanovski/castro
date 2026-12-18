@@ -7,6 +7,8 @@
 // Moving a session with a large context to another account hands off too, and the continued session goes on with the
 // account; a switch whose handoff does not happen moves this session itself. A session stopped by its account's limit,
 // and moved to another account, hands off on the new one, and its continued session carries the work on at once.
+// The questions Castro asks once a run ends, as the finishing dialog, never hold a handoff: they are asked after it,
+// and one open as a handoff starts is set aside and asked again in the continued session.
 // Compaction stays as the safety net for a run that overflows, its summary built from the task state.
 // What must outlive the runtime pi rebuilds as it replaces the session lives at module level.
 import { type AssistantMessage, getPromptCacheTtlMs, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
@@ -19,6 +21,7 @@ import type {
 import { Text } from "@earendil-works/pi-tui";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { ensureProjectDir } from "../editor/workspace.ts";
+import { type AfterRunQuestion, AfterRunQuestions } from "../handoffs/after-run.ts";
 import {
 	carryOnPrompt,
 	compactionSummary,
@@ -103,8 +106,10 @@ const shared: {
 	turnAborted: boolean;
 	/** Whether the agent is quitting, which ends a handoff under way. */
 	quitting: boolean;
-	/** The open dialogs, during which no handoff starts on its own. */
+	/** The open dialogs, during which no handoff starts on its own, unless each is a question after the run. */
 	dialogs: number;
+	/** The questions after a run, which carry on into the continued session. */
+	questions: AfterRunQuestions<ExtensionContext>;
 	idle: { timer?: NodeJS.Timeout; requestAt?: number; settledAt?: number; expiry?: number };
 } = {
 	settings: DEFAULT_SETTINGS,
@@ -114,10 +119,33 @@ const shared: {
 	turnAborted: false,
 	quitting: false,
 	dialogs: 0,
+	questions: new AfterRunQuestions<ExtensionContext>({
+		// Set aside by a handoff that has ended already, as one that failed at once, it is asked again now.
+		returned: () => {
+			if (shared.ctx) askWaiting(shared.ctx);
+		},
+		failed: (error) => log("handoff", `a question after the run failed: ${error.message}`),
+	}),
 	idle: {},
 };
 
 const endListeners = new Set<() => void>();
+
+/**
+ * Asks a question once the run that just ended has handed off, or once it is clear it does not: a question needs no
+ * model, while a handoff reads the prompt cache, which may expire before you answer. Called as the run settles, from a
+ * handler of agent_settled, which Castro's handoffs come after.
+ */
+export function askAfterRun(question: AfterRunQuestion<ExtensionContext>): void {
+	shared.questions.add(question);
+}
+
+/** Asks the questions left for after the run, once no handoff is on its way and nothing else is to run first. */
+function askWaiting(ctx: ExtensionContext): void {
+	if (shared.questions.waiting === 0 || shared.phase !== "idle" || shared.next || shared.quitting) return;
+	if (ctx.mode !== "tui" || !ctx.isIdle() || ctx.hasPendingMessages()) return;
+	shared.questions.askWaiting(ctx);
+}
 
 /** Whether a handoff's turn runs, or the continued session is starting, during which messages wait for it. */
 export function handoffUnderWay(): boolean {
@@ -130,9 +158,11 @@ export function onHandoffEnd(listener: () => void): () => void {
 	return () => endListeners.delete(listener);
 }
 
-function ended(): void {
+/** Ends a handoff; the questions left for after the run are asked in the session that goes on, given as ctx. */
+function ended(ctx?: ExtensionContext): void {
 	shared.phase = "idle";
 	for (const listener of endListeners) listener();
+	if (ctx) askWaiting(ctx);
 }
 
 /** The threshold the footer's context meter measures against, while handoffs are automatic. */
@@ -174,13 +204,13 @@ function lastAssistant(branch: readonly SessionEntry[], from: number): Assistant
 }
 
 /**
- * Sends /handoff for a handoff Castro starts itself, when the session is idle, nothing waits on you and no other is on
- * its way; says whether it did.
+ * Sends /handoff for a handoff Castro starts itself, when the session is idle, nothing but a question after the run
+ * waits on you and no other is on its way; says whether it did.
  */
 function dispatch(request: HandoffRequest): boolean {
 	const { pi, ctx } = shared;
 	if (!pi || !ctx || shared.phase !== "idle" || shared.next || ctx.mode !== "tui") return false;
-	if (!ctx.isIdle() || ctx.hasPendingMessages() || shared.dialogs > 0) return false;
+	if (!ctx.isIdle() || ctx.hasPendingMessages() || shared.dialogs > shared.questions.open) return false;
 	shared.next = request;
 	const why =
 		request.reason === "idle"
@@ -322,6 +352,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 	const model = ctx.model;
 	if (!model) {
 		ctx.ui.notify("No model is chosen to write the handoff.", "warning");
+		askWaiting(ctx);
 		return;
 	}
 	const switchTo = asked?.switchTo;
@@ -348,6 +379,8 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 			await ctx.waitForIdle();
 			if (shared.quitting || shared.pi !== pi) return;
 		}
+		// A question after the run needs no model, so it waits for the continued session rather than hold the handoff.
+		shared.questions.setAside();
 		const reason = asked?.reason ?? "asked";
 		const focus = args.trim() || undefined;
 		const usage = ctx.getContextUsage();
@@ -401,7 +434,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 					: `The handoff failed: ${answer?.errorMessage ?? "the agent wrote no handoff"}`;
 			log("handoff", why);
 			ctx.ui.notify(`${why}; ${await goesOn()}.`, shared.turnAborted ? "info" : "warning");
-			ended();
+			ended(ctx);
 			shared.idle.settledAt = Date.now();
 			armIdle(ctx);
 			restoreHeld(ctx);
@@ -483,6 +516,9 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 				}
 				if (nextPi && nextPi.getThinkingLevel() !== thinking) nextPi.setThinkingLevel(thinking);
 				ended();
+				const held = shared.held.splice(0);
+				// The questions left for after the run are asked now, or after the run a held message or a limit starts.
+				if (!limit && held.length === 0) askWaiting(next);
 				// Stopped in the middle of the work, the continued session carries it on at once.
 				if (nextPi && limit) {
 					nextPi.sendMessage<CarryOnDetails>(
@@ -495,7 +531,6 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 						{ triggerTurn: true },
 					);
 				}
-				const held = shared.held.splice(0);
 				if (held.length > 0) {
 					void next.sendUserMessage(mergedHeld(held), { deliverAs: "followUp" }).catch((error: Error) => {
 						log("handoff", `could not send the held messages: ${error.message}`);
@@ -506,7 +541,7 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 		if (result.cancelled) {
 			log("handoff", "another extension kept the session, so it did not hand off");
 			ctx.ui.notify(`Another extension kept this session, so ${await goesOn()}.`, "warning");
-			ended();
+			ended(ctx);
 			restoreHeld(ctx);
 		}
 	} catch (error) {
@@ -518,8 +553,9 @@ async function handOff(pi: ExtensionAPI, ctx: ExtensionCommandContext, args: str
 	} finally {
 		// The paths above that end the handoff themselves leave it idle; any other, as an error, ends it here.
 		if (!switched && (shared.phase as Phase) !== "idle") {
-			ended();
-			if (shared.pi === pi && !shared.quitting) restoreHeld(ctx);
+			const stays = shared.pi === pi && !shared.quitting;
+			ended(stays ? ctx : undefined);
+			if (stays) restoreHeld(ctx);
 		}
 	}
 }
@@ -579,7 +615,10 @@ export function handoffs(pi: ExtensionAPI): void {
 
 	pi.on("session_shutdown", (event) => {
 		disarmIdle();
-		if (event.reason === "quit") shared.quitting = true;
+		if (event.reason === "quit") {
+			shared.quitting = true;
+			shared.questions.clear();
+		}
 		// Its context goes stale as pi replaces the session.
 		if (shared.pi === pi) {
 			shared.pi = undefined;
@@ -612,7 +651,7 @@ export function handoffs(pi: ExtensionAPI): void {
 		shared.dialogs = Math.max(0, shared.dialogs - 1);
 	});
 
-	// After the other extensions' handlers, as the finishing dialog, which asks you something first.
+	// After the other extensions' handlers, as the finishing dialog's, which leave their questions for after the run.
 	pi.on("agent_settled", (event, ctx) => {
 		if (shared.phase === "turn") {
 			shared.turnAborted ||= event.aborted;
@@ -621,9 +660,13 @@ export function handoffs(pi: ExtensionAPI): void {
 		if (shared.phase !== "idle") return;
 		shared.idle.settledAt = Date.now();
 		armIdle(ctx);
-		if (event.aborted || ctx.mode !== "tui" || !pastThreshold(ctx)) return;
-		// Once pi has settled, on a clean stack, as /handoff replaces the session.
-		setImmediate(() => dispatch({ reason: "threshold" }));
+		const due = !event.aborted && ctx.mode === "tui" && pastThreshold(ctx);
+		// Once pi has settled, on a clean stack, as /handoff replaces the session. A handoff due goes first, while the
+		// prompt cache is warm, and the questions after the run wait for the continued session.
+		setImmediate(() => {
+			if (due && dispatch({ reason: "threshold" })) return;
+			askWaiting(ctx);
+		});
 	});
 
 	// Compaction, the safety net for a run that overflows, keeps the task state rather than a summary of its own.
