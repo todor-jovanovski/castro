@@ -29,4 +29,4 @@ These stay as they are, since every installed version from this one on reads the
 - Running `install.sh` again repairs an install, or updates one `castro update` cannot.
 - A self-install costs nothing more when the release's Node is installed already; otherwise it is downloaded once into a temporary folder, from which the release's installer installs it.
 - A release's installer runs with the environment `castro` was started with, so what Castro sets for its own process does not leak into it.
-- Downloading a release, its Node and Neovim, and asking GitHub for the newest release try again on a dropped connection or a server error, three times in all.
+- Downloading a release, its Node and Neovim, and asking GitHub for the newest release try again on a dropped connection or a server error, four times in all.

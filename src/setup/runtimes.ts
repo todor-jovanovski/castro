@@ -188,9 +188,23 @@ export async function downloadVerified(
 
 /**
  * How long to wait before each try again of a request that failed on the way, as when a connection dropped or a server
- * answered with an error of its own: three tries in all, as install.sh's curl makes.
+ * answered with an error of its own: four tries in all, as install.sh's curl makes.
  */
-export const RETRY_DELAYS_MS: readonly number[] = [1000, 3000];
+export const RETRY_DELAYS_MS: readonly number[] = [1000, 3000, 10_000];
+
+/**
+ * How long a connection may take to open before the try fails: undici's own 10 seconds gave up on GitHub while a CI
+ * runner's network stalled for half a minute, where curl waits minutes.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+/**
+ * What Castro's downloads and release lookups go through: the proxies HTTP_PROXY, HTTPS_PROXY and NO_PROXY name, as pi's
+ * own requests use them, and patience with a connection slow to open.
+ */
+export function downloadDispatcher(): EnvHttpProxyAgent {
+	return new EnvHttpProxyAgent({ connect: { timeout: CONNECT_TIMEOUT_MS } });
+}
 
 /** A failure that trying again may get past: the connection, or the server's own error. */
 export class TransientError extends Error {}
@@ -265,8 +279,7 @@ export function reason(error: unknown): string {
 
 async function openDownload(url: string): Promise<Readable> {
 	if (url.startsWith("file:")) return createReadStream(fileURLToPath(url));
-	// HTTP_PROXY, HTTPS_PROXY and NO_PROXY, as pi's own requests use them.
-	const response = await fetch(url, { dispatcher: new EnvHttpProxyAgent() }).catch((error: unknown) => {
+	const response = await fetch(url, { dispatcher: downloadDispatcher() }).catch((error: unknown) => {
 		throw new TransientError(`Could not download ${url}: ${reason(error)}`);
 	});
 	if (!response.ok || !response.body) {
