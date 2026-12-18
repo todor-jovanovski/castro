@@ -1,20 +1,31 @@
-// Lessons (CONTEXT.md, "Lesson"; the spec's "Memory" and "Who writes memory"): what was learned the hard way in a
-// project and is not documentation, one Markdown file each in the project's folder, lessons/<id>.md, private and shared
-// by all of its workspaces. The agent only proposes them, and preferences, how you like agents to work in every
-// project, as exact edits of a CLAUDE.md or AGENTS.md outside the repository; you accept, edit or reject each in
-// /lessons. A proposal and the lesson it becomes are one file, whose status says which: rejecting deletes it, retiring
-// keeps it as a record that never loads, and a preference leaves the folder once written into its file. Accepted
-// lessons load into every session as an index of one line each, under its cap.
-import { readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+// Lessons (CONTEXT.md, "Lesson"; the spec's "Memory" and "Who writes memory"): short tips that keep agents from
+// repeating a mistake or getting stuck, which no fix or doc removes, one Markdown file each: general ones, for every
+// project, in ~/.castro/lessons, and a project's own in its folder, lessons/<id>.md, private and shared by all of its
+// workspaces. The agent only proposes them, rarely, one a session at most and a few waiting at a time, and
+// preferences, how you like agents to work, as exact edits of a CLAUDE.md or AGENTS.md outside the repository, which
+// wait with the general lessons; you accept, edit, move between the two or reject each in /lessons. A proposal and the
+// lesson it becomes are one file, whose status says which: rejecting deletes it, retiring keeps it as a record that
+// never loads, and a preference leaves the folder once written into its file. Accepted lessons, general and the
+// project's, load into every session as an index of one line each, under its cap.
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { headerList, headerText, parseFrontMatter, writeFrontMatter } from "./front-matter.ts";
 import { withLock } from "./lock.ts";
-import { freeName, titleAndRest } from "./memory-files.ts";
+import { slugOf, titleAndRest } from "./memory-files.ts";
 import { estimateTokens } from "./task-state.ts";
 
 export type LessonStatus = "proposed" | "accepted" | "retired";
 export type LessonKind = "lesson" | "preference";
+/** Whether a lesson holds in every project, or only in the project it is kept with. */
+export type LessonScope = "general" | "project";
+
+/** Where a session's lessons are kept: the general ones, and its project's own. */
+export interface LessonStores {
+	general: string;
+	project: string;
+}
 
 /** A preference's change: an exact edit of a CLAUDE.md or AGENTS.md, as the edit tool makes one. */
 export interface PreferenceChange {
@@ -27,8 +38,9 @@ export interface PreferenceChange {
 export interface Lesson {
 	/** Its file's name without .md, which the index names it by. */
 	id: string;
-	/** The folder it is kept in. */
+	/** The folder it is kept in, which says its scope. */
 	dir: string;
+	scope: LessonScope;
 	kind: LessonKind;
 	status: LessonStatus;
 	/** Its one line in the index; a preference's change, in one line. */
@@ -49,10 +61,14 @@ export interface Lesson {
 
 /** About how many tokens the index of accepted lessons may take in every session's system prompt. */
 export const INDEX_TOKEN_CAP = 1500;
-/** How many proposals may wait in a project, past which the agent is pointed to /lessons. */
-export const MAX_WAITING = 20;
+/** How many proposals may wait, general and the project's together, past which the agent is pointed to /lessons. */
+export const MAX_WAITING = 5;
 /** How long a title, a lesson's line in the index, may be. */
 export const MAX_TITLE = 160;
+/** How long a lesson's text may be as it is proposed: a few sentences that its title leaves out. */
+export const MAX_TEXT = 600;
+/** How long the why of a proposal may be: what happened that taught it, in a sentence. */
+export const MAX_WHY = 300;
 /** How long a lesson's file name may be, since the index names each lesson by it. */
 const MAX_ID = 24;
 
@@ -61,13 +77,31 @@ const REPLACE = "Replace";
 const WITH = "With";
 
 export const INDEX_HEADING =
-	"Lessons learned in this project, one line each; read one's full text with the lesson tool when its line bears on your work:";
+	"Lessons, one line each; read one's full text with the lesson tool when its line bears on your work:";
 
 /** Why a preference cannot be written into its file as it stands now. */
 export class PreferenceConflict extends Error {}
 
 export function lessonsDir(project: string): string {
 	return join(project, "lessons");
+}
+
+/** Where the lessons for every project are kept, and the preferences waiting for review. */
+export function generalLessonsDir(home: string = homedir()): string {
+	return join(home, ".castro", "lessons");
+}
+
+/** The stores of a project's sessions. */
+export function lessonStores(project: string, home: string = homedir()): LessonStores {
+	return { general: generalLessonsDir(home), project: lessonsDir(project) };
+}
+
+function storeOf(stores: LessonStores, scope: LessonScope): string {
+	return scope === "general" ? stores.general : stores.project;
+}
+
+function otherScope(scope: LessonScope): LessonScope {
+	return scope === "general" ? "project" : "general";
 }
 
 export function lessonFile(lesson: Pick<Lesson, "dir" | "id">): string {
@@ -140,7 +174,7 @@ function render(lesson: Lesson): string {
 	return writeFrontMatter(header, `${parts.join("\n\n")}\n`);
 }
 
-function parse(dir: string, file: string): Lesson | undefined {
+function parse(dir: string, file: string, scope: LessonScope): Lesson | undefined {
 	let content: string;
 	try {
 		content = readFileSync(join(dir, file), "utf8");
@@ -158,6 +192,7 @@ function parse(dir: string, file: string): Lesson | undefined {
 	return {
 		id: file.slice(0, -".md".length),
 		dir,
+		scope,
 		kind,
 		// A file of unknown status waits for review rather than loading unseen.
 		status: status === "accepted" || status === "retired" ? status : "proposed",
@@ -182,7 +217,7 @@ function since(lesson: Lesson): number {
 }
 
 /** The lessons kept in a folder, whatever their status, the latest first. */
-export function listLessons(dir: string): Lesson[] {
+export function listLessons(dir: string, scope: LessonScope = "project"): Lesson[] {
 	let entries: string[];
 	try {
 		entries = readdirSync(dir);
@@ -192,25 +227,43 @@ export function listLessons(dir: string): Lesson[] {
 	const lessons: Lesson[] = [];
 	for (const entry of entries) {
 		if (!entry.endsWith(".md") || entry.startsWith(".")) continue;
-		const lesson = parse(dir, entry);
+		const lesson = parse(dir, entry, scope);
 		if (lesson && (lesson.title || lesson.text || lesson.change)) lessons.push(lesson);
 	}
 	return lessons.sort((a, b) => since(b) - since(a));
 }
 
-/** A project's proposals waiting for review, the latest first. */
-export function waitingLessons(project: string): Lesson[] {
-	return listLessons(lessonsDir(project)).filter((lesson) => lesson.status === "proposed");
+/** A session's lessons, general and its project's, whatever their status, the latest first. */
+export function allLessons(stores: LessonStores): Lesson[] {
+	return [...listLessons(stores.general, "general"), ...listLessons(stores.project, "project")].sort(
+		(a, b) => since(b) - since(a),
+	);
 }
 
-/** A project's accepted lessons, the latest accepted first. */
-export function acceptedLessons(project: string): Lesson[] {
-	return listLessons(lessonsDir(project)).filter((lesson) => lesson.status === "accepted");
+/** The proposals waiting for review in a folder, the latest first. */
+export function waitingLessons(dir: string): Lesson[] {
+	return listLessons(dir).filter((lesson) => lesson.status === "proposed");
 }
 
-export function findLesson(project: string, id: string): Lesson | undefined {
+/** The accepted lessons in a folder, the latest accepted first. */
+export function acceptedLessons(dir: string): Lesson[] {
+	return listLessons(dir).filter((lesson) => lesson.status === "accepted");
+}
+
+/** A lesson by its id, the project's first, as the index names both kinds alike. */
+export function findLesson(stores: LessonStores, id: string): Lesson | undefined {
 	if (!/^[a-z0-9-]+$/.test(id)) return undefined;
-	return parse(lessonsDir(project), `${id}.md`);
+	return parse(stores.project, `${id}.md`, "project") ?? parse(stores.general, `${id}.md`, "general");
+}
+
+/** A file name for a lesson from its title, which neither store has, so the index names one lesson by it. */
+function freeLessonName(stores: LessonStores, title: string): string {
+	const slug = slugOf(title, "lesson", MAX_ID);
+	const taken = (name: string) => [stores.general, stores.project].some((dir) => existsSync(join(dir, `${name}.md`)));
+	for (let n = 1; ; n++) {
+		const name = n === 1 ? slug : `${slug}-${n}`;
+		if (!taken(name)) return name;
+	}
 }
 
 /** What is wrong with a title, which loads into every session as the lesson's one line in the index. */
@@ -226,34 +279,64 @@ export interface NewLesson {
 	title: string;
 	text?: string;
 	why?: string;
+	/** A lesson's scope, general unless it holds only in its project; a preference waits with the general lessons. */
+	scope?: LessonScope;
 	session?: string;
 	task?: string;
 	replaces?: string[];
 	change?: PreferenceChange;
 }
 
-/** Writes a proposal for review: a lesson, or a preference when it has a change. */
-export async function proposeLesson(dir: string, proposed: NewLesson, now: number = Date.now()): Promise<Lesson> {
+/** What is wrong with a proposal's text and why, which should read as a tip rather than a story. */
+function lengthProblem(proposed: NewLesson): string | undefined {
+	if ((proposed.text?.trim().length ?? 0) > MAX_TEXT)
+		return `A lesson's text takes at most ${MAX_TEXT} characters: a few sentences its title leaves out, not the story of how it was found`;
+	if ((proposed.why?.trim().length ?? 0) > MAX_WHY)
+		return `A proposal's why takes at most ${MAX_WHY} characters: what happened that taught it, in a sentence`;
+	return undefined;
+}
+
+/**
+ * Writes a proposal for review: a lesson, in its scope's store, or a preference when it has a change, with the general
+ * lessons. A session proposes one lesson at most, and only so many proposals wait at a time.
+ */
+export async function proposeLesson(
+	stores: LessonStores,
+	proposed: NewLesson,
+	now: number = Date.now(),
+): Promise<Lesson> {
 	const title = proposed.title.trim();
-	const problem = titleProblem(title);
+	const problem = titleProblem(title) ?? lengthProblem(proposed);
 	if (problem) throw new Error(problem);
 	const replaces = proposed.replaces ?? [];
 	if (proposed.change && replaces.length > 0) throw new Error("A preference replaces no lessons");
+	const kind: LessonKind = proposed.change ? "preference" : "lesson";
+	const scope: LessonScope = kind === "preference" ? "general" : (proposed.scope ?? "general");
+	const dir = storeOf(stores, scope);
 	return await withLock(dir, () => {
-		const lessons = listLessons(dir);
+		const lessons = allLessons(stores);
 		const waiting = lessons.filter((lesson) => lesson.status === "proposed").length;
 		if (waiting >= MAX_WAITING)
 			throw new Error(
-				`${waiting} proposals wait for the user's review already, the most a project keeps; ask them to go through /lessons first`,
+				`${waiting} proposals wait for the user's review already, the most that may; ask them to go through /lessons first`,
+			);
+		const earlier =
+			kind === "lesson" && proposed.session
+				? lessons.find((lesson) => lesson.kind === "lesson" && lesson.session === proposed.session)
+				: undefined;
+		if (earlier)
+			throw new Error(
+				`This session proposed the lesson ${earlier.id} already, and a session proposes one at most; replaces updates an accepted lesson in a later session`,
 			);
 		for (const id of replaces) {
 			if (!lessons.some((lesson) => lesson.id === id && lesson.status === "accepted"))
 				throw new Error(`There is no accepted lesson ${id} to replace`);
 		}
 		const lesson: Lesson = {
-			id: freeName(dir, title, "lesson", MAX_ID),
+			id: freeLessonName(stores, title),
 			dir,
-			kind: proposed.change ? "preference" : "lesson",
+			scope,
+			kind,
 			status: "proposed",
 			title,
 			text: proposed.text?.trim() ?? "",
@@ -272,7 +355,7 @@ export async function proposeLesson(dir: string, proposed: NewLesson, now: numbe
 /** Changes a lesson under its folder's lock, reading it afresh first. */
 export async function changeLesson(lesson: Lesson, change: (lesson: Lesson) => Lesson): Promise<Lesson | undefined> {
 	return await withLock(lesson.dir, () => {
-		const current = parse(lesson.dir, `${lesson.id}.md`);
+		const current = parse(lesson.dir, `${lesson.id}.md`, lesson.scope);
 		if (!current) return undefined;
 		const changed = change(current);
 		writeFileAtomically(lessonFile(changed), render(changed));
@@ -367,9 +450,9 @@ export function changePreview(change: PreferenceChange, around = 2): { lines: Pr
  * Accepts a proposal: a lesson becomes accepted, retiring those it replaces; a preference is written into its file,
  * when the file still holds its old text once, and leaves the folder. Says what it did.
  */
-export async function acceptLesson(lesson: Lesson, now: number = Date.now()): Promise<string> {
+export async function acceptLesson(stores: LessonStores, lesson: Lesson, now: number = Date.now()): Promise<string> {
 	return await withLock(lesson.dir, () => {
-		const current = parse(lesson.dir, `${lesson.id}.md`);
+		const current = parse(lesson.dir, `${lesson.id}.md`, lesson.scope);
 		if (current?.status !== "proposed") throw new Error(`"${lesson.title}" no longer waits for review`);
 		if (current.change) {
 			const change = current.change;
@@ -379,7 +462,8 @@ export async function acceptLesson(lesson: Lesson, now: number = Date.now()): Pr
 		}
 		let retired = 0;
 		for (const id of current.replaces) {
-			const replaced = parse(lesson.dir, `${id}.md`);
+			// What it replaces may be of either scope, as a general lesson that grew out of a project's.
+			const replaced = findLesson(stores, id);
 			if (replaced?.status !== "accepted") continue;
 			writeFileAtomically(lessonFile(replaced), render({ ...replaced, status: "retired" }));
 			retired++;
@@ -395,18 +479,27 @@ export async function rejectLesson(lesson: Lesson): Promise<void> {
 	await withLock(lesson.dir, () => rmSync(lessonFile(lesson), { force: true }));
 }
 
-/** Merges accepted lessons into one new accepted lesson, their texts joined, retiring them. */
-export async function mergeLessons(dir: string, lessons: readonly Lesson[], now: number = Date.now()): Promise<Lesson> {
+/** Merges accepted lessons of one scope into one new accepted lesson, their texts joined, retiring them. */
+export async function mergeLessons(
+	stores: LessonStores,
+	lessons: readonly Lesson[],
+	now: number = Date.now(),
+): Promise<Lesson> {
 	if (lessons.length < 2) throw new Error("Merging takes two lessons or more");
+	const scope = lessons[0]?.scope ?? "project";
+	if (lessons.some((lesson) => lesson.scope !== scope))
+		throw new Error("Merging takes lessons of one scope; s moves a lesson between every project and this one");
+	const dir = storeOf(stores, scope);
 	return await withLock(dir, () => {
 		const current = lessons
-			.map((lesson) => parse(dir, `${lesson.id}.md`))
+			.map((lesson) => parse(dir, `${lesson.id}.md`, scope))
 			.filter((lesson): lesson is Lesson => lesson?.status === "accepted");
 		if (current.length < 2) throw new Error("Those lessons are no longer accepted");
 		const [first] = current as [Lesson, ...Lesson[]];
 		const merged: Lesson = {
-			id: freeName(dir, first.title, "lesson", MAX_ID),
+			id: freeLessonName(stores, first.title),
 			dir,
+			scope,
 			kind: "lesson",
 			status: "accepted",
 			title: first.title,
@@ -420,6 +513,26 @@ export async function mergeLessons(dir: string, lessons: readonly Lesson[], now:
 		for (const lesson of current) writeFileAtomically(lessonFile(lesson), render({ ...lesson, status: "retired" }));
 		return merged;
 	});
+}
+
+/**
+ * Moves a lesson to the other scope, from this project to every project or back, as it is, under a name neither store
+ * has; a preference changes its own file, whichever project it waits in, so it stays.
+ */
+export async function moveLesson(stores: LessonStores, lesson: Lesson): Promise<Lesson> {
+	if (lesson.kind === "preference") throw new Error("A preference changes its own file, so it has no scope to move");
+	const scope = otherScope(lesson.scope);
+	const dir = storeOf(stores, scope);
+	const moved = await withLock(dir, () => {
+		const current = parse(lesson.dir, `${lesson.id}.md`, lesson.scope);
+		if (!current) throw new Error(`"${lesson.title}" is gone`);
+		const id = existsSync(join(dir, `${lesson.id}.md`)) ? freeLessonName(stores, current.title) : lesson.id;
+		const next: Lesson = { ...current, id, dir, scope };
+		writeFileAtomically(lessonFile(next), render(next));
+		return next;
+	});
+	await withLock(lesson.dir, () => rmSync(lessonFile(lesson), { force: true }));
+	return moved;
 }
 
 /** A path as it is on disk, through links, for a file that may not exist yet too. */

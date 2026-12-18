@@ -25,7 +25,7 @@ import {
 	listIdeas,
 	splitIdea,
 } from "../tasks/ideas.ts";
-import { acceptLesson, type Lesson, lessonsDir, listLessons, rejectLesson } from "../tasks/lessons.ts";
+import { acceptLesson, allLessons, type Lesson, lessonStores, rejectLesson } from "../tasks/lessons.ts";
 import { type ActionDone, TaskView } from "../tasks/task-view.ts";
 import { listTasks, type Task, taskFile, tasksDir } from "../tasks/tasks.ts";
 import { askAfterRun } from "./handoff.ts";
@@ -51,9 +51,9 @@ function textOf(content: unknown): string {
 		.join("");
 }
 
-/** The lesson proposals of a task still waiting for review, which finishing it offers. */
+/** The lesson proposals of a task still waiting for review, general and its project's, which finishing it offers. */
 function waitingProposals(task: Task): Lesson[] {
-	return listLessons(lessonsDir(task.project)).filter(
+	return allLessons(lessonStores(task.project)).filter(
 		(lesson) => lesson.status === "proposed" && lesson.task === task.id,
 	);
 }
@@ -162,7 +162,7 @@ async function finishWithDialog(
 		const fate = choices.lessonFates.get(lesson.id) ?? "later";
 		if (fate === "later") continue;
 		try {
-			if (fate === "accept") said.push(await acceptLesson(lesson));
+			if (fate === "accept") said.push(await acceptLesson(lessonStores(task.project), lesson));
 			else {
 				await rejectLesson(lesson);
 				said.push(`Rejected "${lesson.title}"`);

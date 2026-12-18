@@ -141,11 +141,11 @@ These are defaults chosen while writing the build plan; they are easy to change 
   The handoff's settings are `automatic`, `threshold` and `idle-threshold` in its `[handoff]` table, the history's `index-months` and `delete-sessions-after-months` in its `[history]` table, and the account lists in its `[accounts]` table, `default` and one key per folder, such as `"~/projects/work"`; Castro writes the file with only comments naming each setting and its default when it is missing, each session reads it as it starts, and a key it does not know or a value of the wrong kind shows a warning and keeps that setting's default.
 - Your keymap file is `~/.castro/keymap.toml`; the key settings Castro writes from it live in `~/.castro/keys`, with whether you agreed to Castro's place in WezTerm's and herdr's configuration, except pi's `keybindings.json`, which lives in `~/.castro/agent`.
   They are the editor section in Neovim's notation (`editor.json`), Castro's own agent shortcuts in pi's (`agent.json`), the file WezTerm's line loads (`wezterm.lua`), Castro's section of herdr's configuration as Castro last wrote it (`herdr.toml`), and what Castro remembers (`state.json`): your answer, the version that wrote the keys and the backups it kept, each beside the file it backs up, named like it with `.before-castro` added.
-- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`.
+- Memory meant for people to read is Markdown: task state, ideas, handoffs and lessons; general ideas, which belong to no project, live in `~/.castro/ideas`, and general lessons, for every project, with the preferences waiting for review, in `~/.castro/lessons`.
 - Indexes and history are SQLite, through Node's built-in `node:sqlite`, so they add no dependency: the session index, `~/.castro/session-index.db`, with each session's line for briefings and the history index's words, and usage.
 - Each project has its own folder under `~/.castro/projects`, holding its tasks, ideas, handoffs, lessons, private run file, C# solution choice and its browser's profile, created only when there is something to keep in it.
   It is named after the repository with 8 hex digits of the SHA-256 of the project's identity, such as `shop-3f9a1c2e`, and records that identity in a `project.json`, with the main checkout an agent last found it in, from which the orchestrator finds its checkouts.
-  A task keeps its state in `tasks/<name>/task.md` there, each idea is a file of its own in `ideas`, and each lesson, and each lesson or preference proposed and waiting for review, is a file of its own in `lessons`.
+  A task keeps its state in `tasks/<name>/task.md` there, each idea is a file of its own in `ideas`, and each of the project's own lessons, proposed or accepted, is a file of its own in `lessons`.
   An origin URL is compared without its scheme, user, `.git` suffix or letter case, so `git@github.com:org/repo.git` and `https://github.com/org/repo` are one project.
   A project is identified by its repository's origin URL, or by its main checkout's path when it has no remote, so all of its worktrees share one folder; a folder outside git is a project of its own.
   A project identified by its path that gains an origin carries its folder over to its new identity, so its tasks and ideas stay with it.
@@ -158,7 +158,7 @@ These are defaults chosen while writing the build plan; they are easy to change 
 |---|---|---|
 | Preferences | `CLAUDE.md` and `AGENTS.md` files in parent folders | Always |
 | Project knowledge | The project's docs (`AGENTS.md`, `CONTEXT.md`, ADRs), committed or untracked per repository | The instructions file always, the rest on demand |
-| Lessons | Private, outside the repository, one set per project shared by all its workspaces | A one-line index always, the full text when relevant |
+| Lessons | Private, outside the repository: general ones for every project, and a project's own, shared by all its workspaces | A one-line index always, the full text when relevant |
 | Task state | With the task | Always, while the task is active |
 | Ideas | Private, outside the repository, one set per project shared by all its workspaces | How many are open always, an idea's full text when it is used |
 | Session history | pi's session files, inside Castro's folder | Only when searched |
@@ -183,20 +183,25 @@ Memory loads once at session start and does not change mid-session, so the provi
 - Ideas are written by you, or by the agent when you ask it to; only you mark one done or delete it.
 - The working agent keeps the task state current as it works, and writes the handoff itself as its last step before handing off.
   Castro adds the facts it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended, test runs among them.
+- A lesson is a short tip that keeps agents from repeating a mistake or getting stuck, which no fix or doc removes: its title says the tip in one line, and its text adds a few sentences at most, 600 characters, with why it was proposed in a sentence, so the queue stays quick to go through.
+  What the agent learns goes where it belongs first: a bug is fixed rather than learned, or told to you when the fix is large; how a project works goes in its docs; how you like work done is a preference.
+- A lesson is general unless it holds only in its project: general ones load in every project, from `~/.castro/lessons`, and a project's own only in that project, for what its docs cannot hold, as in a repository whose docs are not yours to change.
+  The index names both alike, so no two lessons share a name.
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
-  A proposal never interrupts the run: it waits in the project's queue, the agent says so in one line, and the footer counts the proposals to review.
-- `/lessons` reviews them, each with its title, its text and why it was proposed: Enter accepts, e edits it in the editor, and r rejects, without asking again.
-  It lists the proposals waiting first, then the accepted lessons, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its header says how much of the index's budget the lessons take.
+  A proposal never interrupts the run: it waits for your review, the agent says so in one line, and the footer counts the proposals to review, general and the project's.
+- `/lessons` reviews them, each with its title, its text and why it was proposed: Enter accepts, e edits it in the editor, r rejects, without asking again, and s moves a lesson between every project and this one.
+  It lists the proposals waiting first, each saying its scope, then the accepted lessons for every project, then this project's, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its header says how much of the index's budget the lessons take.
   A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
   Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
   The diff is an exact edit of a file the session loaded from outside the repository, the global one in `~/.castro/agent` or one in a folder above the repository, and accepting it writes nothing when the file has changed so that its old text no longer occurs once.
 - Project knowledge is edited by the agent in the repository as part of its work, like code, and reviewed in the pull request.
-- The agent proposes a lesson when something cost real time, when you correct it on something it should have known, at each handoff, and when a task finishes, but only when there is one: a handoff or a finish with nothing learned the hard way proposes none, and nothing requires a proposal.
-  It proposes lessons and preferences through its `lesson` tool, which also reads a lesson's full text and lists the proposals waiting, so two sessions do not propose the same; at most 20 wait in a project.
+- The agent proposes a lesson rarely: only when you correct it on something it should have known, or it lost real time to something that would catch an agent again; most sessions propose none, nothing at a handoff or a task's finish asks for one, and a session proposes one lesson at most.
+  It proposes lessons and preferences through its `lesson` tool, which also reads a lesson's full text and lists the proposals waiting, so two sessions do not propose the same; at most 5 wait at a time, general and the project's together, and a preference waits with the general lessons, since it holds beyond the project.
 - Accepted lessons load as one line each in the system prompt as a session starts, and the agent reads a lesson's full text through a tool when it is relevant.
   The index stays under about 1,500 tokens, some 40 lessons; past that, `/lessons` asks you to merge or retire some, and the agent may propose merges.
-  Until you do, the newest lessons that fit load, with a line saying how many older ones do not, which the tool lists; in `/lessons`, x retires a lesson, and m merges those marked with space into one new lesson, opened in the editor, retiring them.
+  Until you do, the newest lessons that fit load, with a line saying how many older ones do not, which the tool lists; in `/lessons`, x retires a lesson, and m merges those marked with space, of one scope, into one new lesson, opened in the editor, retiring them.
+  A lesson that replaces others may replace those of either scope, as a general lesson that grew out of a project's.
 - Finishing a task offers its pending lesson proposals for review, each to accept, reject or leave for later, which it is until you choose, and asks what becomes of an idea it took up, then archives the task.
 
 ## Tasks and sessions

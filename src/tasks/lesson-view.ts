@@ -1,8 +1,9 @@
 // /lessons in the agent (the spec's "Who writes memory"): the proposals waiting for review first, then the accepted
-// lessons, with the selected one's text, why it was proposed, the lessons a merge replaces and a preference's diff in a
-// pane below. Enter accepts a proposal, e edits one in the editor and r rejects one; x retires a lesson, and space marks
-// some that m merges into one. a shows the retired ones, from which o restores one. The header says how much of the
-// index's budget the accepted lessons take, and asks you to merge or retire some past it.
+// lessons for every project and those for this one, with the selected one's text, why it was proposed, the lessons a
+// merge replaces and a preference's diff in a pane below. Enter accepts a proposal, e edits one in the editor and r
+// rejects one; s moves a lesson between every project and this one; x retires a lesson, and space marks some that m
+// merges into one. a shows the retired ones, from which o restores one. The header says how much of the index's budget
+// the accepted lessons take, and asks you to merge or retire some past it.
 import {
 	type Color,
 	type Component,
@@ -38,6 +39,8 @@ export interface LessonActions {
 	edit(lesson: Lesson): Promise<ActionDone>;
 	retire(lesson: Lesson): Promise<ActionDone>;
 	restore(lesson: Lesson): Promise<ActionDone>;
+	/** Moves a lesson between every project and this one. */
+	move(lesson: Lesson): Promise<ActionDone>;
 	merge(lessons: Lesson[]): Promise<ActionDone>;
 }
 
@@ -96,13 +99,21 @@ export class LessonView implements Component {
 		this.#previews.clear();
 		const of = (status: Lesson["status"]) => this.#all.filter((lesson) => lesson.status === status);
 		const rows = (lessons: Lesson[]) => lessons.map((lesson) => ({ kind: "lesson" as const, lesson }));
+		const section = (text: string, lessons: Lesson[]): Row[] =>
+			lessons.length > 0 ? [{ kind: "heading", text }, ...rows(lessons)] : [];
 		if (this.#retired) this.#rows = rows(of("retired"));
 		else {
-			const waiting = of("proposed");
 			const accepted = of("accepted");
 			this.#rows = [
-				...(waiting.length > 0 ? [{ kind: "heading" as const, text: "to review" }, ...rows(waiting)] : []),
-				...(accepted.length > 0 ? [{ kind: "heading" as const, text: "lessons" }, ...rows(accepted)] : []),
+				...section("to review", of("proposed")),
+				...section(
+					"for every project",
+					accepted.filter((lesson) => lesson.scope === "general"),
+				),
+				...section(
+					`for ${this.#options.project}`,
+					accepted.filter((lesson) => lesson.scope === "project"),
+				),
 			];
 		}
 		const ordered = this.#ordered();
@@ -173,7 +184,11 @@ export class LessonView implements Component {
 		} else if (typed === "m" && !this.#retired) {
 			const marked = this.#ordered().filter((each) => this.#marked.has(each.id));
 			if (marked.length < 2) this.#notes.say("Space marks the lessons to merge, two or more");
+			else if (marked.some((each) => each.scope !== marked[0]?.scope))
+				this.#notes.say("Merge lessons of one scope; s moves a lesson between every project and this one");
 			else this.#act(() => actions.merge(marked));
+		} else if (typed === "s" && lesson && lesson.kind === "lesson" && lesson.status !== "retired") {
+			this.#act(() => actions.move(lesson));
 		} else if (lesson?.status === "proposed") {
 			if (matchesKey(data, "enter")) this.#review(lesson, () => actions.accept(lesson));
 			else if (typed === "e") this.#act(() => actions.edit(lesson));
@@ -223,7 +238,7 @@ export class LessonView implements Component {
 			list = [
 				"",
 				`   ${paint.fg(subtle, this.#retired ? "No retired lessons." : "No lessons, and no proposals waiting.")}`,
-				`   ${paint.fg(muted, this.#retired ? "" : "The agent proposes lessons as it learns something the hard way.")}`,
+				`   ${paint.fg(muted, this.#retired ? "" : "The agent proposes one now and then: a tip that keeps it from repeating a mistake.")}`,
 			];
 		} else {
 			const lines = this.#rows.map((row) =>
@@ -253,11 +268,14 @@ export class LessonView implements Component {
 				["a", "lessons"],
 				["q", "close"],
 			]);
+		const move: [string, string][] =
+			lesson?.kind === "lesson" ? [["s", lesson.scope === "general" ? "this project only" : "every project"]] : [];
 		if (lesson?.status === "proposed")
 			return keyHints(paint, width, [
 				["enter", "accept"],
 				["e", "edit"],
 				["r", "reject"],
+				...move,
 				["a", "retired"],
 				["q", "close"],
 			]);
@@ -265,6 +283,7 @@ export class LessonView implements Component {
 			return keyHints(paint, width, [
 				["e", "edit"],
 				["x", "retire"],
+				...move,
 				["space", "mark"],
 				...(this.#marked.size >= 2 ? ([["m", `merge ${this.#marked.size}`]] as const) : []),
 				["a", "retired"],
@@ -282,8 +301,14 @@ export class LessonView implements Component {
 		const mark = selected ? paint.fg(iris, "▌") : " ";
 		const dot = this.#marked.has(lesson.id) ? paint.fg(foam, "●") : " ";
 		const task = lesson.task ? this.#options.source.taskName(lesson.task) : undefined;
+		// Accepted lessons show under their scope's heading; the others say theirs.
+		const scope =
+			lesson.status === "accepted" || lesson.kind === "preference"
+				? ""
+				: paint.fg(subtle, lesson.scope === "general" ? "every project" : this.#options.project);
 		const facts = [
 			lesson.kind === "preference" ? paint.fg(rose, "preference") : "",
+			scope,
 			lesson.status === "proposed" && task ? paint.fg(subtle, task) : "",
 			paint.fg(muted, `${ago(lesson.accepted ?? lesson.added, now)} ago`),
 		].filter(Boolean);

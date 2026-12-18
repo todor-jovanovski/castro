@@ -7,14 +7,16 @@ import { log } from "../log.ts";
 import { LessonView } from "../tasks/lesson-view.ts";
 import {
 	acceptLesson,
+	allLessons,
 	changeLesson,
 	changePreview,
 	type Lesson,
+	type LessonStores,
 	lessonFile,
 	lessonIndex,
-	lessonsDir,
-	listLessons,
+	lessonStores,
 	mergeLessons,
+	moveLesson,
 	rejectLesson,
 } from "../tasks/lessons.ts";
 import type { ActionDone } from "../tasks/task-view.ts";
@@ -26,7 +28,7 @@ import { openInWorkspaceEditor } from "./open-in-editor.ts";
 import { OVERLAY, overlayHeight, paintOf, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import { taskSession } from "./task-session.ts";
 
-function lessonActions(ctx: ExtensionContext, dir: string, after: { run?: () => Promise<void> }) {
+function lessonActions(ctx: ExtensionContext, stores: LessonStores, after: { run?: () => Promise<void> }) {
 	const said = (text: string): ActionDone => {
 		log("lessons", text);
 		lessonQueue.refresh();
@@ -39,7 +41,7 @@ function lessonActions(ctx: ExtensionContext, dir: string, after: { run?: () => 
 		};
 	};
 	return {
-		accept: async (lesson: Lesson): Promise<ActionDone> => said(await acceptLesson(lesson)),
+		accept: async (lesson: Lesson): Promise<ActionDone> => said(await acceptLesson(stores, lesson)),
 		reject: async (lesson: Lesson): Promise<ActionDone> => {
 			await rejectLesson(lesson);
 			return said(`Rejected "${lesson.title}"`);
@@ -56,8 +58,12 @@ function lessonActions(ctx: ExtensionContext, dir: string, after: { run?: () => 
 			await changeLesson(lesson, (current) => ({ ...current, status: "accepted" }));
 			return said(`Restored "${lesson.title}"`);
 		},
+		move: async (lesson: Lesson): Promise<ActionDone> => {
+			const moved = await moveLesson(stores, lesson);
+			return said(`"${lesson.title}" is ${moved.scope === "general" ? "for every project" : "for this project only"}`);
+		},
 		merge: async (lessons: Lesson[]): Promise<ActionDone> => {
-			const merged = await mergeLessons(dir, lessons);
+			const merged = await mergeLessons(stores, lessons);
 			log("lessons", `merged ${lessons.map((lesson) => lesson.id).join(", ")} into ${merged.id}`);
 			edit(merged);
 			return { close: true };
@@ -66,20 +72,25 @@ function lessonActions(ctx: ExtensionContext, dir: string, after: { run?: () => 
 }
 
 async function showLessons(ctx: ExtensionCommandContext, project: string): Promise<void> {
-	const dir = lessonsDir(project);
+	const stores = lessonStores(project);
 	const after: { run?: () => Promise<void> } = {};
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
 				new LessonView({
 					source: {
-						lessons: () => listLessons(dir),
-						watch: (changed) => watchFolder(dir, changed),
+						lessons: () => allLessons(stores),
+						watch: (changed) => {
+							const stops = [watchFolder(stores.general, changed), watchFolder(stores.project, changed)];
+							return () => {
+								for (const stop of stops) stop();
+							};
+						},
 						taskName: (id) => findTask(project, id)?.name,
 						preview: (change) => changePreview(change),
 						shortPath: (path) => homePath(path),
 					},
-					actions: lessonActions(ctx, dir, after),
+					actions: lessonActions(ctx, stores, after),
 					project: projectLabel(project),
 					paint: () => paintOf(ctx),
 					requestRender: () => tui.requestRender(),
@@ -110,7 +121,7 @@ export function lessonsInterface(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("lessons", {
-		description: "Review the lessons and preferences the agent proposed, and tidy the project's lessons",
+		description: "Review the lessons and preferences the agent proposed, and tidy the lessons",
 		handler: async (_args, ctx) => {
 			const project = taskSession.project;
 			if (!project) return;
@@ -118,7 +129,7 @@ export function lessonsInterface(pi: ExtensionAPI): void {
 				await showLessons(ctx, project);
 				return;
 			}
-			const lessons = listLessons(lessonsDir(project));
+			const lessons = allLessons(lessonStores(project));
 			const waiting = lessons.filter((lesson) => lesson.status === "proposed").length;
 			const index = lessonIndex(lessons).text || "No accepted lessons.";
 			ctx.ui.notify(

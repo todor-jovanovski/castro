@@ -10,6 +10,7 @@ function lesson(id: string, status: Lesson["status"], extra: Partial<Lesson> = {
 	return {
 		id,
 		dir: "/p/lessons",
+		scope: "project",
 		kind: "lesson",
 		status,
 		title: `Title of ${id}`,
@@ -51,6 +52,7 @@ function view(lessons: Lesson[]) {
 			edit: record("edit"),
 			retire: record("retire"),
 			restore: record("restore"),
+			move: record("move"),
 			merge: record("merge"),
 		},
 		project: "castro",
@@ -79,14 +81,37 @@ describe("/lessons", () => {
 		]);
 		const shown = screen();
 		expect(shown).toMatch(/lessons +castro · 1 to review · 1 lesson, about \d+ of 1,500 tokens/);
-		expect(shown.indexOf("to review\n")).toBeLessThan(shown.indexOf("Title of kept"));
-		expect(shown).toMatch(/Title of waiting +login · 1m ago/);
+		expect(shown.indexOf("│ to review ")).toBeLessThan(shown.indexOf("Title of kept"));
+		expect(shown).toMatch(/Title of waiting +castro · login · 1m ago/);
 		expect(shown).toContain("Text of waiting");
 		expect(shown).toContain("Why: Why waiting");
 		expect(shown).toContain("Replaces: Title of kept");
 		expect(shown).not.toContain("Title of gone");
-		expect(shown).toContain("enter accept · e edit · r reject");
+		expect(shown).toContain("enter accept · e edit · r reject · s every project");
 		component.dispose();
+	});
+
+	it("lists the lessons for every project apart from this project's, and s moves one between them", async () => {
+		const { screen, press, calls } = view([
+			lesson("everywhere", "proposed", { scope: "general" }),
+			lesson("tip", "accepted", { scope: "general" }),
+			lesson("local", "accepted"),
+		]);
+		const shown = screen();
+		expect(shown).toMatch(/Title of everywhere +every project · 1m ago/);
+		const at = (text: string) => shown.indexOf(text);
+		expect(at("│ for every project ")).toBeGreaterThan(at("Title of everywhere"));
+		expect(at("Title of tip")).toBeGreaterThan(at("│ for every project "));
+		expect(at("│ for castro ")).toBeGreaterThan(at("Title of tip"));
+		expect(at("Title of local")).toBeGreaterThan(at("│ for castro "));
+		expect(shown).toContain("s this project only");
+		await press("s");
+		await press("j");
+		await press(" ");
+		await press(" ");
+		await press("m");
+		expect(screen()).toContain("Merge lessons of one scope");
+		expect(calls).toEqual(["move everywhere"]);
 	});
 
 	it("accepts and rejects proposals, retires lessons and merges those marked", async () => {
