@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { acceptedLessons, lessonsDir, listLessons } from "../../src/tasks/lessons.ts";
+import { acceptedLessons, generalLessonsDir, listLessons } from "../../src/tasks/lessons.ts";
 import { STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
@@ -12,7 +12,7 @@ import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
 describe("lessons", () => {
 	test("are proposed by the agent, reviewed in /lessons, and loaded into the next session", async ({ sandbox }) => {
-		const project = repository(sandbox, "feat/lessons");
+		repository(sandbox, "feat/lessons");
 		// Above the repository, so pi loads it and a preference may change it.
 		const rules = join(sandbox.root, "CLAUDE.md");
 		writeFileSync(rules, "# Rules\n\n- Use plain dashes.\n");
@@ -62,7 +62,8 @@ describe("lessons", () => {
 			agent.write("\r");
 			await agent.waitForScreen('Accepted "Run npm ci before the tests', 10_000);
 			expect(readFileSync(rules, "utf8")).toBe("# Rules\n\n- Use plain dashes.\n- Fetch before branching.\n");
-			expect(listLessons(lessonsDir(project))).toMatchObject([{ status: "accepted", kind: "lesson" }]);
+			// A lesson is for every project unless the agent says otherwise.
+			expect(listLessons(generalLessonsDir(sandbox.home))).toMatchObject([{ status: "accepted", kind: "lesson" }]);
 			agent.write("q");
 			// Closed, and reviewed, so the footer counts none.
 			const deadline = Date.now() + 10_000;
@@ -89,7 +90,7 @@ describe("lessons", () => {
 	});
 
 	test("finishing a task offers the proposals it left waiting", async ({ sandbox }) => {
-		const project = repository(sandbox, "feat/login");
+		repository(sandbox, "feat/login");
 		const model = scriptedModel(sandbox, [
 			{
 				toolCalls: [
@@ -119,7 +120,9 @@ describe("lessons", () => {
 			await agent.waitForScreen(/branch feat\/login/, 30_000);
 			agent.write("\r");
 			await agent.waitForScreen('Accepted "The login form posts twice on Enter"', 30_000);
-			expect(acceptedLessons(project).map((lesson) => lesson.title)).toEqual(["The login form posts twice on Enter"]);
+			expect(acceptedLessons(generalLessonsDir(sandbox.home)).map((lesson) => lesson.title)).toEqual([
+				"The login form posts twice on Enter",
+			]);
 			agent.write("\x04");
 			await agent.waitForExit();
 		} finally {

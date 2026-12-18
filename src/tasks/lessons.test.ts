@@ -5,18 +5,22 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	acceptedLessons,
 	acceptLesson,
+	allLessons,
 	changeLesson,
 	changePreview,
 	findLesson,
 	INDEX_TOKEN_CAP,
 	indexTokens,
 	type Lesson,
+	type LessonStores,
 	lessonFile,
 	lessonIndex,
-	lessonsDir,
+	lessonStores,
 	listLessons,
+	MAX_TEXT,
 	MAX_WAITING,
 	mergeLessons,
+	moveLesson,
 	PreferenceConflict,
 	preferenceFile,
 	preferenceFiles,
@@ -28,21 +32,26 @@ import {
 import { estimateTokens } from "./task-state.ts";
 
 let root: string;
-let project: string;
+let stores: LessonStores;
+/** The project's own store, where the tests' lessons are kept unless they say otherwise. */
 let dir: string;
 
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "castro-lessons-"));
-	project = join(root, "project");
-	dir = lessonsDir(project);
+	stores = lessonStores(join(root, "project"), join(root, "home"));
+	dir = stores.project;
 });
+
+/** Proposes a lesson for this project, as most of these tests keep them. */
+function propose(lesson: Parameters<typeof proposeLesson>[1], now?: number): Promise<Lesson> {
+	return proposeLesson(stores, { scope: "project", ...lesson }, now);
+}
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("lessons", () => {
 	it("are proposed one Markdown file each, and read back as they were written", async () => {
-		const lesson = await proposeLesson(
-			dir,
+		const lesson = await propose(
 			{
 				title: "Fetch before branching: a branch cut from a stale main waits behind",
 				text: "Run git fetch first.\n\n## Not a section of Castro's\n\n```\n## Why\n```",
@@ -78,61 +87,102 @@ describe("lessons", () => {
 				"",
 			].join("\n"),
 		);
-		expect(findLesson(project, lesson.id)).toEqual(lesson);
-		expect(findLesson(project, "../escape")).toBeUndefined();
-		expect(waitingLessons(project)).toHaveLength(1);
-		expect(acceptedLessons(project)).toHaveLength(0);
+		expect(lesson.scope).toBe("project");
+		expect(findLesson(stores, lesson.id)).toEqual(lesson);
+		expect(findLesson(stores, "../escape")).toBeUndefined();
+		expect(waitingLessons(dir)).toHaveLength(1);
+		expect(acceptedLessons(dir)).toHaveLength(0);
 	});
 
-	it("take a title of one short line", async () => {
-		await expect(proposeLesson(dir, { title: "", text: "x" })).rejects.toThrow("needs a title");
-		await expect(proposeLesson(dir, { title: "One\nTwo", text: "x" })).rejects.toThrow("one line");
-		await expect(proposeLesson(dir, { title: "x".repeat(161), text: "x" })).rejects.toThrow("at most 160");
+	it("are tips: a title of one short line, and a few sentences besides", async () => {
+		await expect(propose({ title: "", text: "x" })).rejects.toThrow("needs a title");
+		await expect(propose({ title: "One\nTwo", text: "x" })).rejects.toThrow("one line");
+		await expect(propose({ title: "x".repeat(161), text: "x" })).rejects.toThrow("at most 160");
+		await expect(propose({ title: "Long", text: "x".repeat(MAX_TEXT + 1) })).rejects.toThrow(
+			"not the story of how it was found",
+		);
+		await expect(propose({ title: "Long why", text: "x", why: "x".repeat(301) })).rejects.toThrow("in a sentence");
 	});
 
-	it("wait at most so many in a project", async () => {
-		for (let index = 0; index < MAX_WAITING; index++) await proposeLesson(dir, { title: `Lesson ${index}`, text: "x" });
-		await expect(proposeLesson(dir, { title: "One more", text: "x" })).rejects.toThrow("/lessons");
+	it("are for every project unless they say otherwise, and a preference waits with them", async () => {
+		const general = await proposeLesson(stores, { title: "Read the error before retrying", text: "x" });
+		expect(general).toMatchObject({ scope: "general", dir: stores.general });
+		const preference = await proposeLesson(stores, {
+			title: "Fetch first",
+			change: { file: join(root, "CLAUDE.md"), old: "", new: "- Fetch first." },
+		});
+		expect(preference).toMatchObject({ scope: "general", kind: "preference" });
+		// A name one store has is free in neither, as the index names lessons of both alike.
+		const same = await propose({ title: "Read the error before retrying", text: "y" });
+		expect(same.id).toBe("read-the-error-before-2");
+		expect(allLessons(stores).map((lesson) => [lesson.id, lesson.scope])).toHaveLength(3);
+	});
+
+	it("are one a session at most, and only a few wait at a time", async () => {
+		await propose({ title: "First", text: "x", session: "s1" });
+		await expect(propose({ title: "Second", text: "x", session: "s1" })).rejects.toThrow(
+			"This session proposed the lesson first already",
+		);
+		await proposeLesson(stores, { title: "From another session", text: "x", scope: "general", session: "s2" });
+		for (let index = 2; index < MAX_WAITING; index++) await propose({ title: `Lesson ${index}`, text: "x" });
+		expect(allLessons(stores).filter((lesson) => lesson.status === "proposed")).toHaveLength(MAX_WAITING);
+		await expect(propose({ title: "One more", text: "x" })).rejects.toThrow("/lessons");
+	});
+
+	it("move between every project and this one, as they are", async () => {
+		const lesson = await propose({ title: "Build first", text: "Run the build.", why: "It bit." });
+		const moved = await moveLesson(stores, lesson);
+		expect(moved).toMatchObject({ id: "build-first", scope: "general", dir: stores.general, text: "Run the build." });
+		expect(listLessons(dir)).toEqual([]);
+		expect(findLesson(stores, "build-first")?.scope).toBe("general");
+		const back = await moveLesson(stores, moved);
+		expect(back.scope).toBe("project");
+		expect(listLessons(stores.general)).toEqual([]);
 	});
 
 	it("are accepted, rejected, retired and restored", async () => {
-		const first = await proposeLesson(dir, { title: "First", text: "One" }, 1);
-		const second = await proposeLesson(dir, { title: "Second", text: "Two" }, 2);
-		expect(await acceptLesson(first, 10)).toBe('Accepted "First"');
-		await expect(acceptLesson(first)).rejects.toThrow("no longer waits");
+		const first = await propose({ title: "First", text: "One" }, 1);
+		const second = await propose({ title: "Second", text: "Two" }, 2);
+		expect(await acceptLesson(stores, first, 10)).toBe('Accepted "First"');
+		await expect(acceptLesson(stores, first)).rejects.toThrow("no longer waits");
 		await rejectLesson(second);
 		expect(listLessons(dir).map((lesson) => [lesson.id, lesson.status])).toEqual([["first", "accepted"]]);
 		await changeLesson(first, (current) => ({ ...current, status: "retired" }));
-		expect(acceptedLessons(project)).toEqual([]);
+		expect(acceptedLessons(dir)).toEqual([]);
 		await changeLesson(first, (current) => ({ ...current, status: "accepted" }));
-		expect(acceptedLessons(project)).toMatchObject([{ id: "first", accepted: 10 }]);
+		expect(acceptedLessons(dir)).toMatchObject([{ id: "first", accepted: 10 }]);
 	});
 
-	it("that replace accepted ones retire them as they are accepted", async () => {
-		const old = await proposeLesson(dir, { title: "Old", text: "Old text" });
-		await acceptLesson(old);
-		await expect(proposeLesson(dir, { title: "New", text: "x", replaces: ["missing"] })).rejects.toThrow(
+	it("that replace accepted ones retire them as they are accepted, of either scope", async () => {
+		const old = await propose({ title: "Old", text: "Old text" });
+		await acceptLesson(stores, old);
+		await expect(propose({ title: "New", text: "x", replaces: ["missing"] })).rejects.toThrow(
 			"no accepted lesson missing",
 		);
-		const update = await proposeLesson(dir, { title: "New", text: "Both", replaces: ["old"] });
-		expect(await acceptLesson(update)).toBe('Accepted "New", retiring the lesson it replaces');
-		expect(findLesson(project, "old")?.status).toBe("retired");
-		expect(findLesson(project, "new")).toMatchObject({ status: "accepted", replaces: ["old"] });
+		// A general lesson that grew out of the project's.
+		const update = await proposeLesson(stores, { title: "New", text: "Both", replaces: ["old"] });
+		expect(await acceptLesson(stores, update)).toBe('Accepted "New", retiring the lesson it replaces');
+		expect(findLesson(stores, "old")?.status).toBe("retired");
+		expect(findLesson(stores, "new")).toMatchObject({ status: "accepted", scope: "general", replaces: ["old"] });
 	});
 
-	it("merge into one new lesson, retiring them", async () => {
-		const a = await proposeLesson(dir, { title: "A", text: "Text A" }, 1);
-		const b = await proposeLesson(dir, { title: "B", text: "Text B" }, 2);
-		await acceptLesson(a, 3);
-		await acceptLesson(b, 4);
-		const merged = await mergeLessons(dir, [findLesson(project, "b") as Lesson, findLesson(project, "a") as Lesson], 5);
+	it("merge into one new lesson, retiring them, when they are of one scope", async () => {
+		const a = await propose({ title: "A", text: "Text A" }, 1);
+		const b = await propose({ title: "B", text: "Text B" }, 2);
+		await acceptLesson(stores, a, 3);
+		await acceptLesson(stores, b, 4);
+		const general = await proposeLesson(stores, { title: "C", text: "Text C" });
+		await acceptLesson(stores, general);
+		const of = (id: string) => findLesson(stores, id) as Lesson;
+		await expect(mergeLessons(stores, [of("a"), of("c")])).rejects.toThrow("of one scope");
+		const merged = await mergeLessons(stores, [of("b"), of("a")], 5);
 		expect(merged).toMatchObject({
 			title: "B",
 			status: "accepted",
 			replaces: ["b", "a"],
 			text: "B\n\nText B\n\nA\n\nText A",
 		});
-		expect(acceptedLessons(project).map((lesson) => lesson.id)).toEqual([merged.id]);
+		expect(acceptedLessons(dir).map((lesson) => lesson.id)).toEqual([merged.id]);
 	});
 
 	it("load as an index of the latest accepted that fit under its cap, saying how many do not", async () => {
@@ -140,6 +190,7 @@ describe("lessons", () => {
 		const lessons: Lesson[] = Array.from({ length: 60 }, (_, index) => ({
 			id: `lesson-${index}`,
 			dir,
+			scope: "project",
 			kind: "lesson",
 			status: "accepted",
 			title: `A lesson with a long title that runs on for a while, as the agent writes them, number ${index}`,
@@ -158,7 +209,7 @@ describe("lessons", () => {
 		const small = lessonIndex(lessons.slice(0, 2));
 		expect(small.text).toBe(
 			[
-				"Lessons learned in this project, one line each; read one's full text with the lesson tool when its line bears on your work:",
+				"Lessons, one line each; read one's full text with the lesson tool when its line bears on your work:",
 				`- lesson-0: ${lessons[0]?.title}`,
 				`- lesson-1: ${lessons[1]?.title}`,
 			].join("\n"),
@@ -176,26 +227,26 @@ describe("preferences", () => {
 
 	it("are kept with their exact change, and written into the file as they are accepted", async () => {
 		const change = { file, old: "- Keep commits brief.\n", new: "- Keep commits brief.\n- Fetch before branching.\n" };
-		const preference = await proposeLesson(dir, { title: "Fetch before branching", why: "It bit twice", change });
+		const preference = await proposeLesson(stores, { title: "Fetch before branching", why: "It bit twice", change });
 		expect(preference.kind).toBe("preference");
-		expect(findLesson(project, preference.id)?.change).toEqual(change);
+		expect(findLesson(stores, preference.id)?.change).toEqual(change);
 		expect(changePreview(change, 1).lines).toEqual([
 			{ kind: "context", text: "- Use plain dashes." },
 			{ kind: "removed", text: "- Keep commits brief." },
 			{ kind: "added", text: "- Keep commits brief." },
 			{ kind: "added", text: "- Fetch before branching." },
 		]);
-		expect(await acceptLesson(preference)).toBe(`Wrote "Fetch before branching" into ${file}`);
+		expect(await acceptLesson(stores, preference)).toBe(`Wrote "Fetch before branching" into ${file}`);
 		expect(readFileSync(file, "utf8")).toBe(
 			"# Rules\n\n- Use plain dashes.\n- Keep commits brief.\n- Fetch before branching.\n",
 		);
-		expect(listLessons(dir)).toEqual([]);
+		expect(allLessons(stores)).toEqual([]);
 	});
 
 	it("keep text with fences of its own exactly", async () => {
 		const change = { file, old: "", new: "Run:\n```sh\nnpm test\n```\n" };
-		const preference = await proposeLesson(dir, { title: "Run the tests", change });
-		expect(findLesson(project, preference.id)?.change).toEqual(change);
+		const preference = await proposeLesson(stores, { title: "Run the tests", change });
+		expect(findLesson(stores, preference.id)?.change).toEqual(change);
 	});
 
 	it("add at the end of the file when they replace nothing, creating it if need be", () => {
@@ -211,11 +262,11 @@ describe("preferences", () => {
 
 	it("write nothing once the file no longer holds their old text once", async () => {
 		const change = { file, old: "- Keep commits brief.", new: "- Keep commits short." };
-		const preference = await proposeLesson(dir, { title: "Short commits", change });
+		const preference = await proposeLesson(stores, { title: "Short commits", change });
 		writeFileSync(file, "# Rules\n");
-		await expect(acceptLesson(preference)).rejects.toThrow(PreferenceConflict);
+		await expect(acceptLesson(stores, preference)).rejects.toThrow(PreferenceConflict);
 		expect(changePreview(change).problem).toContain("no longer holds the text it would replace");
-		expect(listLessons(dir)).toHaveLength(1);
+		expect(allLessons(stores)).toHaveLength(1);
 		expect(() => withChange("a a", { file, old: "a", new: "b" })).toThrow("2 times");
 		expect(withChange("cost $1", { file, old: "$1", new: "$& and $2" })).toBe("cost $& and $2");
 	});

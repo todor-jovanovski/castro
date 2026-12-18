@@ -177,8 +177,8 @@ What is true about a project for anyone working on it: conventions, architecture
 _Avoid_: docs (on its own), project memory
 
 **Lesson**:
-Something learned the hard way in a project that is not documentation, such as a gotcha, a dead end or a required order of steps.
-Lessons are private, shared by all of a project's workspaces, and kept only once you approve them.
+A short tip that keeps agents from repeating a mistake or getting stuck, which no fix or doc removes.
+A lesson is general, for every project, or a project's own, for what its docs cannot hold; lessons are private, and kept only once you approve them.
 _Avoid_: note, learning, memory (on its own)
 
 **Proposal**:
