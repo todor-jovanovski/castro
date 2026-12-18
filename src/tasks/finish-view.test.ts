@@ -120,4 +120,55 @@ describe("finishing a task", () => {
 		);
 		view.dispose();
 	});
+
+	it("opens again as you left it, in a plan made again, as after a handoff set it aside", async () => {
+		const plan = () =>
+			Promise.resolve({
+				main: "/repo",
+				choices: [
+					{ kind: "branch" as const, target: "feat/login", ticked: true },
+					{ kind: "worktree" as const, target: "/repo-login", ticked: false, loss: "1 uncommitted change" },
+				],
+			});
+		const options = {
+			task: "login",
+			askOutcome: false,
+			finished: true,
+			ideas: [],
+			lessons: [proposal("one")],
+			paint: () => paint,
+			requestRender: () => {},
+			done: () => {},
+			height: () => 30,
+		};
+		const first = new FinishView({ ...options, plan: plan() });
+		await new Promise((resolve) => setImmediate(resolve));
+		first.handleInput(" ");
+		first.handleInput("\x1b[B");
+		first.handleInput(" ");
+		first.handleInput("\x1b[B");
+		first.handleInput(" ");
+		const state = first.state();
+		first.dispose();
+		expect(state.ticked).toEqual(["worktree /repo-login"]);
+
+		const again = new FinishView({ ...options, plan: plan(), restore: state });
+		await new Promise((resolve) => setImmediate(resolve));
+		const screen = again.render(100).map(stripTerminalSequences).join("\n");
+		expect(screen).toMatch(/Title of one +‹ accept ›/);
+		expect(screen).toContain("[ ] branch feat/login");
+		expect(screen).toContain("[x] worktree /repo-login");
+		expect(screen).toMatch(/▌ +\[x\] worktree/);
+		again.dispose();
+
+		// Set aside before its plan was known, it keeps the plan's own ticks.
+		const early = new FinishView({ ...options, plan: new Promise(() => {}) });
+		const unknown = early.state();
+		early.dispose();
+		expect(unknown.ticked).toBeUndefined();
+		const fresh = new FinishView({ ...options, plan: plan(), restore: unknown });
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fresh.render(100).map(stripTerminalSequences).join("\n")).toContain("[x] branch feat/login");
+		fresh.dispose();
+	});
 });

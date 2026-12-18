@@ -1,7 +1,9 @@
 // Handoffs and briefings with the built castro (the spec's "Context renewal" and "Tasks and sessions"): /handoff and the
 // threshold carry the work on in a continued session in the same process, from the task state, the handoff and your
-// last exchange; Esc during the handoff's turn cancels it, and a message sent meanwhile waits; a new session starts
-// with a briefing from the session index; and compaction, the safety net, keeps the task state.
+// last exchange; Esc during the handoff's turn cancels it, and a message sent meanwhile waits; the finishing dialog
+// never holds a handoff; a new session starts with a briefing from the session index; and compaction, the safety net,
+// keeps the task state.
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
@@ -253,6 +255,91 @@ describe("handoffs", () => {
 				["user", "One last thing"],
 				["assistant", "Got the last thing."],
 			]);
+			agent.write("\x04");
+			await agent.waitForExit();
+		} finally {
+			agent.dispose();
+		}
+	});
+});
+
+/** Whether the sandbox's repository has a local branch. */
+function hasBranch(sandbox: CastroSandbox, branch: string): boolean {
+	return spawnSync("git", ["-C", sandbox.cwd, "branch", "--list", branch], { encoding: "utf8" }).stdout.trim() !== "";
+}
+
+describe("the finishing dialog", () => {
+	test("opens in the continued session of a handoff its run ended past the threshold with, which goes first", async ({
+		sandbox,
+	}) => {
+		settings(sandbox, "[handoff]\nthreshold = 40_000\n");
+		repository(sandbox, "feat/login");
+		const model = scriptedModel(sandbox, [
+			{ toolCalls: [{ name: "task", arguments: { action: "finish", outcome: "Merged as #8" } }] },
+			{ text: "Done with login." },
+			{ text: HANDOFF },
+		]);
+		const log = Array.from({ length: 4000 }, (_, i) => `Line ${i} of the build log, which goes on and on`).join("\n");
+		const agent = sandbox.startTerminal([...model.args, "--task", "login", `Ship it once this passes:\n${log}`], {
+			env: model.env,
+		});
+		try {
+			// The handoff reads the prompt cache while it is warm, before the dialog waits for you, which needs no model.
+			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
+			await agent.waitForScreen("castro finish login", 30_000);
+			await agent.waitForScreen("[x] branch feat/login", 30_000);
+			agent.write("\r");
+			await agent.waitForScreen("Deleted the branch feat/login", 30_000);
+			expect(hasBranch(sandbox, "feat/login")).toBe(false);
+			const [, continued] = sessions(sandbox);
+			const handoff = continued?.entries.find((entry) => entry.customType === "castro-handoff") as
+				| (Entry & { details?: { reason: string } })
+				| undefined;
+			expect(handoff?.details?.reason).toBe("threshold");
+			agent.write("\x04");
+			await agent.waitForExit();
+		} finally {
+			agent.dispose();
+		}
+	});
+
+	test("is set aside by a handoff while it waits for you, and opens again in the continued session as you left it", async ({
+		sandbox,
+	}) => {
+		settings(sandbox, "[handoff]\nthreshold = 40_000\n");
+		repository(sandbox, "feat/login");
+		const go = join(sandbox.root, "go");
+		const model = scriptedModel(sandbox, [
+			{
+				toolCalls: [
+					{
+						name: "bash",
+						arguments: { command: `while [ ! -f ${go} ]; do sleep 0.2; done; echo built`, run_in_background: true },
+					},
+					{ name: "task", arguments: { action: "finish", outcome: "Merged as #8" } },
+				],
+			},
+			{ text: "Done with login." },
+			// The background command's end starts a run, whose long answer takes the context past the threshold.
+			{ text: `The build passed.\n\n${"word ".repeat(40_000)}` },
+			{ text: HANDOFF },
+		]);
+		const agent = sandbox.startTerminal([...model.args, "--task", "login"], { env: model.env });
+		try {
+			await agent.waitForScreen("Created the task login for this session", STARTUP_MS);
+			agent.write("Ship it\r");
+			await agent.waitForScreen("castro finish login", 30_000);
+			await agent.waitForScreen("[x] branch feat/login", 30_000);
+			agent.write(" ");
+			await agent.waitForScreen("[ ] branch feat/login", 10_000);
+			writeFileSync(go, "");
+			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
+			// The dialog closed as the handoff began, so this is the one the continued session opened again.
+			await agent.waitForScreen("[ ] branch feat/login", 30_000);
+			agent.write("\r");
+			await agent.waitForScreen("Finished login", 30_000);
+			expect(agent.screen()).not.toContain("castro finish login");
+			expect(hasBranch(sandbox, "feat/login")).toBe(true);
 			agent.write("\x04");
 			await agent.waitForExit();
 		} finally {

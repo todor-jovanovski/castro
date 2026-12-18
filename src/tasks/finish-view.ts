@@ -1,7 +1,8 @@
 // The one dialog finishing a task asks (the spec's "Tasks and sessions"): its outcome, when you finish it yourself, what
 // becomes of each idea it took up, its lesson proposals still waiting, to accept, reject or leave for later, which they
 // are until you choose, and whether to delete its local branches and the worktrees made for it, each ticked only when
-// nothing would be lost, with what it would lose. Enter finishes; Esc leaves everything as it is.
+// nothing would be lost, with what it would lose. Enter finishes; Esc leaves everything as it is. A handoff that sets
+// it aside takes what you chose so far, and the dialog opens again with it in the continued session.
 import {
 	type Component,
 	Input,
@@ -33,6 +34,21 @@ export interface FinishChoices {
 	ticked: DeleteChoice[];
 }
 
+/** What the dialog holds, to open it again as you left it, as in the session a handoff carries on in. */
+export interface FinishState {
+	outcome: string;
+	fates: Map<string, IdeaFate>;
+	lessonFates: Map<string, LessonFate>;
+	/** What was ticked to delete, each as choiceKey says, or the plan's own ticks when it was not known yet. */
+	ticked?: string[];
+	selected: number;
+}
+
+/** A choice to delete, as the same branch or worktree is known by in a plan made again. */
+function choiceKey(choice: DeleteChoice): string {
+	return `${choice.kind} ${choice.target}`;
+}
+
 /** The next of some choices, or the one before with step -1, going round. */
 function cycled<T>(choices: readonly T[], current: T, step: number): T {
 	const index = Math.max(0, choices.indexOf(current));
@@ -49,6 +65,8 @@ export interface FinishViewOptions {
 	/** Its lesson proposals still waiting for review. */
 	lessons: readonly Lesson[];
 	plan: Promise<FinishingPlan>;
+	/** What you chose before a handoff set the dialog aside. */
+	restore?: FinishState;
 	paint: () => Paint;
 	requestRender: () => void;
 	done: (choices: FinishChoices | undefined) => void;
@@ -77,20 +95,32 @@ export class FinishView implements Component {
 		this.#options = options;
 		this.#frames = new Frames(options.requestRender);
 		this.#frames.hold("loading", true);
-		this.#outcome.focused = options.askOutcome;
-		for (const idea of options.ideas) this.#fates.set(idea.id, "done");
-		for (const lesson of options.lessons) this.#lessonFates.set(lesson.id, "later");
+		const { restore } = options;
+		for (const idea of options.ideas) this.#fates.set(idea.id, restore?.fates.get(idea.id) ?? "done");
+		for (const lesson of options.lessons) {
+			this.#lessonFates.set(lesson.id, restore?.lessonFates.get(lesson.id) ?? "later");
+		}
+		if (restore) {
+			this.#outcome.setValue(restore.outcome);
+			this.#selected = restore.selected;
+		}
+		this.#outcome.focused = this.#items()[this.#selected]?.kind === "outcome";
 		options.plan
 			.then(
 				(plan) => {
 					this.#plan = plan;
-					for (const choice of plan.choices) if (choice.ticked) this.#ticked.add(choice);
+					const ticked = restore?.ticked;
+					for (const choice of plan.choices) {
+						if (ticked ? ticked.includes(choiceKey(choice)) : choice.ticked) this.#ticked.add(choice);
+					}
 				},
 				(error: Error) => {
 					this.#planError = error.message;
 				},
 			)
 			.finally(() => {
+				// What was selected in a plan made earlier may be past the end of this one.
+				this.#selected = Math.min(this.#selected, Math.max(0, this.#items().length - 1));
 				this.#frames.hold("loading", false);
 				options.requestRender();
 			});
@@ -98,6 +128,17 @@ export class FinishView implements Component {
 
 	dispose(): void {
 		this.#frames.dispose();
+	}
+
+	/** What you chose so far, to open the dialog again with. */
+	state(): FinishState {
+		return {
+			outcome: this.#outcome.getValue(),
+			fates: new Map(this.#fates),
+			lessonFates: new Map(this.#lessonFates),
+			ticked: this.#plan ? [...this.#ticked].map(choiceKey) : this.#options.restore?.ticked,
+			selected: this.#selected,
+		};
 	}
 
 	invalidate(): void {}
