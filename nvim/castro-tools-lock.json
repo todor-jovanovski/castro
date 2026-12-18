@@ -687,7 +687,7 @@
 			"sha256": "9e4acab545b7230bcd5540f7f4238bca31b40b6e3b2de8ffebeac78c1ceab175"
 		},
 		"clojure": {
-			"url": "https://github.com/sogaiu/tree-sitter-clojure/archive/56a4c9de7940d18bad086cce0815544e0ac2b7f6.tar.gz",
+			"url": "https://github.com/clj-commons/tree-sitter-clojure/archive/56a4c9de7940d18bad086cce0815544e0ac2b7f6.tar.gz",
 			"revision": "56a4c9de7940d18bad086cce0815544e0ac2b7f6",
 			"sha256": "f22a91077bbb6dbce96b5604e8a409c4cbafc3b3ab063a8a17ad57c740150796"
 		},
@@ -712,7 +712,7 @@
 			"sha256": "e50edc04f6974c074765672e5110c239053789f04a0f981bdbb875361cfd6804"
 		},
 		"corn": {
-			"url": "https://github.com/jakestanger/tree-sitter-corn/archive/464654742cbfd3a3de560aba120998f1d5dfa844.tar.gz",
+			"url": "https://github.com/corn-config/tree-sitter-corn/archive/464654742cbfd3a3de560aba120998f1d5dfa844.tar.gz",
 			"revision": "464654742cbfd3a3de560aba120998f1d5dfa844",
 			"sha256": "e7703c524ea97d78f43f2b3959f7ff695ef84878990b228c55d4feb518c42204"
 		},
@@ -742,7 +742,7 @@
 			"sha256": "18f7bcaf6115c7b9ca57505653e787c565f4cdc7886caf76a004c36e8aa1548a"
 		},
 		"cue": {
-			"url": "https://github.com/eonpatapon/tree-sitter-cue/archive/eefee1c1ee76ccf0d7880814155b67c1738d5f89.tar.gz",
+			"url": "https://github.com/cue-lang/tree-sitter-cue/archive/eefee1c1ee76ccf0d7880814155b67c1738d5f89.tar.gz",
 			"revision": "eefee1c1ee76ccf0d7880814155b67c1738d5f89",
 			"sha256": "18ede36c6fcd49ee4e450ea9e8be93f4a6ab0361447bde57355955c94904d938"
 		},
@@ -767,7 +767,7 @@
 			"sha256": "cfb28b8da8e2e8aa2138390c3bdde32bf0ae71ec84d83d585def4f2a295435d1"
 		},
 		"dhall": {
-			"url": "https://github.com/jbellerb/tree-sitter-dhall/archive/62013259b26ac210d5de1abf64cf1b047ef88000.tar.gz",
+			"url": "https://github.com/waves/tree-sitter-dhall/archive/62013259b26ac210d5de1abf64cf1b047ef88000.tar.gz",
 			"revision": "62013259b26ac210d5de1abf64cf1b047ef88000",
 			"sha256": "82e55401a23231cb5180e6dcbb9e48629bca38405030bc8d6680bf088727639d"
 		},
@@ -982,12 +982,12 @@
 			"sha256": "08317ab3ad18196c025f2d58e00e0eb95d55591fba6d201f4b7677333b4cea28"
 		},
 		"glimmer_javascript": {
-			"url": "https://github.com/NullVoxPopuli/tree-sitter-glimmer-javascript/archive/d9cf7a2f1dad3c6b660148eaf77e955d418fdb8b.tar.gz",
+			"url": "https://github.com/ember-tooling/tree-sitter-glimmer-javascript/archive/d9cf7a2f1dad3c6b660148eaf77e955d418fdb8b.tar.gz",
 			"revision": "d9cf7a2f1dad3c6b660148eaf77e955d418fdb8b",
 			"sha256": "9d5e251829aa4deb09a61e5c7fed3426b2c3c284fa3460e7606c373a61c8f45b"
 		},
 		"glimmer_typescript": {
-			"url": "https://github.com/NullVoxPopuli/tree-sitter-glimmer-typescript/archive/12d98944c1d5077b957cbdb90d663a7c4d50118c.tar.gz",
+			"url": "https://github.com/ember-tooling/tree-sitter-glimmer-typescript/archive/12d98944c1d5077b957cbdb90d663a7c4d50118c.tar.gz",
 			"revision": "12d98944c1d5077b957cbdb90d663a7c4d50118c",
 			"sha256": "1b52a90ca5e14da0cb122abb185caa148dc3ed6995145ea19d1de96fcecbf5f3"
 		},
@@ -1052,7 +1052,7 @@
 			"sha256": "ff542fddb51b1f1c110bb36fa16703d2212eeae0c0d12a2e1bf813c5f5db9507"
 		},
 		"gren": {
-			"url": "https://github.com/MaeBrooks/tree-sitter-gren/archive/cecd8ce9b18f1803d37682f33b6224978fd04d31.tar.gz",
+			"url": "https://github.com/gren-lang/tree-sitter-gren/archive/cecd8ce9b18f1803d37682f33b6224978fd04d31.tar.gz",
 			"revision": "cecd8ce9b18f1803d37682f33b6224978fd04d31",
 			"sha256": "09100f9301851d21a29790462f31f94f41c5ea78c3a775d92ff0fceefdcbff0f"
 		},
@@ -1097,7 +1097,7 @@
 			"sha256": "b71a0efe45b2aef5e91410d8d4ce15d107be47bc1f729752efae53c60d2d1158"
 		},
 		"heex": {
-			"url": "https://github.com/connorlay/tree-sitter-heex/archive/5842537f734d7c12685bf27d6005313e3e5a47a0.tar.gz",
+			"url": "https://github.com/phoenixframework/tree-sitter-heex/archive/5842537f734d7c12685bf27d6005313e3e5a47a0.tar.gz",
 			"revision": "5842537f734d7c12685bf27d6005313e3e5a47a0",
 			"sha256": "ea6d91cfc8db1e6cee48c4a9ed65af1a2b0b5c2dcc339142c982c7cd51e7de70"
 		},
@@ -1242,7 +1242,7 @@
 			"sha256": "2dc7afd0ec4b085e01f3f5b5b343bd3d95fc683dbfb983630e72a9a4cae9c832"
 		},
 		"just": {
-			"url": "https://github.com/IndianBoy42/tree-sitter-just/archive/5685543a6e64f66335e25518c9ae8ffa1dae3d01.tar.gz",
+			"url": "https://github.com/casey/tree-sitter-just/archive/5685543a6e64f66335e25518c9ae8ffa1dae3d01.tar.gz",
 			"revision": "5685543a6e64f66335e25518c9ae8ffa1dae3d01",
 			"sha256": "80796f469a8456e75e11f430bbfe1299caaea92bce9784b4b6b6f2165b8b9a36"
 		},
@@ -1457,7 +1457,7 @@
 			"sha256": "748708cb01ee85c05885faf9e9ba841d37c2e350ffce14a8576f9a8e386b6451"
 		},
 		"ocamllex": {
-			"url": "https://github.com/atom-ocaml/tree-sitter-ocamllex/archive/64d543e98b4092e2efe5d0c93d78ff4db9cbff39.tar.gz",
+			"url": "https://github.com/314eter/tree-sitter-ocamllex/archive/64d543e98b4092e2efe5d0c93d78ff4db9cbff39.tar.gz",
 			"revision": "64d543e98b4092e2efe5d0c93d78ff4db9cbff39",
 			"sha256": "8212d5707d81f289d46d9fd246cd1061907e5c65efdc58ac39c8116a6fcd2c58"
 		},
@@ -1717,7 +1717,7 @@
 			"sha256": "f7aa2408f1b39922f85add38cacd60b59828a8222c609a240f08779d46d079d9"
 		},
 		"runescript": {
-			"url": "https://github.com/2004Scape/tree-sitter-runescript/archive/cf85bbd5da0c5ad243301d889c7f84d790a4cae4.tar.gz",
+			"url": "https://github.com/LostCityRS/tree-sitter-runescript/archive/cf85bbd5da0c5ad243301d889c7f84d790a4cae4.tar.gz",
 			"revision": "cf85bbd5da0c5ad243301d889c7f84d790a4cae4",
 			"sha256": "7e7fb4fd41be78df0027797bf20fd3a72be027bad79860e415447bf5705ba234"
 		},
@@ -1927,7 +1927,7 @@
 			"sha256": "9a30261954c3c222e7f5af721ab3df579bcc5f665ad6508f28fecf8737bde45e"
 		},
 		"terraform": {
-			"url": "https://github.com/MichaHoffmann/tree-sitter-hcl/archive/64ad62785d442eb4d45df3a1764962dafd5bc98b.tar.gz",
+			"url": "https://github.com/tree-sitter-grammars/tree-sitter-hcl/archive/64ad62785d442eb4d45df3a1764962dafd5bc98b.tar.gz",
 			"revision": "64ad62785d442eb4d45df3a1764962dafd5bc98b",
 			"sha256": "b71a0efe45b2aef5e91410d8d4ce15d107be47bc1f729752efae53c60d2d1158"
 		},
