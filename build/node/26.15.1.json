@@ -1,0 +1,13 @@
+{
+	"version": "26.15.1",
+	"downloads": {
+		"darwin-arm64": {
+			"file": "node-v26.15.1-darwin-arm64.tar.xz",
+			"sha256": "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20"
+		},
+		"darwin-x64": {
+			"file": "node-v26.15.1-darwin-x64.tar.xz",
+			"sha256": "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9"
+		}
+	}
+}
