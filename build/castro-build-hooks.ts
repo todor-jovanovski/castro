@@ -1,4 +1,5 @@
 // Imported by pi's patched build script (CASTRO_BUILD_HOOKS) to add Castro's code to pi's main build.
+import { readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { join } from "node:path";
 import type { BuildOptions, Plugin } from "esbuild";
@@ -56,18 +57,24 @@ const sharePiModules: Plugin = {
 			const piVersion = readPackageVersion(join(piInstallDir, "node_modules", name));
 			const castroVersion = readPackageVersion(join(repoDir, "node_modules", name));
 			if (castroVersion !== piVersion) {
-				return {
-					errors: [
-						{
-							text: `Castro has ${name} ${castroVersion ?? "(not installed)"}, but pi's lockfile has ${piVersion}; pin the same version in package.json`,
-						},
-					],
-				};
+				const has = `Castro has ${name} ${castroVersion ?? "(not installed)"} in node_modules, but pi's lockfile has ${piVersion}`;
+				// After pulling a pi upgrade, package.json is right and only node_modules is behind it.
+				const fix = pinnedVersion(name) === piVersion ? "run npm ci" : "pin the same version in package.json";
+				return { errors: [{ text: `${has}; ${fix}` }] };
 			}
 			return fromPi;
 		});
 	},
 };
+
+/** The version Castro's package.json pins a package at. */
+function pinnedVersion(name: string): string | undefined {
+	const manifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as {
+		dependencies?: Record<string, string>;
+		devDependencies?: Record<string, string>;
+	};
+	return manifest.dependencies?.[name] ?? manifest.devDependencies?.[name];
+}
 
 function requiredEnv(name: string): string {
 	const value = process.env[name];
