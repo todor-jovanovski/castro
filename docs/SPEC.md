@@ -68,7 +68,7 @@ The folders of a major version no installed version runs any more are removed: y
   It then has the release install itself: it runs the release's own installer on the release's own Node, which installs the release, Node, Neovim, plugins and keys included, and Castro's log says what each did ([ADR-0026](adr/0026-each-release-installs-itself.md)).
   A release's files are so only ever read by the code that came with them, and what an installed version relies on in a newer release is the short list in that ADR, which CI checks on every build, with 0.6.0 and the newest release updating to the build and the build updating to the newest release.
   Versions up to 0.6.0 install a release with their own installer, so 0.5.0 cannot install 0.6.0 or later; `install.sh` updates them.
-  Asking GitHub for the newest release and downloading a release, its Node and Neovim try again on a dropped connection or a server error, three times in all.
+  Asking GitHub for the newest release and downloading a release, its Node and Neovim wait up to 30 seconds for a connection to open, and try again on a dropped connection or a server error, four times in all, as `install.sh`'s curl does.
   It reads GitHub's release pages rather than its API, whose hourly limit for requests without a token is shared by everyone behind one address and often used up, so it needs no token.
 - An agent starting in your terminal checks for a newer release at most once a day, in the background so the start never waits, and says so: `Castro 0.3.0 is out; castro update installs it.`
   Castro's log says what each check found.

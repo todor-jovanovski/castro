@@ -7,10 +7,18 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EnvHttpProxyAgent, fetch } from "undici";
+import { fetch } from "undici";
 import type { ExpectedProvenance } from "./attestation.ts";
 import type { ReleaseSource } from "./castro-package.ts";
-import { download, RETRY_DELAYS_MS, reason, TransientError, transientStatus, withRetries } from "./runtimes.ts";
+import {
+	download,
+	downloadDispatcher,
+	RETRY_DELAYS_MS,
+	reason,
+	TransientError,
+	transientStatus,
+	withRetries,
+} from "./runtimes.ts";
 import { type Installable, readInstallable } from "./self-install.ts";
 import { parseVersion } from "./versions.ts";
 
@@ -40,7 +48,7 @@ export async function latestRelease(source: ReleaseSource, options: ReleaseOptio
 			answer = await fetch(`${base}/latest`, {
 				method: "HEAD",
 				redirect: "manual",
-				dispatcher: new EnvHttpProxyAgent(),
+				dispatcher: downloadDispatcher(),
 				signal: options.signal ?? AbortSignal.timeout(30_000),
 			});
 		} catch (error) {
