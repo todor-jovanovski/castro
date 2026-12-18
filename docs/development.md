@@ -1,0 +1,31 @@
+# Developing Castro
+
+What working on Castro itself teaches that its code and its errors do not say.
+
+## Tests
+
+- The nvim, pi and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
+- A pi test that drives the terminal and needs an editor server, as the debug and editor tools do, starts the installed `castro`: `install(sandbox)`, then `TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ...)`, as `test/pi/debug.test.ts` does.
+  `sandbox.startTerminal` runs the development launcher, whose editor tools refuse to start an editor server.
+- Try Neovim Lua against the Neovim Castro pins, the newest folder in `.build/neovim`, not the installed Castro's, which may be older.
+- When nvim-dap does nothing in an editor server, start it with `CASTRO_DAP_LOG_LEVEL=TRACE` and read `stdpath('log')/dap.log`.
+  nvim-dap reports through `vim.notify`, which `:messages` does not always show.
+  An adapter that exits at once shows there as "command ... of adapter ... exited with 1"; run that command by hand to see why.
+
+## Phones
+
+- Android experiments and tests run on a throwaway emulator, made and deleted for them, never on yours, with the SDK's `cmdline-tools/<version>/bin` and `emulator` on the `PATH`:
+
+  ```sh
+  avdmanager create avd -n castro_<name> -k "system-images;android-35;google_apis_playstore;arm64-v8a" -d pixel_7
+  emulator -avd castro_<name> -no-window -no-audio -no-boot-anim -no-snapshot
+  adb -s emulator-5554 emu kill; avdmanager delete avd -n castro_<name>
+  ```
+
+  Raise `disk.dataPartition.size` to 8G and `hw.ramSize` to 4096 in its `config.ini` before it starts.
+
+## CI and releases
+
+- A job that "failed" after 15 to 20 minutes with no runner and no steps never got a runner, and the merge queue runs it again; check with `gh api repos/todor-jovanovski/castro/actions/jobs/<id> -q '[.conclusion,.runner_name,(.steps|length)]'` before reading logs.
+- CodeQL is not a required check, so a pull request can merge before its alerts are read: look at `gh pr checks` early, and push a fix while the Mac checks still run; once merged, a fix needs a pull request of its own.
+- A release run whose check fails on a flaky test is run again with `gh run rerun <run id> --failed`, since the tag never moves; the flaky test is fixed on a branch of its own.

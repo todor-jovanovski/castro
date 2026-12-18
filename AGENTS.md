@@ -1,6 +1,7 @@
 # Working on Castro
 
 Read [CONTEXT.md](CONTEXT.md) first and use its terms, then [docs/SPEC.md](docs/SPEC.md), the decisions in [docs/adr](docs/adr/) and the current phase's plan.
+[docs/development.md](docs/development.md) has what building, testing and CI teach that the code does not say.
 
 ## How we work
 
@@ -26,3 +27,4 @@ Shipping the whole idea fast comes first, so that Castro is used for real work a
   Pull requests merge with a merge commit, which keeps the branch's commits (`gh pr merge --auto --merge`); the repository allows no squash or rebase merges.
 - Never release, merge by hand or change the GitHub repository's settings; those are the user's calls.
 - Tests and experiments with herdr use throwaway named sessions, never the user's main session, and undo any plugin they register, since registration reaches every session.
+- Android tests and experiments use a throwaway emulator, made and deleted for them, never the user's own.
