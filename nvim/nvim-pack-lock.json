@@ -11,7 +11,7 @@
       "version": "9.0.0 - 10.0.0"
     },
     "diffview-plus.nvim": {
-      "rev": "beaf3236a6425cc3127494344677f7c75d071df3",
+      "rev": "1b6da475fb7dc37f3182b2f9491de0d2c49dcfc1",
       "src": "https://github.com/dlyongemallo/diffview-plus.nvim",
       "version": "'main'"
     },
@@ -41,7 +41,7 @@
       "version": "2.0.0 - 3.0.0"
     },
     "nvim-treesitter": {
-      "rev": "b0556dc1115965e15577d08f8b97ff5dad48c849",
+      "rev": "dcd974bfc868509cefdee8260fb2b53f3bbed9ab",
       "src": "https://github.com/nvim-treesitter/nvim-treesitter",
       "version": "'main'"
     },
