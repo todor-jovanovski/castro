@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-17-lean-wound",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-17-lean-wound/registry.json.zip",
-		"sha256": "ee7dc2507abef250884186142f3da6cd8a8829f55583e2da25da6cbccad729a1"
+		"tag": "2026-12-19-visual-bumper",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-19-visual-bumper/registry.json.zip",
+		"sha256": "6fd70143c636b24d6a9d61255681c3a377e7c7f04b1d346b26cd2c0e30b8fb87"
 	},
 	"tools": {
 		"roslyn-language-server": {
@@ -288,7 +288,7 @@
 		},
 		"ruff": {
 			"source": "archive",
-			"version": "0.17.7",
+			"version": "0.17.8",
 			"commands": {
 				"ruff": {
 					"path": "ruff"
@@ -296,14 +296,14 @@
 			},
 			"files": {
 				"darwin-arm64": {
-					"url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-apple-darwin.tar.gz",
-					"sha256": "85eeaf4bebec0a151e030f923096612a2a4eb6b55c676a8842f407ad2fac5ccf",
+					"url": "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz",
+					"sha256": "4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b",
 					"format": "tar.gz",
 					"root": "ruff-aarch64-apple-darwin"
 				},
 				"darwin-x64": {
-					"url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-x86_64-apple-darwin.tar.gz",
-					"sha256": "bc02f80afc48d0ff3d07c1eab066901f5119283eda815a315ac0c6cfbfb604a3",
+					"url": "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz",
+					"sha256": "5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4",
 					"format": "tar.gz",
 					"root": "ruff-x86_64-apple-darwin"
 				}
@@ -430,18 +430,18 @@
 		},
 		"debugpy": {
 			"source": "archive",
-			"version": "1.8.22",
+			"version": "1.8.23",
 			"commands": {},
 			"files": {
 				"darwin-arm64": {
-					"url": "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
-					"sha256": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+					"url": "https://files.pythonhosted.org/packages/04/90/727107de3bd0293183e511ef2dd89b2997b115593dfb8b0f58307f2ef11c/debugpy-1.8.23-py2.py3-none-any.whl",
+					"sha256": "3de923cdca73124a59f380cef34fbfd7c04d1b9640128247551959f85a9c9813",
 					"format": "zip",
 					"root": "."
 				},
 				"darwin-x64": {
-					"url": "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl",
-					"sha256": "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947",
+					"url": "https://files.pythonhosted.org/packages/04/90/727107de3bd0293183e511ef2dd89b2997b115593dfb8b0f58307f2ef11c/debugpy-1.8.23-py2.py3-none-any.whl",
+					"sha256": "3de923cdca73124a59f380cef34fbfd7c04d1b9640128247551959f85a9c9813",
 					"format": "zip",
 					"root": "."
 				}
@@ -449,7 +449,7 @@
 		},
 		"delve": {
 			"source": "go",
-			"version": "1.27.2",
+			"version": "1.28.0",
 			"package": "github.com/go-delve/delve/cmd/dlv",
 			"commands": {
 				"dlv": {
@@ -505,7 +505,7 @@
 		},
 		"chrome-for-testing": {
 			"source": "archive",
-			"version": "159.0.8154.107",
+			"version": "159.0.8154.112",
 			"commands": {
 				"chrome": {
 					"path": "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
@@ -513,14 +513,14 @@
 			},
 			"files": {
 				"darwin-arm64": {
-					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-arm64/chrome-mac-arm64.zip",
-					"sha256": "fc62ec5f509e67da3e354f9ca1b65621965120fb7aa4dfa7e40521586b18351a",
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-mac-arm64.zip",
+					"sha256": "5e17989f49537c43cc79c976d395f59fdae24d3e5c819922fd7ead662d9ad743",
 					"format": "zip",
 					"root": "chrome-mac-arm64"
 				},
 				"darwin-x64": {
-					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-x64/chrome-mac-x64.zip",
-					"sha256": "922ce038d97d8280ec79fe32cd64c96177673ec1633350345d68a2cc733a9ebf",
+					"url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-x64/chrome-mac-x64.zip",
+					"sha256": "01d22a50096e9d46979845ec0b71ae54c2bc13334a474575ef7c7bd3f6c3a2dd",
 					"format": "zip",
 					"root": "chrome-mac-x64"
 				}
