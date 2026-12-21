@@ -1,15 +1,28 @@
 # Castro
 
-Castro is an agent-native development environment that lives entirely in the terminal.
-It reuses existing tools for the heavy lifting and adds what none of them provide on their own.
+Castro is an agent harness and its workflow for all coding work, at home in the terminal.
+It reuses existing tools for the heavy lifting, adds what none of them provide on their own, and runs in the environment you choose.
 
 ## Language
 
 ### Core
 
 **Castro**:
-The whole environment: the reused tools plus everything Castro adds on top of them.
+The agent harness and its workflow, with the reused tools it runs and everything it adds on top of them, in whichever environment it runs.
 _Avoid_: the IDE, the app
+
+**Environment**:
+Where Castro runs and shows what it does: a terminal, a multiplexer such as herdr, a workspace app such as Tern, or an ACP client such as Zed.
+Nothing of an environment Castro does not run in starts or is written.
+_Avoid_: host (a machine, in Tern), platform, front end
+
+**Environment adapter**:
+Castro's code for what one environment does on request, such as opening a pane for a run or going to a session's pane; herdr, Tern and any other terminal each have one.
+_Avoid_: integration, driver, plugin (Castro's herdr and Tern plugins are parts of their adapters)
+
+**ACP mode**:
+Castro run by an ACP client with `castro acp`, which draws the conversation itself; Castro's views that ACP cannot carry stay in its terminal interface.
+_Avoid_: headless mode, server mode
 
 **Reused tool**:
 An existing program Castro runs instead of building, such as herdr, the editor, the agent harness, a language server or a debug adapter.
@@ -199,6 +212,14 @@ _Avoid_: transcripts, logs, chat history
 The background Neovim that Castro keeps running for one workspace.
 It holds the open files, language servers and debug sessions that you and the agent share.
 _Avoid_: nvim instance, language host, daemon
+
+**Workspace server**:
+The background Castro process for one workspace that holds its language servers and debug sessions, which the agent and your editor share through its LSP and DAP endpoints, from Phase 5's steps 5 and 6; until then the editor server holds them.
+_Avoid_: engine, language host, daemon
+
+**Editor adapter**:
+Castro's code for what it shares with one editor: the location line, opening files, edits to files you have open, review and the debugger's marks; Neovim and, from Phase 5, Tern's editor each have one.
+_Avoid_: editor integration
 
 **Editor**:
 Neovim as you see it in a pane: a window onto a workspace's editor server.

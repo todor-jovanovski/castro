@@ -16,7 +16,7 @@ Shipping the whole idea fast comes first, so that Castro is used for real work a
 
 ## Quality bar
 
-- Castro is the environment for all of its user's work, so a seamless experience and broad support come first.
+- All of its user's work goes through Castro, so a seamless experience and broad support come first.
 - Never leave a known bug or a broken path behind, and never cut a corner that has to be undone later.
   When a shortcut and a thorough solution both work, build the thorough one; thorough means correct and robust, not perfected in every detail.
 - Prefer supporting more of what developers use (languages, project types, tools, existing setups) over supporting a narrow case well enough.
