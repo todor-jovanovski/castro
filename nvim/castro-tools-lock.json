@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-20-nippy-sabalo",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-20-nippy-sabalo/registry.json.zip",
-		"sha256": "448eb5ab5742c69d6c5a93c63c412a25c4c9bb24693e1b981d2e9c79e734788f"
+		"tag": "2026-12-21-fresh-freon",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-21-fresh-freon/registry.json.zip",
+		"sha256": "73396afe64c23b21d399db92579038171c80888fad981f52593844fd774809f5"
 	},
 	"tools": {
 		"roslyn-language-server": {
