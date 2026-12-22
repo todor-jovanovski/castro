@@ -124,49 +124,67 @@ export function linkerFor(resolver: PathResolver, folders: () => readonly string
 const PROTECTED = /\[[^\]\n]*\]\([^)\n]*\)|<[^>\s]+>|\b(?:https?|ftp|mailto):\/*[^\s<>()]+/g;
 const FILE_URL = /\bfile:\/\/(\/[^\s<>()[\]]*)/g;
 
+const MARKDOWN_LINK = /^\[([^\]\n]*)\]\(<?([^)>\n]*)>?\)$/;
+
 function castroForFileUrl(url: string): string {
 	return url.replace(/^file:/, "castro:");
 }
 
-/** Links the references in a stretch of prose, rewriting file:// links to castro: ones on the way. */
-function linkProse(text: string, link: Linker): string {
+/**
+ * Writes a link to an address into Markdown. pi turns only Markdown links to web, mail and file: addresses into
+ * hyperlinks, so castro: links go into the Markdown as the terminal's hyperlinks themselves.
+ */
+export type LinkWriter = (text: string, url: string) => string;
+
+/** The castro: address a Markdown link's target names: a file: URL, or a path to a file that exists. */
+function markdownLinkTarget(target: string, link: Linker): string | undefined {
+	if (target.startsWith("file://")) return castroForFileUrl(target);
+	if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return undefined;
+	const found = wholeReference(target);
+	return found && link(found);
+}
+
+/** Links the references in a stretch of prose, rewriting links to files as castro: ones on the way. */
+function linkProse(text: string, link: Linker, write: LinkWriter): string {
 	let out = "";
 	let last = 0;
 	const linkPlain = (plain: string) => {
 		let linked = "";
 		let from = 0;
 		for (const match of plain.matchAll(FILE_URL)) {
-			linked += linkReferences(plain.slice(from, match.index), link);
-			linked += `[${match[0]}](<${castroForFileUrl(match[0])}>)`;
+			linked += linkReferences(plain.slice(from, match.index), link, write);
+			linked += write(match[0], castroForFileUrl(match[0]));
 			from = match.index + match[0].length;
 		}
-		return linked + linkReferences(plain.slice(from), link);
+		return linked + linkReferences(plain.slice(from), link, write);
 	};
 	for (const match of text.matchAll(PROTECTED)) {
 		out += linkPlain(text.slice(last, match.index));
 		const kept = match[0];
-		if (kept.startsWith("[")) out += kept.replace(/\]\((<?)file:\/\//, "]($1castro://");
-		else if (kept.startsWith("<file://")) out += `[${kept.slice(1, -1)}](${castroForFileUrl(kept)})`;
+		const markdownLink = MARKDOWN_LINK.exec(kept);
+		const target = markdownLink && markdownLinkTarget(markdownLink[2] ?? "", link);
+		if (markdownLink && target) out += write(markdownLink[1] ?? "", target);
+		else if (kept.startsWith("<file://")) out += write(kept.slice(1, -1), castroForFileUrl(kept.slice(1, -1)));
 		else out += kept;
 		last = match.index + kept.length;
 	}
 	return out + linkPlain(text.slice(last));
 }
 
-function linkReferences(text: string, link: Linker): string {
+function linkReferences(text: string, link: Linker, write: LinkWriter): string {
 	let out = "";
 	let last = 0;
 	for (const found of findReferences(text)) {
 		const url = link(found);
 		if (!url) continue;
-		out += `${text.slice(last, found.start)}[${text.slice(found.start, found.end)}](<${url}>)`;
+		out += text.slice(last, found.start) + write(text.slice(found.start, found.end), url);
 		last = found.end;
 	}
 	return out + text.slice(last);
 }
 
 /** Links the references in a line of Markdown outside fenced code: in prose, and inline code holding one alone. */
-function linkMarkdownLine(line: string, link: Linker): string {
+function linkMarkdownLine(line: string, link: Linker, write: LinkWriter): string {
 	let out = "";
 	let index = 0;
 	let prose = 0;
@@ -184,19 +202,19 @@ function linkMarkdownLine(line: string, link: Linker): string {
 			index += run.length;
 			continue;
 		}
-		out += linkProse(line.slice(prose, index), link);
+		out += linkProse(line.slice(prose, index), link, write);
 		const span = line.slice(index, end + run.length);
 		const found = wholeReference(line.slice(index + run.length, end).trim());
 		const url = found && link(found);
-		out += url ? `[${span}](<${url}>)` : span;
+		out += url ? write(span, url) : span;
 		index = end + run.length;
 		prose = index;
 	}
-	return out + linkProse(line.slice(prose), link);
+	return out + linkProse(line.slice(prose), link, write);
 }
 
 /** Markdown with its file references as castro: links, leaving fenced code blocks as they are. */
-export function linkMarkdown(markdown: string, link: Linker): string {
+export function linkMarkdown(markdown: string, link: Linker, write: LinkWriter): string {
 	let fence: string | undefined;
 	return markdown
 		.split("\n")
@@ -211,7 +229,7 @@ export function linkMarkdown(markdown: string, link: Linker): string {
 				fence = marker;
 				return line;
 			}
-			return linkMarkdownLine(line, link);
+			return linkMarkdownLine(line, link, write);
 		})
 		.join("\n");
 }

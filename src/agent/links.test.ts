@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
 	castroUrl,
 	findReferences,
+	type LinkWriter,
 	linkerFor,
 	linkMarkdown,
 	linkShownText,
@@ -12,6 +13,7 @@ import {
 	PathResolver,
 	retargetFileLinks,
 } from "./links.ts";
+import { hyperlinkWriter } from "./markdown.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-links-")));
 const cwd = join(root, "shop");
@@ -25,6 +27,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const link = linkerFor(new PathResolver(home), () => [cwd]);
 const url = (path: string, line?: number, column?: number) => castroUrl(join(cwd, path), line, column);
+/** Writes links as Markdown links, which reads more easily in the expectations than OSC 8. */
+const write: LinkWriter = (text, address) => `[${text}](${address})`;
 
 describe("findReferences", () => {
 	it("reads the ways a reference gives its line and column", () => {
@@ -55,30 +59,43 @@ describe("castroUrl", () => {
 
 describe("linkMarkdown", () => {
 	it("links references to files that exist, in prose and alone in inline code", () => {
-		expect(linkMarkdown("Fix src/editor/rpc.ts:120:5 and `src/app.ts:3`, not src/gone.ts:1.", link)).toBe(
-			`Fix [src/editor/rpc.ts:120:5](<${url("src/editor/rpc.ts", 120, 5)}>) and [\`src/app.ts:3\`](<${url("src/app.ts", 3)}>), not src/gone.ts:1.`,
+		expect(linkMarkdown("Fix src/editor/rpc.ts:120:5 and `src/app.ts:3`, not src/gone.ts:1.", link, write)).toBe(
+			`Fix [src/editor/rpc.ts:120:5](${url("src/editor/rpc.ts", 120, 5)}) and [\`src/app.ts:3\`](${url("src/app.ts", 3)}), not src/gone.ts:1.`,
 		);
-		expect(linkMarkdown("See README.md.", link)).toBe(`See [README.md](<${url("README.md")}>).`);
-		expect(linkMarkdown("Your ~/notes/todo.md", link)).toBe(
-			`Your [~/notes/todo.md](<${castroUrl(join(home, "notes", "todo.md"))}>)`,
+		expect(linkMarkdown("See README.md.", link, write)).toBe(`See [README.md](${url("README.md")}).`);
+		expect(linkMarkdown("Your ~/notes/todo.md", link, write)).toBe(
+			`Your [~/notes/todo.md](${castroUrl(join(home, "notes", "todo.md"))})`,
 		);
 	});
 
-	it("leaves fenced code, links, web addresses and code that is more than a reference as they are", () => {
+	it("leaves fenced code, web links, web addresses and code that is more than a reference as they are", () => {
 		const markdown = [
 			"```ts",
 			"import x from 'src/app.ts';",
 			"```",
-			"[the app](src/app.ts) at https://example.com/src/app.ts, `cat src/app.ts`",
+			"[the app](https://example.com) at https://example.com/src/app.ts, `cat src/app.ts`, [gone](src/gone.ts)",
 		].join("\n");
-		expect(linkMarkdown(markdown, link)).toBe(markdown);
+		expect(linkMarkdown(markdown, link, write)).toBe(markdown);
+	});
+
+	it("makes links to paths of files that exist castro: links", () => {
+		expect(linkMarkdown("[the app](src/app.ts:3) and [rpc](<src/editor/rpc.ts>)", link, write)).toBe(
+			`[the app](${url("src/app.ts", 3)}) and [rpc](${url("src/editor/rpc.ts")})`,
+		);
 	});
 
 	it("makes file:// links castro: links", () => {
 		const file = join(cwd, "src", "app.ts");
-		expect(linkMarkdown(`[app](file://${file}) and file://${file}`, link)).toBe(
-			`[app](castro://${file}) and [file://${file}](<castro://${file}>)`,
+		expect(linkMarkdown(`[app](file://${file}) and <file://${file}> and file://${file}`, link, write)).toBe(
+			`[app](castro://${file}) and [file://${file}](castro://${file}) and [file://${file}](castro://${file})`,
 		);
+	});
+
+	it("writes the links as BEL-ended OSC 8 hyperlinks, styled by the theme when there is one", () => {
+		const theme = { fg: (_: string, text: string) => `<${text}>`, underline: (text: string) => `_${text}_` };
+		const writeStyled = hyperlinkWriter(theme as unknown as Parameters<typeof hyperlinkWriter>[0]);
+		expect(writeStyled("a.ts", "castro:///a.ts")).toBe("\x1b]8;;castro:///a.ts\x07<_a.ts_>\x1b]8;;\x07");
+		expect(hyperlinkWriter(undefined)("a.ts", "castro:///a.ts")).toBe("\x1b]8;;castro:///a.ts\x07a.ts\x1b]8;;\x07");
 	});
 });
 
