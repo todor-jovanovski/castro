@@ -54,7 +54,7 @@
 		"undici": "8.12.4"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.10",
+		"@biomejs/biome": "2.6.11",
 		"@types/node": "26.6.12",
 		"@types/proper-lockfile": "4.1.4",
 		"@xterm/headless": "6.0.0",
