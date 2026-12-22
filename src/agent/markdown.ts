@@ -3,7 +3,7 @@
 // transformer per extension, so Castro's changes are one transformer.
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { linkerFor, linkMarkdown, type PathResolver } from "./links.ts";
+import { type LinkWriter, linkerFor, linkMarkdown, type PathResolver } from "./links.ts";
 import { trailingLocationLine } from "./location-line.ts";
 
 /** A user message's Markdown with its location line dimmed, by a dimming function such as the theme's. */
@@ -11,6 +11,17 @@ export function dimLocationLine(markdown: string, dim: (text: string) => string)
 	const line = trailingLocationLine(markdown);
 	if (!line) return markdown;
 	return `${markdown.slice(0, markdown.length - line.length)}${dim(line)}`;
+}
+
+/**
+ * Writes a castro: link into Markdown as an OSC 8 hyperlink, styled as pi styles a Markdown link when there is a
+ * theme. It ends with BEL rather than Esc \, whose backslash Markdown would take for an escape before punctuation.
+ */
+export function hyperlinkWriter(theme: ExtensionUIContext["theme"] | undefined): LinkWriter {
+	return (text, url) => {
+		const shown = theme ? theme.fg("mdLink", theme.underline(text)) : text;
+		return `\x1b]8;;${url}\x07${shown}\x1b]8;;\x07`;
+	};
 }
 
 /**
@@ -27,9 +38,9 @@ export function registerMarkdown(
 	const link = linkerFor(resolver, () => [cwd()]);
 	pi.registerMarkdownTransformer(
 		(markdown, { messageType }) => {
-			const linked = getCapabilities().hyperlinks ? linkMarkdown(markdown, link) : markdown;
-			if (messageType !== "user") return linked;
 			const theme = ui()?.theme;
+			const linked = getCapabilities().hyperlinks ? linkMarkdown(markdown, link, hyperlinkWriter(theme)) : markdown;
+			if (messageType !== "user") return linked;
 			return theme ? dimLocationLine(linked, (text) => theme.fg("dim", text)) : linked;
 		},
 		{ messageTypes: ["user", "assistant", "assistant-thinking"] },
