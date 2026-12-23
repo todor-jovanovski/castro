@@ -78,11 +78,7 @@ export class EditorToolError extends Error {
 }
 
 type RequestMessage =
-	| { progress: string }
-	| { solution: SolutionQuestion }
-	| { result: unknown }
-	| { error: string }
-	| { closed: true };
+	{ progress: string } | { solution: SolutionQuestion } | { result: unknown } | { error: string } | { closed: true };
 
 export interface EditorLinkOptions {
 	workspace: Workspace;
