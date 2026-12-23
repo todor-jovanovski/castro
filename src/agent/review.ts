@@ -1,9 +1,11 @@
 // Review of the agent's work (docs/phase-3-plan.md step 5, the spec's "Edits and review"): /review and the global
 // shortcut open a picker of the last turn, the session, the task and the earlier turns, from the session's checkpoints
-// (src/agent/checkpoint-turns.ts). A review opens in diffview in the workspace's editor pane, where you revert changes
-// and files; u in the picker undoes a whole turn. Your next message carries a line saying what you reverted since your
+// (src/agent/checkpoint-turns.ts). A review opens in the editor, Casterm's beside the agent or diffview in the
+// workspace's editor pane, where you revert changes and files; u in the picker undoes a whole turn. Your next message carries a line saying what you reverted since your
 // last, so the agent never redoes what you undid; it rides on the message as the location line does.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CastermApi, castermPlace } from "../casterm/api.ts";
+import { takeReverts } from "../casterm/editor.ts";
 import { type LeftOut, type TurnRecord, turnsOfSession } from "../checkpoints/checkpoints.ts";
 import type { ReviewSpec } from "../editor/open.ts";
 import { log } from "../log.ts";
@@ -24,7 +26,7 @@ export const REVERTED_PREFIX = "Reverted in review: ";
 /** The rule that tells the model what the line is, in the cached part of the system prompt. */
 export const REVERTED_GUIDELINE = `A user message may carry a line starting "${REVERTED_PREFIX}", which says what the user reverted of your work in Castro's review since their last message, such as a whole turn or some changes in a file. Do not redo what they reverted unless they ask for it.`;
 
-/** How long your message waits for the editor server to say what you reverted there. */
+/** How long your message waits for the editor to say what you reverted there. */
 const REVERTS_MS = 1500;
 
 /** The whole turns undone from the picker since your last message, as your next message names them. */
@@ -195,6 +197,16 @@ export async function showReview(ctx: ExtensionContext): Promise<void> {
 	}
 }
 
+/** What you reverted in the editor in reviews of a session since your last message, or none when the editor is silent. */
+async function takeEditorReverts(cwd: string, session: string): Promise<RevertedInReview[]> {
+	const casterm = castermPlace();
+	if (!casterm) return linkFor(cwd).takeReverts(session, Date.now() + REVERTS_MS);
+	return takeReverts(new CastermApi(casterm.socket), session, REVERTS_MS).catch((error: Error) => {
+		log("agent", `could not ask what you reverted: ${error.message}`);
+		return [];
+	});
+}
+
 /** The line your next message carries, naming what you reverted since your last, if anything. */
 export function revertedLine(wholeTurns: readonly string[], inEditor: readonly RevertedInReview[]): string | undefined {
 	const items = [...wholeTurns];
@@ -248,9 +260,7 @@ export function reviewInterface(pi: ExtensionAPI): void {
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension" || event.text.trimStart().startsWith("/")) return;
 		const checkpoints = sessionTurns.checkpoints;
-		const inEditor = checkpoints
-			? await linkFor(ctx.cwd).takeReverts(checkpoints.session, Date.now() + REVERTS_MS)
-			: [];
+		const inEditor = checkpoints ? await takeEditorReverts(ctx.cwd, checkpoints.session) : [];
 		const line = revertedLine(undone, inEditor);
 		undone = [];
 		if (!line) return;

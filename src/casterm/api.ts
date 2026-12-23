@@ -47,6 +47,7 @@ export function castermPlace(env: NodeJS.ProcessEnv = process.env): CastermPlace
 /** What ends a request before its answer. */
 export interface RequestLimits {
 	signal?: AbortSignal;
+	/** 0 for one that waits for you, however long that takes. */
 	timeoutMs?: number;
 }
 

@@ -22,6 +22,6 @@ herdr with Neovim keeps working as it does now.
 ## Consequences
 
 - [ADR-0001](0001-reuse-tools-build-what-spans-them.md) holds for Castro, which still reuses tools; Casterm is the place where building replaced reusing.
-- In Casterm, its daemon holds the language servers and the editor's unsaved text, so the agent's language tools move to it there, and no Neovim runs hidden ([ADR-0002](0002-neovim-editor-server-per-workspace.md) holds in herdr).
+- In Casterm, its daemon holds the language servers and the editor's unsaved text, so the agent's language tools move to it there, as do the location line, reviews and proposed edits, and no Neovim runs hidden ([ADR-0002](0002-neovim-editor-server-per-workspace.md) holds in herdr).
 - [ADR-0010](0010-one-keymap-written-into-every-tool.md) and [ADR-0019](0019-ctrl-option-chords-rather-than-cmd.md) hold in herdr; in Casterm, a native app, the keys are its own and Castro writes none.
 - Leaving herdr, Neovim and WezTerm behind is a later decision, once Casterm is where the work is done every day.
