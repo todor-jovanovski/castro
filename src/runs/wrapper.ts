@@ -43,7 +43,7 @@ const PARTIAL_LINE_CHARS = 4096;
 export async function runWrapper(env: NodeJS.ProcessEnv = process.env): Promise<void> {
 	const dir = env[RUN_DIR_VARIABLE];
 	if (!dir) throw new Error(`castro __run runs only in a run's pane, which names its folder in ${RUN_DIR_VARIABLE}`);
-	const wrapper = new Wrapper(dir, commandEnvironment(env), env.HERDR_PANE_ID);
+	const wrapper = new Wrapper(dir, commandEnvironment(env), env.HERDR_PANE_ID ?? env.CASTERM_PANE);
 	wrapper.serve();
 }
 

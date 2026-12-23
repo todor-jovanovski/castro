@@ -2,12 +2,12 @@
 // resolves from the repository's own node_modules. A package older than what goes into it is built again first, so a
 // test never runs yesterday's code: npm run check builds anyway, and a bare vitest run after a change would not.
 import { spawnSync } from "node:child_process";
-import { constants, cpSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, cpSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { TestProject } from "vitest/node";
 import { withBuildLock } from "../../build/lock.ts";
 import { packageDir, repoDir } from "../../build/paths.ts";
+import { throwawayFolder } from "./throwaway-folders.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
@@ -53,7 +53,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
 		const build = spawnSync(process.execPath, [join(repoDir, "build", "build.ts")], { cwd: repoDir, stdio: "inherit" });
 		if (build.status !== 0) throw new Error(`${stale}, and building it failed; run npm run build to see why`);
 	}
-	const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-package-")));
+	const root = throwawayFolder("package");
 	await withBuildLock(() => {
 		// A clone where the file system can make one (APFS), and a copy elsewhere.
 		cpSync(packageDir, join(root, "castro"), { recursive: true, mode: constants.COPYFILE_FICLONE });

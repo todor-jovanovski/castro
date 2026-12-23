@@ -1,15 +1,32 @@
 # Castro
 
-Castro is an agent-native development environment that lives entirely in the terminal.
-It reuses existing tools for the heavy lifting and adds what none of them provide on their own.
+Castro is an agent harness and its workflow for all coding work, at home in the terminal.
+It reuses existing tools for the heavy lifting, adds what none of them provide on their own, and runs in the environment you choose.
 
 ## Language
 
 ### Core
 
 **Castro**:
-The whole environment: the reused tools plus everything Castro adds on top of them.
+The agent harness and its workflow, with the reused tools it runs and everything it adds on top of them, in whichever environment it runs.
 _Avoid_: the IDE, the app
+
+**Casterm**:
+The terminal app made for Castro, in a repository of its own, which also runs any other agent.
+_Avoid_: the terminal (on its own), the IDE
+
+**Environment**:
+Where Castro runs and shows what it does: Casterm, herdr, or any other terminal.
+Nothing of an environment Castro does not run in starts or is written.
+_Avoid_: host, platform, front end
+
+**Environment adapter**:
+Castro's code for what one environment does on request, such as opening a pane for a run or going to a session's pane; Casterm and herdr each have one.
+_Avoid_: integration, driver, plugin (Castro's herdr plugin is a part of its adapter)
+
+**ACP mode**:
+Castro run by an ACP client with `castro acp`, which draws the conversation itself; Castro's views that ACP cannot carry stay in its terminal interface.
+_Avoid_: headless mode, server mode
 
 **Reused tool**:
 An existing program Castro runs instead of building, such as herdr, the editor, the agent harness, a language server or a debug adapter.
@@ -20,7 +37,7 @@ One codebase, identified by its repository, which may be checked out as several 
 _Avoid_: repo, codebase
 
 **Workspace**:
-One checkout of a project, either its main checkout or one of its worktrees, shown as one herdr workspace.
+One checkout of a project, either its main checkout or one of its worktrees, shown as one herdr workspace or one Casterm session.
 A folder outside git is a workspace, and a project, of its own.
 _Avoid_: project (when meaning the checkout), folder
 

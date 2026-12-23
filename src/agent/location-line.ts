@@ -5,13 +5,14 @@
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 
-/** Where you are in the editor, as the editor server pushes it (nvim/lua/castro/location.lua). */
+/** Where you are in the editor, as Casterm or the editor server (nvim/lua/castro/location.lua) pushes it. */
 export interface EditorLocation {
 	/** Absolute. */
 	path: string;
-	line: number;
+	/** None in what has no lines, such as a picture. */
+	line?: number;
 	/** 1-based, in characters. */
-	column: number;
+	column?: number;
 	/** The word under the cursor, without a selection. */
 	word?: string;
 	/** The lines a selection spans, with its text when it is within one line. */
@@ -20,7 +21,7 @@ export interface EditorLocation {
 	errors: number;
 }
 
-/** What the editor server says of where you are: whether an editor is attached, and its file window's location. */
+/** What the editor says of where you are: whether one is open, and the location in the file you were in last. */
 export interface EditorState {
 	attached: boolean;
 	location?: EditorLocation;
@@ -48,8 +49,8 @@ function plural(count: number, what: string): string {
 
 /** The location itself, as `src/editor/rpc.ts:120:5 on "EditorConnection", lines 118-130 selected, 2 errors`. */
 export function describeLocation(location: EditorLocation, cwd: string, home?: string): string {
-	let text = `${displayPath(location.path, cwd, home)}:${location.line}:${location.column}`;
-	const { selection } = location;
+	const { line, column, selection } = location;
+	let text = `${displayPath(location.path, cwd, home)}${line ? `:${line}:${column ?? 1}` : ""}`;
 	if (selection?.text !== undefined) text += `, selected ${JSON.stringify(selection.text)}`;
 	else if (selection) {
 		text +=
@@ -97,10 +98,7 @@ export function statusText(
 	if (unfocused) return "editor: unfocused";
 	const location = state?.attached ? state.location : undefined;
 	if (!location) return undefined;
-	const { selection } = location;
-	const where =
-		selection && selection.from !== selection.to
-			? `${displayPath(location.path, cwd, home)}:${selection.from}-${selection.to}`
-			: `${displayPath(location.path, cwd, home)}:${location.line}`;
-	return `editor: ${where}`;
+	const { line, selection } = location;
+	const lines = selection && selection.from !== selection.to ? `${selection.from}-${selection.to}` : line;
+	return `editor: ${displayPath(location.path, cwd, home)}${lines ? `:${lines}` : ""}`;
 }
