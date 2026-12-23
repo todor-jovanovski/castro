@@ -150,7 +150,9 @@ function M.open(spec)
   local NullAdapter = require("diffview.vcs.adapters.null").NullAdapter
   local FileDiffView = require("diffview.scene.views.diff.file_diff_view").FileDiffView
   local view = FileDiffView({
-    adapter = NullAdapter.create({ toplevel = vim.fs.dirname(spec.left) }),
+    -- Without the scratch guard, which would take the language server from your file when it is in a temporary
+    -- folder; the edit's buffer has none anyway.
+    adapter = NullAdapter.create({ toplevel = vim.fs.dirname(spec.left), scratch_guard = false }),
     left_path = spec.left,
     right_path = spec.file,
   })
