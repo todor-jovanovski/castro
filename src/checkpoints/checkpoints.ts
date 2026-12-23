@@ -119,11 +119,19 @@ export async function resolveCommit(root: string, ref: string): Promise<string |
 	return code === 0 ? stdout.trim() : undefined;
 }
 
-/** The untracked files that are not ignored and are too large for a checkpoint. */
-async function tooLarge(root: string): Promise<LeftOut[]> {
+/**
+ * The untracked files that are not ignored and are too large for a checkpoint, and the repositories of their own in the
+ * checkout, which git would add as a commit each, and fail to add while they have none.
+ */
+async function toLeaveOut(root: string): Promise<{ large: LeftOut[]; repositories: string[] }> {
 	const untracked = split0((await git(root, ["ls-files", "-z", "--others", "--exclude-standard"])).stdout);
 	const large: LeftOut[] = [];
+	const repositories: string[] = [];
 	for (const path of untracked) {
+		if (path.endsWith("/")) {
+			repositories.push(path.slice(0, -1));
+			continue;
+		}
 		try {
 			const stats = await lstat(join(root, path));
 			if (stats.isFile() && stats.size > LEFT_OUT_BYTES) large.push({ path, size: stats.size });
@@ -131,7 +139,7 @@ async function tooLarge(root: string): Promise<LeftOut[]> {
 			// Gone since git listed it.
 		}
 	}
-	return large;
+	return { large, repositories };
 }
 
 /**
@@ -156,8 +164,9 @@ export async function snapshot(root: string, index: string): Promise<Snapshot> {
 		const checkoutIndex = await gitText(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
 		await seedIndex(checkoutIndex, index).catch(() => rm(index, { force: true }));
 	}
-	const leftOut = await tooLarge(root);
-	const literal = (magic: string) => leftOut.map((file) => `:(${magic})${file.path}`);
+	const { large, repositories } = await toLeaveOut(root);
+	const leftOut = [...large.map((file) => file.path), ...repositories];
+	const literal = (magic: string) => leftOut.map((path) => `:(${magic})${path}`);
 	await git(root, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], {
 		index,
 		input: nul([".", ...literal("exclude,literal")]),
@@ -173,13 +182,23 @@ export async function snapshot(root: string, index: string): Promise<Snapshot> {
 			},
 		);
 	}
-	return { tree: await gitText(root, ["write-tree"], { index }), leftOut };
+	return { tree: await gitText(root, ["write-tree"], { index }), leftOut: large };
 }
 
-/** A file's bytes in a checkpoint, or undefined if it has none there. */
+/** A file's bytes in a checkpoint, as git would write them to the checkout, or undefined if it has none there. */
 export async function fileAt(root: string, commit: string, path: string): Promise<Buffer | undefined> {
-	const { code, stdout } = await gitBytes(root, ["cat-file", "blob", `${commit}:${path}`], { allowed: [128] });
+	const { code, stdout } = await gitBytes(root, ["cat-file", "--filters", `${commit}:${path}`], { allowed: [128] });
 	return code === 0 ? stdout : undefined;
+}
+
+/**
+ * A checkpoint's bytes of a file with the line endings the file has now: git may keep the lines of one that ends them as
+ * Windows does without their carriage returns.
+ */
+export function withLineEndingsOf(file: Buffer, copy: Buffer): Buffer {
+	const text = file.toString("latin1");
+	if (!text.includes("\r\n") || /(^|[^\r])\n/.test(text) || copy.includes("\r")) return copy;
+	return Buffer.from(copy.toString("latin1").replaceAll("\n", "\r\n"), "latin1");
 }
 
 /**

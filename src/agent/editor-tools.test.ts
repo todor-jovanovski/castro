@@ -64,7 +64,7 @@ describe("formatDiagnostics", () => {
 				},
 				{ path: `${cwd}/src/b.ts`, diagnostics: [] },
 				{ path: `${cwd}/src/c.ts`, diagnostics: [], note: "its language server reported nothing about it" },
-				{ path: `${cwd}/src/gone.ts`, diagnostics: [], missing: true },
+				{ path: `${cwd}/src/gone.ts`, diagnostics: [], error: "does not exist" },
 			],
 			cwd,
 		);

@@ -23,7 +23,7 @@ All of its user's work goes through Castro, so it aims for a seamless experience
   In herdr, herdr provides workspaces, tabs, panes, agent state and persistence.
 - The editor is Neovim, with one headless editor server per workspace.
   Editors attach to it with `--remote-ui`, and the agent uses the same server over RPC ([ADR-0002](adr/0002-neovim-editor-server-per-workspace.md)).
-  In Casterm, from Phase 5's step 2, Casterm's daemon holds the language servers that the agent and Casterm's editor share, and no Neovim runs.
+  In Casterm, its own editor takes that place, with the language servers in its daemon, where the agent asks them too; Neovim runs there only for the debugger, until Phase 5's step 4 moves that as well.
 - pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
@@ -305,10 +305,12 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 - Each agent uses the editor server of the workspace its session's folder is in, as `castro editor` run in that folder would, so its tools answer for the checkout it works in ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)).
   It keeps one connection to it whenever it runs, connecting when one starts and never starting one for that alone.
   Over it the editor server pushes your location as it changes and delivers what you send from the editor, and the agent's editor tools use it, starting the editor server when there is none.
+  In Casterm, each agent keeps a connection to its daemon instead, which tells it where you are in the editor of the agent's session and nothing else; what you send from Casterm's editor goes straight into the agent's prompt.
 - A message you send carries a location line, on a line of its own at its end, which the transcript shows dimmed: where you are in the file window you were last in, as against the explorer, a picker or a terminal.
   It names the file, line and column, the word under the cursor, the selection, and the file's error count when it has errors, as in `Editor: src/editor/rpc.ts:120:5 on "EditorConnection", lines 118-130 selected, 2 errors`; a selection within one line is quoted, as in `selected "decodeMultiStream(this.#socket)"`.
   Paths are relative to the session's folder, or start with `~` outside it.
   It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message; the system prompt says once, in its cached part, that a location line holds until the next one.
+  What has no lines, such as a picture in Casterm's editor, is named by its path alone.
   So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once, and `Editor: no file open` when no file window is left open.
   Steering and queued messages carry it too, and messages an extension sends never do.
 - One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
@@ -365,10 +367,13 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   The agent reads the open copy while it holds unsaved changes, and never edits one whose file changed on disk while it held them, which `:w!` or `:e!` settles.
 - Files that are not open are written straight to disk, so the agent is never limited to, or slowed by, what you have open.
 - At the start and end of every turn, Castro takes a checkpoint of the workspace's checkout, which also covers changes made by commands such as formatters and code generators; a folder outside git has none.
+- A checkpoint leaves out untracked files over 10 MB, which review names, and repositories of their own inside the checkout, which have their own history.
 - Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
+  In Casterm it is a pane beside the agent with every file in one scroll, where you revert a change, the lines you selected or a file, and can put back what you reverted.
 - "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
   A dialog in the agent shows its diff; one key opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
-  You answer it in the dialog or in the editor, with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
+  In Casterm it opens beside the agent as one text, where the lines the edit takes away stand between the others, and closing it there without an answer leaves the dialog asking.
+  You answer it in the dialog or in the editor, in Casterm with its buttons and keys, and in Neovim with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
   The status line shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
 
 ## Running and debugging
