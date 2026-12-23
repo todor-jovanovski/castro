@@ -141,8 +141,8 @@ The milestone also moved Castro to Node 26, with pi package folders per Node maj
 ### 9. A complete TUI revamp
 
 Castro's terminal UI, revamped as a whole, as Phase 1's last milestone, and built around the first version of the orchestrator the spec's Goal names, which you want as early as it can come.
-That first version is an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message; Phase 2 adds each session's task to it, and Phase 6 the helpers each agent started.
-Extended choices when setting up the keys, once held here, moved to Phase 7 with the other conveniences for terminals, since Castro works in whatever terminal you use and its keys are not this milestone's focus.
+That first version is an overview of every open session, with its state and workspace, from which you go to a session, stop it or send it a message; Phase 2 adds each session's task to it, and Phase 7 the helpers each agent started.
+Extended choices when setting up the keys, once held here, moved to Phase 8 with the other conveniences for terminals, since Castro works in whatever terminal you use and its keys are not this milestone's focus.
 It is built in three steps, each implemented whole, and the spec's "Open sessions and the orchestrator", "Terminal UI" and "Usage" sections hold the decisions:
 
 1. Open sessions ([ADR-0023](adr/0023-open-sessions-publish-a-record-and-take-commands-on-a-socket.md)): every agent in pi's interactive mode, in herdr or any terminal, publishes a record of its session in `~/.castro/open-sessions`, with its state (working, waiting for you, idle, failed), one line of what it does, its workspace, herdr pane, title, model and context use, and takes commands on a socket of its own: stop its run, or send it a message; in herdr it also reports the session's title as the pane's.
@@ -236,7 +236,7 @@ Editor shortcuts work in every Neovim mode:
 | Action | Key | Rider on macOS |
 |---|---|---|
 | Go to declaration | Ctrl+Option+B | Cmd+B |
-| Find usages | Ctrl+Option+U | Option+F7; Rider's Cmd+U, go to super method, gets another key when Phase 7 adds it |
+| Find usages | Ctrl+Option+U | Option+F7; Rider's Cmd+U, go to super method, gets another key when Phase 8 adds it |
 | Go to symbol | Ctrl+Option+Shift+N | Cmd+Option+O, which would be go to type's chord; Rider's Ctrl+Alt+Shift+N on Windows and Linux |
 | Go to type | Ctrl+Option+O | Cmd+O |
 | Recent files | Ctrl+Option+E | Cmd+E |
@@ -278,5 +278,5 @@ The agent keeps pi's own shortcuts, beside Castro's own:
 
 Taking these keys removes WezTerm's defaults for Ctrl+Tab (next tab) and Option+Enter (full screen); WezTerm keeps its Cmd keys, so its tabs keep Cmd+T, Cmd+W, Cmd+Shift+[ and ] and Cmd+1 to 9, and herdr's tabs keep their own keys.
 pi's own keys take WezTerm's Ctrl+Shift+P (command palette), Ctrl+Shift+F (search), Ctrl+- (smaller font), Ctrl+Page Up and Down (tabs) and Ctrl+Shift+Up and Down (panes) the same way.
-Phase 7 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
+Phase 8 makes which of WezTerm's keys the keymap takes a choice when setting up the keys.
 The keymap is easy to change later, so this set is a starting point to adjust with use.

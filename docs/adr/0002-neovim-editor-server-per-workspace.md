@@ -1,5 +1,7 @@
 # Neovim is the editor, run as one server per workspace
 
+Holds in herdr and other terminals; in [Casterm](0027-castro-is-the-workflow-and-casterm-its-terminal.md), the editor and the language servers are Casterm's.
+
 Castro's editor is Neovim, run headless as one editor server per workspace (`nvim --headless --listen`).
 Editors attach to it with `nvim --remote-ui`, and the agent reaches the same server through Neovim's RPC API.
 The agent therefore uses the editor's language servers and live debug session instead of starting its own, and closing an editor loses nothing.

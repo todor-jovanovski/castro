@@ -2,9 +2,10 @@
 // restarting the run in the focused pane, or the workspace's last started run from any other pane.
 import { join } from "node:path";
 import type { HerdrApi, HerdrPluginContext } from "../herdr/api.ts";
+import { RUNS_TAB } from "../herdr/run-panes.ts";
 import { withLock } from "../tasks/lock.ts";
 import { allLiveRecords, newRequest, REQUEST_FILE, type RunRecord, writeJson } from "./records.ts";
-import { answered, RUNS_TAB } from "./runs.ts";
+import { answered } from "./runs.ts";
 
 /** Focuses the herdr workspace's runs tab, and says so. */
 export async function goToRuns(api: HerdrApi, context: HerdrPluginContext): Promise<string> {

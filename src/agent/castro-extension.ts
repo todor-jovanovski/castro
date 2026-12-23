@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { herdrReporting } from "../herdr/agent-reporting.ts";
+import { castermPlace } from "../casterm/api.ts";
+import { paneReporting } from "../herdr/agent-reporting.ts";
 import { checkHerdrPlugin, type Finding, herdrCli } from "../herdr/plugin.ts";
 import { thisKeysRuntime } from "../keymap/runtime.ts";
 import { checkHerdrKeys } from "../keymap/write.ts";
@@ -30,7 +31,7 @@ import { trackUsage } from "./usage-tracking.ts";
 
 /** Castro's code inside pi, written as an ordinary pi extension (ADR-0014). */
 export function castroExtension(pi: ExtensionAPI): void {
-	herdrReporting(pi);
+	paneReporting(pi);
 	// Before the open session, which publishes the session's task as it starts, and the memory, whose briefing names the
 	// task's branch first; lessons are the project's, which the session's task knows as it starts.
 	tasksInterface(pi);
@@ -85,6 +86,8 @@ function checkOnce(pi: ExtensionAPI): void {
 		if (checked) return;
 		checked = true;
 		const env = callersEnvironment(process.env);
+		// In Casterm nothing of herdr is used, so nothing of it is looked at.
+		if (castermPlace(env)) return;
 		const checks: [string, () => Promise<Finding>, boolean][] = [
 			["herdr", () => checkHerdrPlugin(installLayout(), herdrCli(env)), false],
 			["keys", () => checkHerdrKeys(thisKeysRuntime(env)), true],
