@@ -23,7 +23,7 @@ All of its user's work goes through Castro, so it aims for a seamless experience
   In herdr, herdr provides workspaces, tabs, panes, agent state and persistence.
 - The editor is Neovim, with one headless editor server per workspace.
   Editors attach to it with `--remote-ui`, and the agent uses the same server over RPC ([ADR-0002](adr/0002-neovim-editor-server-per-workspace.md)).
-  In Casterm, from Phase 5's step 2, Casterm's daemon holds the language servers that the agent and Casterm's editor share, and no Neovim runs.
+  In Casterm, its daemon holds the language servers that the agent and Casterm's editor share; Neovim runs there only for review and the debugger, until Phase 5's steps 3 and 4 move them too.
 - pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.

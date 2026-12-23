@@ -6,6 +6,8 @@
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { CastermApi, castermPlace } from "../casterm/api.ts";
+import { castermLanguages } from "../casterm/languages.ts";
 import { thisCastroRuntime } from "../editor/runtime.ts";
 import type { HerdrUse } from "../editor/server.ts";
 import { folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
@@ -18,7 +20,7 @@ import { answerFromEditor, editAsker } from "./ask-before-editing.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import { debugInterface, receiveDebugEvent } from "./debug.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
-import { registerEditorTools } from "./editor-tools.ts";
+import { editorServerLanguages, registerEditorTools } from "./editor-tools.ts";
 import { registerFileTools } from "./file-tools.ts";
 import { registerLinkRenderers } from "./link-renderers.ts";
 import { PathResolver } from "./links.ts";
@@ -140,7 +142,10 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		if (code) ui.pasteToEditor(`${code}\n`);
 	};
 
-	registerEditorTools(pi, (ctx) => linkFor(ctx.cwd, false));
+	const casterm = castermPlace();
+	registerEditorTools(pi, (ctx) =>
+		casterm ? castermLanguages(new CastermApi(casterm.socket)) : editorServerLanguages(linkFor(ctx.cwd, false)),
+	);
 	debugInterface(pi, (ctx) => linkFor(ctx.cwd, false));
 	registerFileTools(
 		pi,

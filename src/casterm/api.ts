@@ -44,6 +44,12 @@ export function castermPlace(env: NodeJS.ProcessEnv = process.env): CastermPlace
 	return env.CASTERM_SOCKET && Number.isInteger(pane) && pane > 0 ? { socket: env.CASTERM_SOCKET, pane } : undefined;
 }
 
+/** What ends a request before its answer. */
+export interface RequestLimits {
+	signal?: AbortSignal;
+	timeoutMs?: number;
+}
+
 const TIMEOUT_MS = 10_000;
 
 export class CastermApi {
@@ -54,15 +60,19 @@ export class CastermApi {
 	}
 
 	/** Sends one request and resolves with its result, or rejects with Casterm's error. */
-	request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+	request<T>(
+		method: string,
+		params: Record<string, unknown> = {},
+		{ signal, timeoutMs = TIMEOUT_MS }: RequestLimits = {},
+	): Promise<T> {
 		return new Promise<T>((resolve, reject) => {
-			const socket = connect(this.socket);
+			const socket = connect({ path: this.socket, signal });
 			let answer = "";
 			const fail = (why: string) => {
 				socket.destroy();
 				reject(new Error(`Casterm ${method}: ${why}`));
 			};
-			socket.setTimeout(TIMEOUT_MS, () => fail(`no answer in ${TIMEOUT_MS} ms`));
+			socket.setTimeout(timeoutMs, () => fail(`no answer in ${timeoutMs} ms`));
 			socket.once("error", (error) => fail(error.message));
 			socket.once("connect", () => socket.write(`${JSON.stringify({ id: 1, method, params })}\n`));
 			socket.setEncoding("utf8").on("data", (data: string) => {

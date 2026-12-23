@@ -1,7 +1,7 @@
 // The agent's first editor tools (the spec's "Agent and editor"): definition, usages and diagnostics, answered by the
-// language servers of the workspace's editor server, which the agent shares with you. A symbol is found by its name
-// on a line, since models know the line and the name but miscount columns. While a tool is installed or a language
-// server loads, the tools report progress rather than give up, and Esc abandons them.
+// language servers of the editor, which the agent shares with you: those of the workspace's editor server, or those of
+// Casterm. A symbol is found by its name on a line, since models know the line and the name but miscount columns. While
+// a tool is installed or a language server loads, the tools report progress rather than give up, and Esc abandons them.
 import { resolve } from "node:path";
 import {
 	type AgentToolResult,
@@ -17,7 +17,7 @@ import {
 import { type Component, getCapabilities, hyperlink, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { log } from "../log.ts";
-import type { EditorLink, SolutionQuestion } from "./editor-link.ts";
+import type { EditorLink, RequestOptions, SolutionQuestion } from "./editor-link.ts";
 import { castroUrl } from "./links.ts";
 import { displayPath } from "./location-line.ts";
 
@@ -38,6 +38,16 @@ export interface FoundLocations {
 	others: string[];
 }
 
+/** A symbol by its name on a line of a file. */
+export interface SymbolOnLine {
+	/** Absolute. */
+	path: string;
+	line: number;
+	symbol: string;
+	/** Which one it is where the line has the name more than once, from 1. */
+	occurrence?: number;
+}
+
 export interface FoundDiagnostic {
 	line: number;
 	column: number;
@@ -51,10 +61,32 @@ export interface FoundDiagnostic {
 export interface FileDiagnostics {
 	path: string;
 	diagnostics: FoundDiagnostic[];
-	/** Whether the file does not exist. */
-	missing?: boolean;
+	/** Why it was not checked, such as that it does not exist. */
+	error?: string;
 	/** Why there may be more to know, as when the language server reported nothing. */
 	note?: string;
+}
+
+/** What answers the tools. */
+export interface LanguageServers {
+	definition(symbol: SymbolOnLine, options: RequestOptions): Promise<FoundLocations>;
+	usages(symbol: SymbolOnLine, options: RequestOptions): Promise<FoundLocations>;
+	diagnostics(paths: string[], options: RequestOptions): Promise<FileDiagnostics[]>;
+}
+
+/** The language servers of a workspace's editor server (nvim/lua/castro/request.lua). */
+export function editorServerLanguages(link: EditorLink): LanguageServers {
+	const find = (kind: string) => (symbol: SymbolOnLine, options: RequestOptions) =>
+		link.request<FoundLocations>(kind, { ...symbol, occurrence: symbol.occurrence ?? null }, options);
+	return {
+		definition: find("definition"),
+		usages: find("usages"),
+		async diagnostics(paths, options) {
+			type Files = { files: (FileDiagnostics & { missing?: boolean })[] };
+			const { files } = await link.request<Files>("diagnostics", { paths }, options);
+			return files.map(({ missing, ...file }) => (missing ? { ...file, error: "does not exist" } : file));
+		},
+	};
 }
 
 export interface EditorToolDetails {
@@ -124,7 +156,7 @@ function truncated(text: string, total: string): string {
 function diagnosticLines(files: FileDiagnostics[], cwd: string, home?: string): AnswerLine[] {
 	return files.flatMap((file) => {
 		const shown = displayPath(file.path, cwd, home);
-		if (file.missing) return [{ text: `${shown}: does not exist` }];
+		if (file.error) return [{ text: `${shown}: ${file.error}` }];
 		const errors = file.diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
 		const warnings = file.diagnostics.length - errors;
 		const counts =
@@ -278,7 +310,7 @@ function askForSolution(ctx: ExtensionContext) {
 	};
 }
 
-export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionContext) => EditorLink): void {
+export function registerEditorTools(pi: ExtensionAPI, languages: (ctx: ExtensionContext) => LanguageServers): void {
 	const symbolTool = (
 		name: "definition" | "usages",
 		label: string,
@@ -301,9 +333,8 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 						name,
 						`${path}:${params.line}`,
 						() =>
-							link(ctx).request<FoundLocations>(
-								name,
-								{ path, line: params.line, symbol: params.symbol, occurrence: params.occurrence ?? null },
+							languages(ctx)[name](
+								{ ...params, path },
 								{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
 							),
 						(answer) => `${answer.files.length + answer.others.length} found`,
@@ -351,21 +382,18 @@ export function registerEditorTools(pi: ExtensionAPI, link: (ctx: ExtensionConte
 			const paths = params.paths.map((path) => resolve(ctx.cwd, withoutAt(path)));
 			const progress = progressReporter(onUpdate);
 			try {
-				const found = await logged(
+				const files = await logged(
 					"diagnostics",
 					paths.join(", "),
 					() =>
-						link(ctx).request<{ files: FileDiagnostics[] }>(
-							"diagnostics",
-							{ paths },
-							{ signal, onProgress: progress.update, onSolution: askForSolution(ctx) },
-						),
-					(answer) => `${answer.files.reduce((sum, file) => sum + file.diagnostics.length, 0)} errors and warnings`,
+						languages(ctx).diagnostics(paths, {
+							signal,
+							onProgress: progress.update,
+							onSolution: askForSolution(ctx),
+						}),
+					(answer) => `${answer.reduce((sum, file) => sum + file.diagnostics.length, 0)} errors and warnings`,
 				);
-				return {
-					content: [{ type: "text", text: formatDiagnostics(found.files, ctx.cwd) }],
-					details: { files: found.files },
-				};
+				return { content: [{ type: "text", text: formatDiagnostics(files, ctx.cwd) }], details: { files } };
 			} finally {
 				progress.stop();
 			}
