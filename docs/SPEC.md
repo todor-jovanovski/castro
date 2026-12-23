@@ -427,7 +427,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 - Web front ends run in a browser of the project's own: Chrome with a profile in the project's Castro folder, so logins stay, unseen unless the agent or you show it, and driven through Playwright's core library.
   Showing it, with `ui show` or `/browser`, starts it again as a window with its tabs and cookies, as to log in, and hiding it makes it unseen the same way.
   Every agent of the project shares it, each in a tab of its own, and the last agent that used it stops it as it quits.
-- An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full.
+- An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full, a line that repeats once with how often it came.
   The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps, mapped to the folder of the front end's dev server.
 - Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; with a device named, the `ui` tool lists and starts devices, starts the app and opens its deep links, reads the screen as elements with references and acts on them, takes screenshots and reads the app's log, and a phone reaches the project's runs on the Mac through `adb reverse`.
   The phone part of `ui` is offered only in projects that have a phone app.
