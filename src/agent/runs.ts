@@ -1,6 +1,7 @@
 // The agent's runs (the spec's "Running and debugging", docs/phase-4-plan.md's step 1): the runs tool, which lists run
 // configurations and runs, and starts, restarts, stops, reads and waits on runs in the herdr workspace the agent works
 // in; and the end of a run the agent started, which reaches it as a message, as a background command's end does.
+
 import { join } from "node:path";
 import {
 	type AgentToolResult,
@@ -14,8 +15,6 @@ import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { lastLines } from "../background/describe.ts";
 import { workspaceOf } from "../editor/workspace.ts";
-import { HerdrApi } from "../herdr/api.ts";
-import { herdrPlace } from "../herdr/place.ts";
 import { type BackgroundEndDetails, RUN_MESSAGE } from "../history/entries.ts";
 import { log } from "../log.ts";
 import type { RunConfiguration } from "../runs/configuration.ts";
@@ -44,6 +43,7 @@ import {
 import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
 import { shellEnvironment, shellSettings } from "./package-environment.ts";
+import { runsHere } from "./runs-place.ts";
 
 const DEFAULT_WAIT_SECONDS = 600;
 /** How long a run waits for one it comes after that has no readiness signal of its own. */
@@ -93,16 +93,16 @@ function text(value: string): AgentToolResult<undefined> {
 
 /** What the runs tool needs of the agent: its herdr place, checkout and project, and how it runs commands. */
 async function runsContext(pi: ExtensionAPI, ctx: ExtensionContext): Promise<RunsContext & { projectDir: string }> {
-	const place = await herdrPlace(process.env);
+	const place = await runsHere();
 	if (!place) {
 		throw new Error(
-			"Runs need herdr, where each run gets a pane of its own; this agent does not run in herdr. Use bash's run_in_background instead.",
+			"Runs need Casterm or herdr, where each run gets a pane of its own; this agent runs in neither. Use bash's run_in_background instead.",
 		);
 	}
 	const workspace = workspaceOf(ctx.cwd);
 	const shellPath = shellSettings(pi).getShellPath();
 	return {
-		api: new HerdrApi(place.session),
+		panes: place.panes,
 		place: { session: place.session, workspace: place.workspace, root: workspace.root },
 		env: callersEnvironment(shellEnvironment()),
 		shell: getShellConfig(shellPath),
@@ -124,7 +124,7 @@ export function runsTool(pi: ExtensionAPI): ToolDefinition<typeof runsParameters
 		label: "runs",
 		description:
 			"Run the project's apps: list the run configurations Castro finds (launchSettings.json, npm scripts, Makefile and just targets, VS Code's tasks and launch configurations, docker compose services) and the run file's, and start, restart, stop, read and wait on runs. Each run has a pane of its own in the herdr workspace's runs tab, which the user sees, and runs on after you quit; a run you started that ends on its own reaches you as a message. Write what you work out about running the project, such as a readiness signal, what a run waits for or a group, in the run file that list names, so later sessions need not work it out again.",
-		promptSnippet: "List, start, restart, stop, read and wait on the project's runs, in herdr panes the user sees",
+		promptSnippet: "List, start, restart, stop, read and wait on the project's runs, in panes the user sees",
 		promptGuidelines: [
 			"Use the runs tool, rather than bash's run_in_background, for the project's apps and servers, which should keep running for the user and later sessions.",
 		],
@@ -161,7 +161,7 @@ function discoverFor(context: RunsContext & { projectDir: string }): Promise<Dis
 
 function runNamed(context: RunsContext, name: string): Run {
 	const run = runOf(context, name);
-	if (!run) throw new Error(`No run of ${name} is in this herdr workspace; start it, or list the runs there are`);
+	if (!run) throw new Error(`No run of ${name} is in this workspace; start it, or list the runs there are`);
 	return run;
 }
 
@@ -188,7 +188,7 @@ async function listText(
 	const configurations = discovery.configurations.filter(matches);
 	const groups = discovery.groups.filter(matches);
 	const lines = [
-		runs.length > 0 ? "Runs in this herdr workspace:" : "No runs in this herdr workspace.",
+		runs.length > 0 ? "Runs in this workspace:" : "No runs in this workspace.",
 		...runs.map(({ record }) => `  ${describeRun(record, now)}`),
 	];
 	if (configurations.length > LISTED) {

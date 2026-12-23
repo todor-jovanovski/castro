@@ -1,7 +1,7 @@
 // The agent's debug tool, with Castro installed as you would install it: it runs tests under the debugger of the editor
 // server it starts, with the probes set before them, one of them moved to the background, where the debugger follows it
-// to its end, and stops one whose editor server stops; outside herdr, it says runs need herdr. The debugger itself is in
-// test/nvim/debug.test.ts.
+// to its end, and stops one whose editor server stops; outside Casterm and herdr, it says what runs need. The debugger
+// itself is in test/nvim/debug.test.ts.
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
@@ -67,8 +67,8 @@ describe("the debug tool", () => {
 		// A command that fails says so, as in bash, and what the debugger followed.
 		expect(answers[2]?.text).toContain("Command exited with code 1");
 		expect(answers[2]?.text).toContain("The debugger found no process in the command to follow.");
-		// Outside herdr there are no runs to attach to.
-		expect(answers[3]).toMatchObject({ error: true, text: expect.stringContaining("Runs need herdr") });
+		// Outside Casterm and herdr there are no runs to attach to.
+		expect(answers[3]).toMatchObject({ error: true, text: expect.stringContaining("Runs need Casterm or herdr") });
 	});
 
 	test("stops a command under the debugger whose editor server stops, as its test hosts would wait for it", async ({

@@ -1,26 +1,29 @@
 # Castro specification
 
-Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's six steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, phone apps, and the debuggers for Python, Go and Rust, are built, as the [Phase 4 plan](phase-4-plan.md) describes, after experiment 5, run within the phase, and were reviewed as a whole.
+Status: Phase 0 experiments 1 to 4 and Phase 1 are done, Phase 2's four steps are built, as the [Phase 2 plan](phase-2-plan.md) describes, and so are Phase 3's six, as the [Phase 3 plan](phase-3-plan.md) describes; Phase 4's six steps, runs, the debugger for .NET and Node, commands under the debugger, the browser, phone apps, and the debuggers for Python, Go and Rust, are built, as the [Phase 4 plan](phase-4-plan.md) describes, after experiment 5, run within the phase, and were reviewed as a whole; Phase 5, Castro in any environment, is planned in the [Phase 5 plan](phase-5-plan.md).
 Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are hard to reverse have their reasoning in [docs/adr](adr/).
 
 ## Goal
 
-One terminal environment for all coding work, with or without agents: running one or several agents, navigating code (go to definition, find usages), running and debugging, searching, exploring files and reviewing git changes, without leaving the terminal.
+One place for all coding work, at home in the terminal, with or without agents: running one or several agents, navigating code (go to definition, find usages), running and debugging, searching, exploring files and reviewing git changes, without leaving the terminal.
 The agent keeps short- and long-term memory, renews its context before it bloats, and continues work across sessions without being pointed at them.
 Providers and subscriptions are easy to switch, and usage is visible per provider.
-Everything runs inside herdr.
+Castro runs best in [Casterm](https://github.com/todor-jovanovski/casterm), the terminal app made for it, and also in herdr and any other terminal ([ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md)).
 
-Castro's value is how these pieces work as one: herdr, pi and the editor bound together so that everything works without leaving the terminal, with a terminal UI of Castro's own and an orchestrator that oversees and manages every open session.
+Castro's value is the harness and its workflow, and how they reach the environment they run in: pi, the editor and the environment's panes working as one, so that everything works without leaving the terminal, with a terminal UI of Castro's own and an orchestrator that oversees and manages every open session.
+Nothing of an environment Castro does not run in starts or is written.
 It works in whatever terminal you already use: setting up a terminal's own keys is a convenience Castro offers where it can, never something the rest depends on.
 
-Castro is the environment for all of its user's work, so it aims for a seamless experience and broad support for the languages, project types and tools developers use, and never settles for the quickest solution where a thorough one exists.
+All of its user's work goes through Castro, so it aims for a seamless experience and broad support for the languages, project types and tools developers use, and never settles for the quickest solution where a thorough one exists.
 
 ## Architecture
 
 - Castro reuses existing tools and builds only what spans them ([ADR-0001](adr/0001-reuse-tools-build-what-spans-them.md)).
-- herdr provides workspaces, tabs, panes, agent state and persistence.
+- Castro is the agent harness and its workflow, and the environment it runs in plugs in through an environment adapter ([ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md)): Casterm, its own terminal app in a repository of its own, or herdr.
+  In herdr, herdr provides workspaces, tabs, panes, agent state and persistence.
 - The editor is Neovim, with one headless editor server per workspace.
   Editors attach to it with `--remote-ui`, and the agent uses the same server over RPC ([ADR-0002](adr/0002-neovim-editor-server-per-workspace.md)).
+  In Casterm, its own editor takes that place, with the language servers in its daemon, where the agent asks them too; Neovim runs there only for the debugger, until Phase 5's step 4 moves that as well.
 - pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
@@ -283,7 +286,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 ### Frozen sessions
 
-Frozen sessions come in Phase 5, since handoffs already keep contexts lean and coming back to an idle session cheap.
+Frozen sessions come in Phase 6, since handoffs already keep contexts lean and coming back to an idle session cheap.
 
 - `/freeze` freezes the current session, and again unfreezes it; the status line shows a frozen session.
 - Everything in it stays as it was, so coming back is as if it never went idle: the agent, its open session and herdr pane, its background commands, its workspace's editor server, and its prompt cache.
@@ -302,10 +305,12 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Each agent uses the editor server of the workspace its session's folder is in, as `castro editor` run in that folder would, so its tools answer for the checkout it works in ([ADR-0020](adr/0020-agents-keep-a-connection-to-their-editor-server.md)).
   It keeps one connection to it whenever it runs, connecting when one starts and never starting one for that alone.
   Over it the editor server pushes your location as it changes and delivers what you send from the editor, and the agent's editor tools use it, starting the editor server when there is none.
+  In Casterm, each agent keeps a connection to its daemon instead, which tells it where you are in the editor of the agent's session and nothing else; what you send from Casterm's editor goes straight into the agent's prompt.
 - A message you send carries a location line, on a line of its own at its end, which the transcript shows dimmed: where you are in the file window you were last in, as against the explorer, a picker or a terminal.
   It names the file, line and column, the word under the cursor, the selection, and the file's error count when it has errors, as in `Editor: src/editor/rpc.ts:120:5 on "EditorConnection", lines 118-130 selected, 2 errors`; a selection within one line is quoted, as in `selected "decodeMultiStream(this.#socket)"`.
   Paths are relative to the session's folder, or start with `~` outside it.
   It rides on the new message, so the cached prompt is unaffected, and it is only added when your location changed since your last message; the system prompt says once, in its cached part, that a location line holds until the next one.
+  What has no lines, such as a picture in Casterm's editor, is named by its path alone.
   So the model never takes an old location for yours, the next message after the editor closes says `Editor: closed` once, and `Editor: no file open` when no file window is left open.
   Steering and queued messages carry it too, and messages an extension sends never do.
 - One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
@@ -362,10 +367,13 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   The agent reads the open copy while it holds unsaved changes, and never edits one whose file changed on disk while it held them, which `:w!` or `:e!` settles.
 - Files that are not open are written straight to disk, so the agent is never limited to, or slowed by, what you have open.
 - At the start and end of every turn, Castro takes a checkpoint of the workspace's checkout, which also covers changes made by commands such as formatters and code generators; a folder outside git has none.
+- A checkpoint leaves out untracked files over 10 MB, which review names, and repositories of their own inside the checkout, which have their own history.
 - Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
+  In Casterm it is a pane beside the agent with every file in one scroll, where you revert a change, the lines you selected or a file, and can put back what you reverted.
 - "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
   A dialog in the agent shows its diff; one key opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
-  You answer it in the dialog or in the editor, with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
+  In Casterm it opens beside the agent as one text, where the lines the edit takes away stand between the others, and closing it there without an answer leaves the dialog asking.
+  You answer it in the dialog or in the editor, in Casterm with its buttons and keys, and in Neovim with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
   The status line shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
 
 ## Running and debugging
@@ -397,7 +405,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
   A run group starts its runs in order, each once those it depends on are ready.
 - The agent's `runs` tool lists run configurations and runs, and starts, restarts, stops, reads and waits on runs: until one is ready, writes a pattern or ends.
 - A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last lines, as a background command's end does; once someone restarts it, its end is theirs to hear of.
-- Runs need herdr; outside it, the `runs` tool says so.
+- Runs need Casterm or herdr; outside both, the `runs` tool says so.
 
 ### Debugging
 
@@ -424,7 +432,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Web front ends run in a browser of the project's own: Chrome with a profile in the project's Castro folder, so logins stay, unseen unless the agent or you show it, and driven through Playwright's core library.
   Showing it, with `ui show` or `/browser`, starts it again as a window with its tabs and cookies, as to log in, and hiding it makes it unseen the same way.
   Every agent of the project shares it, each in a tab of its own, and the last agent that used it stops it as it quits.
-- An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full.
+- An action on the page answers with what it changed, and with how many console errors and failed requests came meanwhile, which `ui logs` gives in full, a line that repeats once with how often it came.
   The front end's code takes probes like any other, through js-debug attached to the same browser and its source maps, mapped to the folder of the front end's dev server.
 - Phone apps run on Android emulators and phones through adb, and on iOS simulators and iPhones through Xcode's `simctl` and `devicectl` with AXe for the screen; with a device named, the `ui` tool lists and starts devices, starts the app and opens its deep links, reads the screen as elements with references and acts on them, takes screenshots and reads the app's log, and a phone reaches the project's runs on the Mac through `adb reverse`.
   The phone part of `ui` is offered only in projects that have a phone app.
@@ -510,7 +518,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - When the session's account hits a limit, Castro opens the same picker as the run settles, headed by what ran out and when it resets, with the spent account marked and the session's model on the next account selected.
   A model you pick carries the work on: the session moves to it and a message saying so starts its next run, or, when the context is past the size a switch hands off at, a continued session on the new account carries it on, its handoff written by that account, since the spent one cannot answer.
   Esc leaves the session stopped, and a model you chose while the run worked answers the limit without the picker.
-  It never switches on its own; waiting for the reset and resuming then comes with the rest of usage in Phase 5.
+  It never switches on its own; waiting for the reset and resuming then comes with the rest of usage in Phase 6.
 - Castro supports the logins pi supports, API keys and subscription logins, but does not ship anything that disguises requests as another product's.
 
 ## Usage
@@ -518,7 +526,7 @@ Frozen sessions come in Phase 5, since handoffs already keep contexts lean and c
 - Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
   Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
 - The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
-  Until the rest of usage comes in Phase 5, it shows the 5-hour and weekly windows, or else the monthly ones, of the session's account, or under a virtual model the account of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
+  Until the rest of usage comes in Phase 6, it shows the 5-hour and weekly windows, or else the monthly ones, of the session's account, or under a virtual model the account of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
 - Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*` where its responses still carry them.
   They also ask the usage endpoint of the provider the session's model is on, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
   The usage endpoints are those the providers' own tools read without spending any of the subscription, each asked with the login pi keeps and a user agent that names Castro:
@@ -1066,7 +1074,7 @@ Done when a full day of work runs through automatic handoffs without pointing an
 
 The order of work is in the [Phase 3 plan](phase-3-plan.md).
 
-- Per-project accounts, brought forward from Phase 5: account lists, several accounts per provider, `/login` naming an account and choosing its list, `/account`, `/model` listing the models under each listed account, the handoff rule on switching, the account and its limit windows in the status line, and the limit prompt without wait-and-resume.
+- Per-project accounts, brought forward from Phase 6: account lists, several accounts per provider, `/login` naming an account and choosing its list, `/account`, `/model` listing the models under each listed account, the handoff rule on switching, the account and its limit windows in the status line, and the limit prompt without wait-and-resume.
 - Edit and write tools that go through the editor server for open files and straight to disk otherwise.
 - A checkpoint at the start and end of every turn, review by turn, session or task in diffview, and reverting hunks, files and whole turns to a checkpoint.
 - The "ask before editing" switch.
@@ -1084,19 +1092,29 @@ The order of work is in the [Phase 4 plan](phase-4-plan.md); running and debuggi
 
 Done when, on a work web project with nothing set up beforehand, the agent starts the API and the front end, reproduces a bug through the API or the browser, finds its cause from probe hits without adding logging to the code, and checks its fix the same way; and when it installs, opens and navigates the work MAUI app on an Android emulator and an iOS simulator, reading the app's logs.
 
-### Phase 5: accounts and usage
+### Phase 5: Castro in Casterm
+
+The order of work is in the [Phase 5 plan](phase-5-plan.md), as [ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md) decides; it comes before accounts and usage and several agents, since their status lines, sidebars and helpers' panes are the environment's.
+
+- Casterm's adapter: the agent's state, runs, sessions, tasks and files in Casterm's panes.
+- The agent's language tools, the location line, review and the debugger on Casterm's daemon and editor, with no Neovim running.
+- ACP mode, `castro acp`.
+
+Done when you work a full day in Casterm on a work C# solution and a web project, with five or more open sessions, and no herdr, WezTerm or Neovim process runs; the same work still runs in herdr with Neovim.
+
+### Phase 6: accounts and usage
 
 - Waiting for a limit's reset and resuming then, from the limit prompt; the rest of accounts came in Phase 3.
 - Recording usage, the window closest to running out in the status line, herdr's sidebar, the `castro usage` dashboard and warnings; the limit windows of the current login are in the status line, and every subscription's in `/usage`, since Phase 1.
 - Frozen sessions with `/freeze`, and what keeping them warm costs, in `/freeze`, the status line and the dashboard.
 
-### Phase 6: several agents
+### Phase 7: several agents
 
 - Scouts, helpers in herdr panes with result notes, worktrees for helpers that write, and the offer of a worktree when a second writing agent starts.
 - Helpers in the orchestrator, each under the agent that started it.
 - A worktree for every task, as a choice per project, which keeps the main checkout on the default branch, at the cost of an install and an editor server per worktree; Phase 2 already makes one when you start a task at a path that does not exist.
 
-### Phase 7: the full keymap and remaining editor tools
+### Phase 8: the full keymap and remaining editor tools
 
 - The full Rider-style keymap, and the remaining editor tools: implementations, symbols and rename.
 - As conveniences, never requirements: writers for the terminals besides WezTerm that can pass Castro's keys on, such as Ghostty, kitty and Alacritty, each after its own proof, where Ghostty needs a choice about its Option key, which types special characters unless it acts as Alt; and extended choices when setting up the keys, first among them which of WezTerm's own keys the keymap takes, each with what it costs, since WezTerm sees a key before herdr and cannot hand most of the keymap's keys on to a pane, so a key taken from WezTerm is lost in every pane but the one that uses it.

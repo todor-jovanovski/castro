@@ -1,19 +1,11 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-	closeSync,
-	mkdirSync,
-	mkdtempSync,
-	openSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { endProcessesUnder } from "./processes.ts";
 import { TerminalSession } from "./terminal.ts";
+import { throwawayFolder } from "./throwaway-folders.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -41,9 +33,7 @@ export class TestHerdr {
 	 * the PATH, where a test installs castro as you would.
 	 */
 	static async start(env: Record<string, string> = {}): Promise<TestHerdr> {
-		// In /tmp rather than the longer os.tmpdir(), since herdr's sockets live in the session's folder and macOS
-		// limits socket paths to 104 bytes.
-		const root = realpathSync(mkdtempSync("/tmp/castro-herdr-"));
+		const root = throwawayFolder("herdr");
 		const home = join(root, "home");
 		const configDir = join(home, ".config", "herdr");
 		mkdirSync(configDir, { recursive: true });

@@ -1,14 +1,13 @@
-// Runs (CONTEXT.md): started run configurations, each in its own pane in its herdr workspace's runs tab, outliving the
+// Runs (CONTEXT.md): started run configurations, each in its own pane beside its workspace's other runs, outliving the
 // agent that started them (docs/phase-4-plan.md's step 1). Starting, restarting and stopping one writes what it asks
 // into the run's folder and signals the run wrapper in its pane, or opens the pane; any agent in the herdr workspace
 // sees, starts and stops the same runs, and the restart shortcut does as an agent's restart does.
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { plainOutput } from "../background/describe.ts";
-import type { HerdrApi, HerdrPane } from "../herdr/api.ts";
-import { HERDR_PLUGIN_ID } from "../herdr/place.ts";
 import { withLock } from "../tasks/lock.ts";
 import type { RunConfiguration } from "./configuration.ts";
+import type { RunPanes } from "./panes.ts";
 import {
 	liveRecord,
 	liveRecords,
@@ -30,17 +29,13 @@ import {
 } from "./records.ts";
 import { RUN_DIR_VARIABLE } from "./wrapper.ts";
 
-/** The tab a herdr workspace's runs show in. */
-export const RUNS_TAB = "runs";
-/** The herdr plugin's entrypoint for a run's pane. */
-export const RUN_PANE_ENTRYPOINT = "run";
-
 /** How long a run's wrapper has to take a request before the request fails. */
 const TAKE_REQUEST_MS = 15_000;
 const POLL_MS = 100;
 
 export interface RunsContext {
-	api: HerdrApi;
+	/** Where the environment shows runs. */
+	panes: RunPanes;
 	place: RunsPlace;
 	/** The environment a run's pane opens with: that of the agent's commands. */
 	env: NodeJS.ProcessEnv;
@@ -59,12 +54,10 @@ export interface Run {
 }
 
 /** A place's live runs whose panes are still open, by name. */
-export async function liveRuns(context: Pick<RunsContext, "api" | "place" | "root">): Promise<Run[]> {
+export async function liveRuns(context: Pick<RunsContext, "panes" | "place" | "root">): Promise<Run[]> {
 	const runs = liveRecords(context.place, context.root);
-	const open = new Set((await context.api.panes()).map((pane) => pane.pane_id));
-	return runs
-		.filter(({ record }) => !record.pane || open.has(record.pane))
-		.sort((a, b) => a.record.name.localeCompare(b.record.name));
+	const open = await Promise.all(runs.map(({ record }) => !record.pane || context.panes.isOpen(record.pane)));
+	return runs.filter((_run, index) => open[index]).sort((a, b) => a.record.name.localeCompare(b.record.name));
 }
 
 /** A place's run of a run configuration, if one is live. */
@@ -89,7 +82,7 @@ export async function startRun(
 	writeJson(join(placeDir(context.place, root), PLACE_FILE), context.place);
 	return withLock(dir, async () => {
 		const live = liveRecord(dir);
-		const pane = live?.pane ? await context.api.pane(live.pane) : undefined;
+		const pane = live?.pane !== undefined && (await context.panes.isOpen(live.pane));
 		if (live && pane && action === "start" && isRunning(live)) return { run: { dir, record: live }, already: true };
 		writeJson(join(dir, SPEC_FILE), specOf(configuration, context.shell));
 		const request = newRequest(live && pane ? "restart" : "start", context.by, context.agent);
@@ -97,7 +90,8 @@ export async function startRun(
 		if (live && pane) {
 			process.kill(live.wrapper, "SIGUSR1");
 		} else {
-			await openRunPane(context, dir, configuration);
+			const env = { ...paneEnv(context.env), [RUN_DIR_VARIABLE]: dir };
+			await context.panes.start({ name: configuration.name, cwd: configuration.cwd, env });
 		}
 		return { run: { dir, record: await answered(dir, request) }, already: false };
 	});
@@ -158,84 +152,11 @@ export async function waitFor(
 	}
 }
 
-interface HerdrTab {
-	tab_id: string;
-	label?: string;
-}
-
-interface LayoutPane {
-	pane_id: string;
-	rect?: { width: number; height: number };
-	area?: { width: number; height: number };
-}
-
-/**
- * Opens a run's pane, unfocused, in its herdr workspace's runs tab, making the tab with the first run; each further
- * pane splits the largest pane there, across its longer side, so the panes make a grid.
- */
-async function openRunPane(context: RunsContext, dir: string, configuration: RunConfiguration): Promise<HerdrPane> {
-	const { api, place } = context;
-	const env = { ...paneEnv(context.env), [RUN_DIR_VARIABLE]: dir };
-	const common = {
-		plugin_id: HERDR_PLUGIN_ID,
-		entrypoint: RUN_PANE_ENTRYPOINT,
-		cwd: configuration.cwd,
-		env,
-		focus: false,
-	};
-	const tabs = (await api.request<{ tabs: HerdrTab[] }>("tab.list", { workspace_id: place.workspace })).tabs;
-	const tab = tabs.find((each) => each.label === RUNS_TAB);
-	const panes = tab ? (await api.panes(place.workspace)).filter((pane) => pane.tab_id === tab.tab_id) : [];
-	let opened: HerdrPane;
-	if (!tab || panes.length === 0) {
-		opened = (
-			await api.request<{ plugin_pane: { pane: HerdrPane } }>("plugin.pane.open", { ...common, placement: "tab" })
-		).plugin_pane.pane;
-		await api.request("tab.rename", { tab_id: opened.tab_id, label: RUNS_TAB });
-	} else {
-		const { target, direction } = await splitTarget(api, panes);
-		// herdr refuses a split that names a workspace as well as the pane it splits.
-		opened = (
-			await api.request<{ plugin_pane: { pane: HerdrPane } }>("plugin.pane.open", {
-				...common,
-				placement: "split",
-				target_pane_id: target,
-				direction,
-			})
-		).plugin_pane.pane;
-	}
-	await api.request("pane.rename", { pane_id: opened.pane_id, label: configuration.name }).catch(() => undefined);
-	return opened;
-}
-
-/** The pane a new run's pane splits, the largest in the runs tab, and across which side, its longer one on screen. */
-async function splitTarget(
-	api: HerdrApi,
-	panes: readonly HerdrPane[],
-): Promise<{ target: string; direction: "right" | "down" }> {
-	const first = panes[0] as HerdrPane;
-	try {
-		const layout = (await api.request<{ layout: { panes: LayoutPane[] } }>("pane.layout", { pane_id: first.pane_id }))
-			.layout;
-		const sized = layout.panes
-			.map((pane) => ({ id: pane.pane_id, size: pane.rect ?? pane.area }))
-			.filter((pane): pane is { id: string; size: { width: number; height: number } } => !!pane.size)
-			.sort((a, b) => b.size.width * b.size.height - a.size.width * a.size.height);
-		const largest = sized[0];
-		if (largest && largest.size.width > 0 && largest.size.height > 0) {
-			// A terminal's cells are about twice as tall as they are wide.
-			return { target: largest.id, direction: largest.size.width >= 2 * largest.size.height ? "right" : "down" };
-		}
-	} catch {}
-	const last = panes[panes.length - 1] as HerdrPane;
-	return { target: last.pane_id, direction: panes.length % 2 === 1 ? "right" : "down" };
-}
-
 /** What the agent's commands' environment has that a run's pane must not: its terminal's size and the agent's marks. */
 const NOT_FOR_RUNS = new Set(["COLUMNS", "LINES", "PI_CODING_AGENT", "AI_AGENT"]);
 
 /**
- * The environment a run's pane opens with: the agent's commands', without what herdr sets for each pane itself, such as
+ * The environment a run's pane opens with: the agent's commands', without what herdr or Casterm sets for each pane itself, such as
  * the pane's id, the terminal's size, which the run's own terminal has, and the variables that tell tools an agent runs
  * them, such as test runners that then report for an agent, since a run is yours to watch as much as the agent's.
  */
@@ -243,7 +164,7 @@ function paneEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 	return Object.fromEntries(
 		Object.entries(env).filter(
 			(entry): entry is [string, string] =>
-				entry[1] !== undefined && !entry[0].startsWith("HERDR_") && !NOT_FOR_RUNS.has(entry[0]),
+				entry[1] !== undefined && !/^(HERDR|CASTERM)_/.test(entry[0]) && !NOT_FOR_RUNS.has(entry[0]),
 		),
 	);
 }

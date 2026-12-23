@@ -5,7 +5,7 @@
 // loaded copy when it has one, so your unsaved changes stay and u takes the undo back.
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { changedFiles, fileAt, mergeInto, type TurnRecord } from "../checkpoints/checkpoints.ts";
+import { changedFiles, fileAt, mergeInto, type TurnRecord, withLineEndingsOf } from "../checkpoints/checkpoints.ts";
 import { log } from "../log.ts";
 import type { EditorLink } from "./editor-link.ts";
 import { changeFile, RefusedChange } from "./file-tools.ts";
@@ -22,8 +22,8 @@ export async function undoTurn(root: string, turn: TurnRecord, link: EditorLink 
 	const result: UndoneTurn = { undone: [], left: [] };
 	for (const file of await changedFiles(root, turn.start, turn.end)) {
 		const path = join(root, file.path);
-		const before = await fileAt(root, turn.start, file.path);
-		const after = await fileAt(root, turn.end, file.path);
+		const started = await fileAt(root, turn.start, file.path);
+		const ended = await fileAt(root, turn.end, file.path);
 		let why: string | undefined;
 		let created = false;
 		try {
@@ -32,11 +32,12 @@ export async function undoTurn(root: string, turn: TurnRecord, link: EditorLink 
 				created = false;
 				if (!current) {
 					// Created by the turn, and gone already.
-					if (!before) return undefined;
-					if (!after) return before;
+					if (!started) return undefined;
+					if (!ended) return started;
 					why = "it is gone since";
 					return undefined;
 				}
+				const [before, after] = [started, ended].map((copy) => copy && withLineEndingsOf(current, copy));
 				if (!after) {
 					if (before && current.equals(before)) return undefined;
 					why = "it is there again since";

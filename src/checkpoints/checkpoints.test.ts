@@ -120,6 +120,17 @@ describe("checkpoints", () => {
 		expect((await turnsOfSession(root, "s1"))[0]?.leftOut).toEqual(one.leftOut);
 	});
 
+	test("leaves out repositories of their own, also one without a commit, which git cannot add", async () => {
+		const checkpoints = new SessionCheckpoints(root, "s1", index);
+		execFileSync("git", ["init", "-q", join(root, "nested")]);
+		writeFileSync(join(root, "nested", "theirs.txt"), "theirs\n");
+		const opened = await checkpoints.startTurn(undefined);
+		writeFileSync(join(root, "mine.txt"), "mine\n");
+		const turn = await checkpoints.endTurn({ ...opened, title: "Add mine", started: 1 });
+		expect(await changedFiles(root, turn.start, turn.end)).toEqual([{ path: "mine.txt", status: "added" }]);
+		expect(turn.leftOut).toEqual([]);
+	});
+
 	test("carry a resumed session's turns on, and are listed for retention and deleted", async () => {
 		const first = new SessionCheckpoints(root, "s1", index);
 		const opened = await first.startTurn("task-1");

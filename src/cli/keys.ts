@@ -1,10 +1,12 @@
 // castro keys: writes the keymap, the starter keymap with your keymap file's changes over it, into WezTerm, herdr,
 // Neovim and pi (the spec's "Keybindings"). It refuses a key of yours that is taken in another layer, writing nothing,
 // and asks before adding Castro's line to WezTerm's configuration and its section to herdr's.
+
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { styleText } from "node:util";
 import { callersEnvironment, prepareForPi } from "../agent/environment.ts";
+import { castermPlace } from "../casterm/api.ts";
 import { herdrConfigPath } from "../keymap/herdr.ts";
 import { KEYMAP_FILE_TEMPLATE, KeymapFileError } from "../keymap/keymap-file.ts";
 import { keyId } from "../keymap/keys.ts";
@@ -136,6 +138,8 @@ function placesQuestion(runtime: KeysRuntime): string | undefined {
  * Castro may add its places, which it then writes with the keymap.
  */
 export async function offerPlaces(): Promise<void> {
+	// Casterm has keys of its own, so an agent there needs nothing in another terminal's.
+	if (castermPlace()) return;
 	try {
 		const runtime = thisKeysRuntime(callersEnvironment(process.env));
 		const question = placesQuestion(runtime);

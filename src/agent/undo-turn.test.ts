@@ -46,3 +46,16 @@ test("undoing a turn puts back what it changed, around what changed since, and n
 	expect(read("gone.txt")).toBe("deleted by the turn\n");
 	expect(existsSync(join(root, "new.txt"))).toBe(false);
 });
+
+test("undoing a turn keeps line endings that git changes for its own copy", async () => {
+	const checkpoints = new SessionCheckpoints(root, "s1", join(root, "..", "s1.index"));
+	writeFileSync(join(root, ".gitattributes"), "* text=auto\n");
+	writeFileSync(join(root, "a.cs"), "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n");
+	const opened = await checkpoints.startTurn(undefined);
+	writeFileSync(join(root, "a.cs"), "ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\n");
+	const turn = await checkpoints.endTurn({ ...opened, title: "Shout", started: 1 });
+	writeFileSync(join(root, "a.cs"), "ONE\r\ntwo\r\nthree\r\nfour\r\nFIVE\r\n");
+
+	expect(await undoTurn(root, turn, undefined)).toEqual({ undone: ["a.cs"], left: [] });
+	expect(read("a.cs")).toBe("one\r\ntwo\r\nthree\r\nfour\r\nFIVE\r\n");
+});

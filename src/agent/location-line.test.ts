@@ -42,6 +42,12 @@ describe("the location line", () => {
 		);
 	});
 
+	it("names what has no lines, such as a picture, by its path alone", () => {
+		const picture = { path: `${cwd}/logo.png`, errors: 0 };
+		expect(describeLocation(picture, cwd, home)).toBe("logo.png");
+		expect(statusText({ attached: true, location: picture }, false, cwd, home)).toBe("editor: logo.png");
+	});
+
 	it("says there is nothing to share while unfocused, with no editor, or with no file open", () => {
 		expect(currentLine({ attached: true, location: at }, true, cwd, home)).toBe("Editor: not shared");
 		expect(currentLine(undefined, false, cwd, home)).toBe("Editor: closed");

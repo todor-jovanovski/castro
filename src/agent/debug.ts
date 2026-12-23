@@ -13,7 +13,6 @@ import { Type } from "typebox";
 import type { BackgroundCommand } from "../background/commands.ts";
 import { sourceMapping } from "../browser/web-root.ts";
 import { workspaceOf } from "../editor/workspace.ts";
-import { herdrPlace } from "../herdr/place.ts";
 import { DEBUG_MESSAGE } from "../history/entries.ts";
 import { log } from "../log.ts";
 import { runOf } from "../runs/runs.ts";
@@ -42,6 +41,7 @@ import type { EditorLink } from "./editor-link.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
 import { shellSettings } from "./package-environment.ts";
+import { runsHere } from "./runs-place.ts";
 import { openProjectBrowser, projectBrowserFolder, workspaceFor } from "./ui.ts";
 
 type Action =
@@ -266,15 +266,16 @@ function text(value: string): AgentToolResult<undefined> {
 	return { content: [{ type: "text", text: value }], details: undefined };
 }
 
-/** A run of the agent's herdr workspace, by its name. */
+/** A run of the agent's workspace, by its name. */
 async function runFolder(ctx: ExtensionContext, name: string): Promise<{ name: string; dir: string }> {
-	const place = await herdrPlace(process.env);
-	if (!place) throw new Error("Runs need herdr, and this agent does not run in herdr; attach to a process by its pid");
+	const place = await runsHere();
+	if (!place)
+		throw new Error("Runs need Casterm or herdr, and this agent runs in neither; attach to a process by its pid");
 	const run = runOf(
 		{ place: { session: place.session, workspace: place.workspace, root: workspaceOf(ctx.cwd).root } },
 		name,
 	);
-	if (!run) throw new Error(`No run of ${name} is in this herdr workspace; start it with the runs tool`);
+	if (!run) throw new Error(`No run of ${name} is in this workspace; start it with the runs tool`);
 	return { name, dir: run.dir };
 }
 

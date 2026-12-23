@@ -26,6 +26,7 @@ export default defineConfig({
 					name: "pi",
 					include: ["test/pi/**/*.test.ts"],
 					globalSetup: [
+						"test/support/throwaway-folders.ts",
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
 						"test/support/editor-plugins.ts",
@@ -42,6 +43,7 @@ export default defineConfig({
 					name: "nvim",
 					include: ["test/nvim/**/*.test.ts"],
 					globalSetup: [
+						"test/support/throwaway-folders.ts",
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
 						"test/support/editor-plugins.ts",
@@ -58,6 +60,7 @@ export default defineConfig({
 					name: "e2e",
 					include: ["test/e2e/**/*.test.ts"],
 					globalSetup: [
+						"test/support/throwaway-folders.ts",
 						"test/support/castro-package.ts",
 						"test/support/runtime-releases.ts",
 						"test/support/editor-plugins.ts",

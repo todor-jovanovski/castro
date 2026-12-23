@@ -8,6 +8,7 @@ import type { Server } from "node:net";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { castermPlace } from "../casterm/api.ts";
 import { thisBuild } from "../cli/version.ts";
 import { workspaceRoot } from "../editor/workspace.ts";
 import { findHerdrPane, reportTitle } from "../herdr/agent-reporting.ts";
@@ -285,6 +286,7 @@ export function openSession(pi: ExtensionAPI): void {
 			restarts: true,
 			socket: paths.socket,
 			herdr: herdrPane && herdrSession ? { session: herdrSession, pane: herdrPane.paneId } : undefined,
+			casterm: castermPlace(),
 			...changes,
 			context: contextOf(ctx),
 			...tracker.current,

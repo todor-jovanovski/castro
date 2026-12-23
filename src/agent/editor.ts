@@ -1,11 +1,15 @@
 // The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused,
 // the status line, what you send from the editor, the editor tools, edit, write and read through the editor server
-// (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. The connection to the
-// editor server (ADR-0020) lives at module level, so it outlives the extension runtime pi rebuilds on /reload and when
-// it replaces the session; each runtime takes over its events.
+// (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. In Casterm it hears where
+// you are from Casterm, and elsewhere from the editor server (ADR-0020). Either connection lives at module level, so it
+// outlives the extension runtime pi rebuilds on /reload and when it replaces the session; each runtime takes over its
+// events.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { CastermApi, castermPlace } from "../casterm/api.ts";
+import { followLocation } from "../casterm/editor.ts";
+import { castermLanguages } from "../casterm/languages.ts";
 import { thisCastroRuntime } from "../editor/runtime.ts";
 import type { HerdrUse } from "../editor/server.ts";
 import { folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
@@ -14,11 +18,11 @@ import { HerdrApi } from "../herdr/api.ts";
 import { recordLastAgent } from "../herdr/last-agents.ts";
 import { log } from "../log.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
-import { answerFromEditor, editAsker } from "./ask-before-editing.ts";
+import { editAsker } from "./ask-before-editing.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import { debugInterface, receiveDebugEvent } from "./debug.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
-import { registerEditorTools } from "./editor-tools.ts";
+import { editorServerLanguages, registerEditorTools } from "./editor-tools.ts";
 import { registerFileTools } from "./file-tools.ts";
 import { registerLinkRenderers } from "./link-renderers.ts";
 import { PathResolver } from "./links.ts";
@@ -31,6 +35,7 @@ import {
 	trailingLocationLine,
 } from "./location-line.ts";
 import { registerMarkdown } from "./markdown.ts";
+import { answerFromEditor } from "./proposed-edit-files.ts";
 import { sentText } from "./sent.ts";
 
 /** The custom message a prompt template's location line rides on, since its arguments run to its end. */
@@ -42,6 +47,7 @@ const STATUS = "castro-editor";
 /** The rule that tells the model what the location line is, in the cached part of the system prompt. */
 export const LOCATION_GUIDELINE = `A user message may end with a line starting "${LOCATION_PREFIX}", which Castro adds to say where the user is in their editor: the file, line and column, the word under the cursor or the selection, and the file's errors. It holds until the next such line; "${LOCATION_PREFIX}closed", "${LOCATION_PREFIX}no file open" and "${LOCATION_PREFIX}not shared" mean there is no location to go by. Read the code it points at when the message is about it.`;
 
+const casterm = castermPlace();
 const herdrPane = findHerdrPane();
 const herdrSession = process.env.HERDR_SOCKET_PATH;
 
@@ -63,8 +69,14 @@ interface Runtime {
 	onSend(sent: SentFromEditor): void;
 }
 
-/** The connection to the editor server, and the runtime whose events it reaches. */
-const shared: { link?: EditorLink; runtime?: Runtime; state?: EditorState } = {};
+/** The connection to the editor server, how to end the one to Casterm, and the runtime whose events they reach. */
+const shared: { link?: EditorLink; unfollow?: () => void; runtime?: Runtime; state?: EditorState } = {};
+
+/** Takes where you are now, or undefined while no editor says it. */
+function locate(state: EditorState | undefined): void {
+	shared.state = state;
+	shared.runtime?.onState(state);
+}
 
 /** The agent's connection to the editor server of a folder's workspace, replacing one to another workspace's. */
 export function linkFor(cwd: string, watch = false): EditorLink {
@@ -76,17 +88,15 @@ export function linkFor(cwd: string, watch = false): EditorLink {
 	}
 	if (shared.link?.workspace.root !== workspace.root) {
 		void shared.link?.stop();
-		shared.state = undefined;
+		if (!casterm) shared.state = undefined;
 		shared.link = new EditorLink({
 			workspace,
 			home: homedir(),
 			herdr: herdrPane && herdrSession ? { session: herdrSession, pane: herdrPane.paneId } : undefined,
 			herdrUse,
 			runtime: () => thisCastroRuntime(),
-			onState: (state) => {
-				shared.state = state;
-				shared.runtime?.onState(state);
-			},
+			// In Casterm, an editor server runs for the debugger alone.
+			onState: casterm ? () => undefined : locate,
 			onSend: (sent) => shared.runtime?.onSend(sent),
 			onEditAnswer: answerFromEditor,
 			onDebug: receiveDebugEvent,
@@ -140,7 +150,9 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		if (code) ui.pasteToEditor(`${code}\n`);
 	};
 
-	registerEditorTools(pi, (ctx) => linkFor(ctx.cwd, false));
+	registerEditorTools(pi, (ctx) =>
+		casterm ? castermLanguages(new CastermApi(casterm.socket)) : editorServerLanguages(linkFor(ctx.cwd, false)),
+	);
 	debugInterface(pi, (ctx) => linkFor(ctx.cwd, false));
 	registerFileTools(
 		pi,
@@ -183,7 +195,9 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		}
 		lastSent = lastLocationLine(ctx);
 		templateLine = undefined;
-		linkFor(ctx.cwd, ctx.mode === "tui").setSession(ctx.sessionManager.getSessionId());
+		const follows = ctx.mode === "tui";
+		if (casterm && follows) shared.unfollow ??= followLocation(casterm, locate);
+		linkFor(ctx.cwd, follows && !casterm).setSession(ctx.sessionManager.getSessionId());
 		refreshStatus();
 	});
 
@@ -196,7 +210,9 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 			runtime.ui?.setStatus(STATUS, undefined);
 			shared.runtime = undefined;
 		}
-		if (event.reason === "quit") await shared.link?.stop();
+		if (event.reason !== "quit") return;
+		shared.unfollow?.();
+		await shared.link?.stop();
 	});
 
 	pi.on("input", (event, ctx) => {
@@ -206,8 +222,8 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		const line = nextLocationLine(currentLine(shared.state, unfocused, ctx.cwd), lastSent);
 		if (!line) return;
 		// Where you are, without the word or selection the line quotes, which come from your files.
-		const where =
-			shared.state?.location && !unfocused ? `${shared.state.location.path}:${shared.state.location.line}` : line;
+		const { path, line: at } = shared.state?.location ?? {};
+		const where = path && !unfocused ? `${path}${at ? `:${at}` : ""}` : line;
 		if (runsPromptTemplate(pi, event.text)) {
 			// Queued while the agent works, it waits for your next message instead.
 			if (event.streamingBehavior) return;

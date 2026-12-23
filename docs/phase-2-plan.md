@@ -9,7 +9,7 @@ Terms are those of [CONTEXT.md](../CONTEXT.md).
 ## Steps
 
 Each step is implemented whole, released, and used daily before the next, as [AGENTS.md](../AGENTS.md) describes.
-The idle handoff, a step of its own until frozen sessions moved to Phase 5, is part of step 2.
+The idle handoff, a step of its own until frozen sessions moved to Phase 6, is part of step 2.
 Tasks come first, since handoffs and compaction are written from the task state, and a session started on a task's branch already starts where its work stands.
 
 1. Tasks: each project's folder, tasks and the rules that bind a session to one, the task state the agent keeps current, `/task`, the current task in the footer, on the agent's row in herdr and in the orchestrator, ideas, which a task can take up, and the warning when a second agent starts changing files in a checkout another is changing.
@@ -26,7 +26,7 @@ Tasks come first, since handoffs and compaction are written from the task state,
   A session's task changes only through `/task` or the agent attaching one, never by a branch switch alone.
   Only a branch switch the session made itself is recorded, since pi reports every switch in the checkout, whoever made it, and another agent's switch would otherwise draw the session's task onto another task's branch; such a switch is told to you and the agent instead.
   Matching task names to branch names was the alternative, but branches such as `fix/restart-keeps-flags` rarely match a task's name.
-  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 6 as a choice per project, since each worktree costs its own install and editor server.
+  Tasks need no worktree: a task's branch is checked out in the main checkout or a worktree alike, and a worktree for every task, which would keep the main checkout on `main`, is left to Phase 7 as a choice per project, since each worktree costs its own install and editor server.
 - The task state holds the goal, the plan as a checklist, decisions with why, open questions and key files, which the agent writes one whole section at a time through a tool of its own, beside its other tool calls, under a cap of about 2,000 tokens; the footer shows the plan's progress.
   Decisions are added to the spec's list, since they are what sessions lose most, and what has later agents reopen settled questions.
   The agent editing the Markdown file itself was the alternative, but the file would drift out of shape, Castro could not show progress, and only the model's discipline would keep it small.
@@ -38,10 +38,10 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - A session's task, with the plan's progress, shows in place of its title in the footer, as its herdr pane's title and in the orchestrator, and `/task` is an overlay of the project's open tasks with keys to switch, create, rename, finish, edit, delete and reopen.
 - The orchestrator also lists the open tasks no open session works on, dimmed below each project's sessions, at your request, so it shows everything in flight while keeping its sessions as they are; leaving this for later was the alternative, as `/task` and the briefings already show each project's tasks.
 - Starting an agent on a task from the orchestrator, or creating one there, asks for the path it starts in: an existing checkout of its project, or a path that does not exist, which becomes a worktree on the task's branch for a git project's task, through herdr's `worktree create`, and otherwise a new folder, created with its parents, as a new project.
-  This brings Phase 6's worktrees forward only for when you choose one, and the agent installs what a new worktree needs.
+  This brings Phase 7's worktrees forward only for when you choose one, and the agent installs what a new worktree needs.
   A project identified by its path carries its folder over once it gains an origin, a gap in the spec that new folders made this way would make common.
 - Two agents changing files in one checkout get in each other's way, with or without tasks: one's branch switch moves the other's commits, and one's `git add -A` takes the other's changes.
-  So Phase 6's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 6; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
+  So Phase 7's warning comes forward into this step, telling you and both agents when a second agent starts changing files in a checkout another open session is changing, while the offer of a worktree stays in Phase 7; a second worktree is the way to run a second task beside the first, and tasks work there unchanged.
 - Ideas, added at your request: what you might do in a project, such as a brainstorm's, written down as it came to you, kept apart from tasks, and taken up by one, as the spec's "Ideas" section describes.
   Making them tasks that have not started was the alternative, but an idea may become one task, several or none, and as tasks they would crowd every briefing and draw sessions to them by mistake.
   Sessions see only how many are open, which keeps the context small and the prompt cache valid, and the full text of one when it is used.
@@ -74,7 +74,7 @@ Tasks come first, since handoffs and compaction are written from the task state,
 - An idle session past 100k tokens, a setting, hands off just before its prompt cache expires, once pi stops keeping it warm, about 30 to 35 minutes after its last run, as the spec's "Context renewal" section describes.
   Coming back to an expired cache re-bills the whole context, a noticeable share of a 5-hour window or real money on an API key, while below about 100k the saving is small and the whole context worth more.
   No idle handoff was the alternative, but coming back to a big context would then cost the most, and leave it as big as it was.
-- Frozen sessions move to Phase 5, at your request, beside what keeping them warm costs, since handoffs already keep contexts lean and coming back cheap.
+- Frozen sessions move to Phase 6, at your request, beside what keeping them warm costs, since handoffs already keep contexts lean and coming back cheap.
   Their plan is in the spec's "Frozen sessions" section: on an Anthropic subscription, Anthropic's keepalive beta keeps the cache without patching pi, as oh-my-pi and Claude Code do, after an experiment confirms it works from Castro; elsewhere, about 90 minutes of warmth until pi lets an extension lift its 30-minute limit.
 
 ## 3. Lessons

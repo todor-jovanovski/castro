@@ -2,7 +2,7 @@
 
 Status: all six steps, accounts and account lists, switching, the limit prompt, edits through the editor, checkpoints and review, and ask before editing, are built, and the phase was reviewed as a whole; its steps are released together.
 
-Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 5 as its first steps, at your request, since work and personal code already share one Castro.
+Phase 3 is "edits and review" in [SPEC.md](SPEC.md#phase-3-edits-and-review), with per-project accounts brought forward from Phase 6 as its first steps, at your request, since work and personal code already share one Castro.
 Terms are those of [CONTEXT.md](../CONTEXT.md).
 
 ## Steps
@@ -98,7 +98,7 @@ Accounts come first, so that work code reaches only work's accounts from the sta
 ## 3. The limit prompt
 
 - When the session's account hits a limit, Castro opens the `/model` picker for you, headed by what ran out and when it resets, such as "work-claude hit its 5-hour limit, which resets at 15:00"; picking a model under another account continues the turn there, under the handoff rule, and Esc leaves the session stopped, as today.
-- Waiting for the reset and resuming then stays in Phase 5, with the rest of usage, since it needs a timer that outlives the agent.
+- Waiting for the reset and resuming then stays in Phase 6, with the rest of usage, since it needs a timer that outlives the agent.
   All of it now was the alternative, and nothing now was another, but this is when you most need to switch, and the picker it reuses is built in step 2.
 
 ### How step 3 is built

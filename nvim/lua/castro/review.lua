@@ -81,15 +81,20 @@ local function differing(review)
     local index = git(review.root, { "rev-parse", "--path-format=absolute", "--git-path", "index" })
     if index then seed_index(vim.trim(index), review.index) end
   end
-  local large = {}
+  -- As checkpoints leave them out: files too large for them, and repositories of their own in the checkout.
+  local left_out = {}
   for _, path in ipairs(split0(git(review.root, { "ls-files", "-z", "--others", "--exclude-standard" }) or "")) do
     local stat = vim.uv.fs_lstat(vim.fs.joinpath(review.root, path))
-    if stat and stat.type == "file" and stat.size > LEFT_OUT_BYTES then table.insert(large, path) end
+    if path:sub(-1) == "/" then
+      table.insert(left_out, path:sub(1, -2))
+    elseif stat and stat.type == "file" and stat.size > LEFT_OUT_BYTES then
+      table.insert(left_out, path)
+    end
   end
-  local function specs(magic) return vim.tbl_map(function(path) return ":(" .. magic .. ")" .. path .. "\0" end, large) end
+  local function specs(magic) return vim.tbl_map(function(path) return ":(" .. magic .. ")" .. path .. "\0" end, left_out) end
   local pathspecs = table.concat(vim.list_extend({ ".\0" }, specs("exclude,literal")))
   git(review.root, { "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul" }, { index = review.index, input = pathspecs })
-  if #large > 0 then
+  if #left_out > 0 then
     git(
       review.root,
       { "rm", "--cached", "-f", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul" },
