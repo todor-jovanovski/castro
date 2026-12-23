@@ -217,6 +217,8 @@ interface LogEntry {
 	page: Page;
 	kind: "error" | "warning" | "message" | "failed";
 	text: string;
+	/** How often it came. */
+	times: number;
 }
 
 /** The agent's browser: its connection, its own page, what it last saw of each page, and what gathered in the logs. */
@@ -265,7 +267,11 @@ export function projectBrowserFolder(cwd: string): BrowserFolder {
 }
 
 function addLog(page: Page, kind: LogEntry["kind"], entry: string): void {
-	shared.logs.push({ page, kind, text: entry.length > ENTRY_CHARS ? `${entry.slice(0, ENTRY_CHARS)}…` : entry });
+	const text = entry.length > ENTRY_CHARS ? `${entry.slice(0, ENTRY_CHARS)}…` : entry;
+	// A page that tries something again and again would push everything else out.
+	const same = shared.logs.find((it) => it.page === page && it.text === text);
+	if (same) same.times += 1;
+	else shared.logs.push({ page, kind, text, times: 1 });
 	if (shared.logs.length > LOG_ENTRIES) {
 		shared.logs.shift();
 		shared.dropped += 1;
@@ -772,7 +778,7 @@ function logsText(browser: Browser | undefined): string {
 	const several = new Set(entries.map((entry) => entry.page)).size > 1;
 	const lines = entries.map((entry) => {
 		const tab = several && pages.includes(entry.page) ? `[tab ${pages.indexOf(entry.page) + 1}] ` : "";
-		return `${tab}${entry.text}`;
+		return `${tab}${entry.text}${entry.times > 1 ? ` (${entry.times} times)` : ""}`;
 	});
 	if (dropped > 0) lines.unshift(`(${dropped} earlier entries were dropped)`);
 	const cut = truncateHead(lines.join("\n"), { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });

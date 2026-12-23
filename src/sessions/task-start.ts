@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import type { CastermApi } from "../casterm/api.ts";
+import { thisCastro } from "../casterm/runs.ts";
 import {
 	ensureProjectDir,
 	projectLabel,
@@ -119,6 +121,7 @@ export async function startOnTask(
 	path: string,
 	target: { task: Task; main?: string } | { name: string; goal: string; project?: string; main?: string },
 	herdr: HerdrApi | undefined,
+	casterm?: CastermApi,
 ): Promise<Started> {
 	const plan = planStart(path, target);
 	let root: string;
@@ -146,6 +149,11 @@ export async function startOnTask(
 			branches: plan.kind === "worktree" ? withItem(current.branches, plan.branch) : current.branches,
 		}));
 	const command = `cd ${shellWord(root)} && castro --task ${task.name}`;
+	if (casterm) {
+		await casterm.request("open-session", { path: root, command: thisCastro("--task", task.name) });
+		log("sessions", `started an agent on ${task.name} in ${root}, in Casterm`);
+		return { there: true, said: `Started an agent on ${task.name}` };
+	}
 	if (!herdr) return { there: false, said: `Start it with: ${command}`, command };
 	workspace ??= await herdrWorkspaceFor(herdr, root);
 	if (!workspace) {

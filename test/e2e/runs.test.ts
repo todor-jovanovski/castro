@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { test as base, describe, expect } from "vitest";
 import { HerdrApi } from "../../src/herdr/api.ts";
+import { herdrRunPanes } from "../../src/herdr/run-panes.ts";
 import type { RunConfiguration } from "../../src/runs/configuration.ts";
 import type { RunRecord } from "../../src/runs/records.ts";
 import { liveRuns, type RunsContext, startRun, stopRun, waitFor } from "../../src/runs/runs.ts";
@@ -20,7 +21,7 @@ function socketOf(herdr: TestHerdr): string {
 /** Runs as an agent in the test's herdr would start them, keeping their folders in herdr's home, as castro there does. */
 function runsContext(herdr: TestHerdr, workspace: string, folder: string): RunsContext {
 	return {
-		api: new HerdrApi(socketOf(herdr)),
+		panes: herdrRunPanes(new HerdrApi(socketOf(herdr)), workspace),
 		place: { session: socketOf(herdr), workspace, root: folder },
 		env: herdr.env,
 		shell: { shell: "/bin/sh", args: ["-c"] },
@@ -73,7 +74,7 @@ describe("runs in herdr", () => {
 
 			// The shortcut restarts the run in the focused pane.
 			await herdr.cli("tab", "focus", runsTab?.tab_id ?? "");
-			await context.api.request("pane.focus", { pane_id: server.run.record.pane });
+			await new HerdrApi(socketOf(herdr)).request("pane.focus", { pane_id: server.run.record.pane });
 			await invoke(herdr, "restart-run");
 			const restarted = await waitFor(server.run.dir, (record) => record.generation === 2 && !!record.readyAt, 60_000);
 			expect(restarted.request.by).toBe("you");

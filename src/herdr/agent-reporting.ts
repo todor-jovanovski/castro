@@ -5,6 +5,8 @@ import type { EventEmitter } from "node:events";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isOwnOverlay, promptQuestion } from "../agent/own-overlays.ts";
+import { castermPlace } from "../casterm/api.ts";
+import { CastermChannel } from "../casterm/reporting.ts";
 import { log } from "../log.ts";
 
 export type AgentState = "idle" | "working" | "blocked";
@@ -25,6 +27,15 @@ export type Report =
 	/** What herdr shows for the pane, display only: the session's title, or none. */
 	| { kind: "title"; title: string | undefined }
 	| { kind: "release" };
+
+/** Where the agent's pane hears of its state: herdr, or Casterm. */
+export interface PaneChannel {
+	send(report: Report): void;
+	/** Sends a report after those before it, and waits for it. */
+	sendLast(report: Report): Promise<void>;
+	/** Called with the environment's error when a report fails. */
+	onError: ((message: string) => void) | undefined;
+}
 
 /** Runs one herdr command; resolves with its error message if it failed, never rejects. */
 export type HerdrRunner = (bin: string, args: string[]) => Promise<string | undefined>;
@@ -56,7 +67,7 @@ const runHerdr: HerdrRunner = (bin, args) =>
  * of each kind is kept, so a slow herdr never delays the agent and never receives stale state, and the session's title
  * follows the state that makes the pane castro's.
  */
-export class HerdrChannel {
+export class HerdrChannel implements PaneChannel {
 	readonly #pane: HerdrPane;
 	readonly #run: HerdrRunner;
 	readonly #now: () => number;
@@ -210,15 +221,16 @@ function watchStopSignals(): void {
 
 // At module level, so it outlives the extension runtime that pi rebuilds when it replaces the session.
 const pane = findHerdrPane();
-const paneChannel = pane && new HerdrChannel(pane);
+const casterm = castermPlace();
+const paneChannel: PaneChannel | undefined = pane ? new HerdrChannel(pane) : casterm && new CastermChannel(casterm);
 
-/** Has herdr show a session's title for the agent's pane, when the agent runs in one. */
-export function reportTitle(title: string | undefined, channel: HerdrChannel | undefined = paneChannel): void {
+/** Has the environment show a session's title for the agent's pane, when the agent runs in one. */
+export function reportTitle(title: string | undefined, channel: PaneChannel | undefined = paneChannel): void {
 	channel?.send({ kind: "title", title });
 }
 
-/** Reports the agent's state and resume command to herdr while it runs in pi's interactive mode in a herdr pane. */
-export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefined = paneChannel): void {
+/** Reports the agent's state and resume command while it runs in pi's interactive mode in a herdr or Casterm pane. */
+export function paneReporting(pi: ExtensionAPI, channel: PaneChannel | undefined = paneChannel): void {
 	if (!channel) return;
 
 	let active = false;
@@ -241,7 +253,7 @@ export function herdrReporting(pi: ExtensionAPI, channel: HerdrChannel | undefin
 		channel.onError = (message) => {
 			if (warned) return;
 			warned = true;
-			ctx.ui.notify(`herdr did not take Castro's state: ${message}`, "warning");
+			ctx.ui.notify(`Castro's state does not reach ${pane ? "herdr" : "Casterm"}: ${message}`, "warning");
 		};
 		session = resumableSession(ctx.sessionManager.getSessionId(), ctx.sessionManager.getSessionFile());
 		question = undefined;
