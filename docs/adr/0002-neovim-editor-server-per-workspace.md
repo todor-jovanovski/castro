@@ -1,6 +1,6 @@
 # Neovim is the editor, run as one server per workspace
 
-Partly superseded by [ADR-0027](0027-castro-is-the-harness-and-environments-plug-in.md): from Phase 5, the workspace server holds the language servers and debug sessions the agent and your editor share, and Tern's editor can be your editor instead of Neovim; the editor server keeps your open files and their unsaved changes while Neovim is your editor.
+Holds in herdr and other terminals; in [Casterm](0027-castro-is-the-workflow-and-casterm-its-terminal.md), the editor and the language servers are Casterm's.
 
 Castro's editor is Neovim, run headless as one editor server per workspace (`nvim --headless --listen`).
 Editors attach to it with `nvim --remote-ui`, and the agent reaches the same server through Neovim's RPC API.

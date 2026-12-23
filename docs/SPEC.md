@@ -8,7 +8,7 @@ Vocabulary is defined in [CONTEXT.md](../CONTEXT.md), and decisions that are har
 One place for all coding work, at home in the terminal, with or without agents: running one or several agents, navigating code (go to definition, find usages), running and debugging, searching, exploring files and reviewing git changes, without leaving the terminal.
 The agent keeps short- and long-term memory, renews its context before it bloats, and continues work across sessions without being pointed at them.
 Providers and subscriptions are easy to switch, and usage is visible per provider.
-Castro runs wherever you work: in Tern, in herdr, in any other terminal, or in an editor or chat that speaks the Agent Client Protocol ([ADR-0027](adr/0027-castro-is-the-harness-and-environments-plug-in.md)).
+Castro runs best in [Casterm](https://github.com/todor-jovanovski/casterm), the terminal app made for it, and also in herdr and any other terminal ([ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md)).
 
 Castro's value is the harness and its workflow, and how they reach the environment they run in: pi, the editor and the environment's panes working as one, so that everything works without leaving the terminal, with a terminal UI of Castro's own and an orchestrator that oversees and manages every open session.
 Nothing of an environment Castro does not run in starts or is written.
@@ -19,11 +19,11 @@ All of its user's work goes through Castro, so it aims for a seamless experience
 ## Architecture
 
 - Castro reuses existing tools and builds only what spans them ([ADR-0001](adr/0001-reuse-tools-build-what-spans-them.md)).
-- Castro is the agent harness and its workflow, and the environment it runs in plugs in ([ADR-0027](adr/0027-castro-is-the-harness-and-environments-plug-in.md)): through the terminal's own output (OSC 7501 and OSC 7577), an environment adapter for herdr, Tern or any other terminal, an editor adapter for Neovim or Tern's editor, and ACP mode.
-  Until the [Phase 5 plan](phase-5-plan.md) is built, herdr provides workspaces, tabs, panes, agent state and persistence.
+- Castro is the agent harness and its workflow, and the environment it runs in plugs in through an environment adapter ([ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md)): Casterm, its own terminal app in a repository of its own, or herdr.
+  In herdr, herdr provides workspaces, tabs, panes, agent state and persistence.
 - The editor is Neovim, with one headless editor server per workspace.
   Editors attach to it with `--remote-ui`, and the agent uses the same server over RPC ([ADR-0002](adr/0002-neovim-editor-server-per-workspace.md)).
-  From Phase 5, a workspace server per workspace holds the language servers and debug sessions that the agent and your editor share, and Tern's editor can be your editor instead.
+  In Casterm, from Phase 5's step 2, Casterm's daemon holds the language servers that the agent and Casterm's editor share, and no Neovim runs.
 - pi is the only agent harness ([ADR-0003](adr/0003-pi-is-the-only-agent-harness.md)).
 - Castro ships as a `castro` command on a pinned pi version, with Castro's extensions built in and its own settings folder ([ADR-0004](adr/0004-own-command-on-pinned-pi.md)).
   An automated flow adopts new pi versions only when Castro's tests pass against them, and the previous version stays installed for a one-command rollback.
@@ -1087,17 +1087,15 @@ The order of work is in the [Phase 4 plan](phase-4-plan.md); running and debuggi
 
 Done when, on a work web project with nothing set up beforehand, the agent starts the API and the front end, reproduces a bug through the API or the browser, finds its cause from probe hits without adding logging to the code, and checks its fix the same way; and when it installs, opens and navigates the work MAUI app on an Android emulator and an iOS simulator, reading the app's logs.
 
-### Phase 5: Castro in any environment
+### Phase 5: Castro in Casterm
 
-The order of work is in the [Phase 5 plan](phase-5-plan.md), as [ADR-0027](adr/0027-castro-is-the-harness-and-environments-plug-in.md) decides; it comes before accounts and usage and several agents, since their status lines, sidebars and helpers' panes are the environment's.
+The order of work is in the [Phase 5 plan](phase-5-plan.md), as [ADR-0027](adr/0027-castro-is-the-workflow-and-casterm-its-terminal.md) decides; it comes before accounts and usage and several agents, since their status lines, sidebars and helpers' panes are the environment's.
 
-- The environment boundary: the environment adapter, herdr's and any terminal's, and the agent's state and resume command through OSC 7501 and OSC 7577.
-- Tern: its adapter, Castro's Tern plugin and Castro in Tern's agent blocks.
-- The editor choice: Neovim or Tern's editor, or none.
+- Casterm's adapter: the agent's state, runs, sessions, tasks and files in Casterm's panes.
+- The agent's language tools, the location line, review and the debugger on Casterm's daemon and editor, with no Neovim running.
 - ACP mode, `castro acp`.
-- The workspace server: the language and debug engines moved out of the editor server, with LSP and DAP endpoints that editors join, and Neovim installed only once you choose it.
 
-Done when you work a full day in Tern, with Tern's editor, on a work C# solution and a web project, with the agent's language and debug tools, runs in Tern and five or more open sessions, and no herdr, WezTerm or Neovim process runs; the same work still runs in herdr with Neovim, and `castro acp` holds a session in Tern's chat and in Zed.
+Done when you work a full day in Casterm on a work C# solution and a web project, with five or more open sessions, and no herdr, WezTerm or Neovim process runs; the same work still runs in herdr with Neovim.
 
 ### Phase 6: accounts and usage
 
