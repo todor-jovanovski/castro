@@ -2,6 +2,7 @@
 // herdr; stops its run; sends it a message. And with a task: starts an agent on it, or on a new one.
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { CastermApi, type CastermPlace, castermPlace } from "../casterm/api.ts";
 import { HerdrApi } from "../herdr/api.ts";
 import { log } from "../log.ts";
 import { sendSessionCommand } from "./commands.ts";
@@ -32,6 +33,7 @@ export function outsideHerdr(record: OpenSessionRecord): string {
 
 /** Goes to a session's herdr pane, focused in every client of its herdr session, which moves to its workspace. */
 export async function goToSession(record: OpenSessionRecord, env: NodeJS.ProcessEnv = process.env): Promise<Went> {
+	if (record.casterm) return goToCastermPane(record, record.casterm, env);
 	const herdr = record.herdr;
 	if (!herdr) return { there: false, said: outsideHerdr(record) };
 	// herdr session delete removes the folder holding its socket.
@@ -46,6 +48,16 @@ export async function goToSession(record: OpenSessionRecord, env: NodeJS.Process
 	return { there: here, said: here ? "" : `herdr shows it in ${pane.pane_id}, in its own herdr session` };
 }
 
+async function goToCastermPane(record: OpenSessionRecord, place: CastermPlace, env: NodeJS.ProcessEnv): Promise<Went> {
+	if (!existsSync(place.socket)) return { there: false, said: "Its Casterm does not run" };
+	const api = new CastermApi(place.socket);
+	if (!(await api.pane(place.pane))) return { there: false, said: "Casterm no longer has its pane" };
+	await api.focus(place.pane);
+	log("sessions", `went to the session "${titleOf(record)}" in Casterm's pane ${place.pane}`);
+	const here = env.CASTERM_SOCKET === place.socket;
+	return { there: here, said: here ? "" : `Casterm shows it in pane ${place.pane}` };
+}
+
 /**
  * The orchestrator's actions on sessions and tasks, going to a session as the caller says, and saying what an agent
  * started outside herdr as it says: there, the command that starts it.
@@ -55,6 +67,7 @@ export function sessionActions(
 	started: (started: Started) => { close: boolean; said?: string },
 	env: NodeJS.ProcessEnv = process.env,
 ): SessionActions {
+	const casterm = castermPlace(env);
 	const socket = env.HERDR_ENV === "1" ? env.HERDR_SOCKET_PATH : undefined;
 	return {
 		go,
@@ -68,6 +81,7 @@ export function sessionActions(
 				path,
 				target.kind === "task" ? { task: target.task, main: target.project.main } : target,
 				herdr,
+				casterm && new CastermApi(casterm.socket),
 			);
 			return result.there ? { close: true } : started(result);
 		},

@@ -1,6 +1,9 @@
 // Opening a file of Castro's own, such as a task's state or an idea, a review of the agent's work or a proposed edit, in
 // the editor of the workspace the agent works in: in herdr it goes to that herdr workspace's editor, as a link click
 // does, opening one where there is none; elsewhere it opens in the workspace's editor server, which castro editor shows.
+
+import { CastermApi, type CastermPlace, castermPlace } from "../casterm/api.ts";
+import { thisCastro } from "../casterm/runs.ts";
 import {
 	openInEditorServer,
 	openProposedEditInEditorServer,
@@ -19,9 +22,25 @@ import { log } from "../log.ts";
 /** What to open in the editor: a file, or something shown in its editor server, by what it is for Castro's log. */
 type Opening = { path: string } | { what: string; show: (socket: string) => Promise<void> };
 
+/** The Casterm pane this agent opened its workspace's editor in, for a review or a proposed edit. */
+let editorPane: number | undefined;
+
+async function showEditorBeside(place: CastermPlace, cwd: string): Promise<void> {
+	const api = new CastermApi(place.socket);
+	if (editorPane !== undefined && (await api.pane(editorPane))) return api.focus(editorPane);
+	const opened = await api.request<{ pane: number }>("split", { pane: place.pane, cwd, command: thisCastro("editor") });
+	editorPane = opened.pane;
+}
+
 /** Opens a file or a view in the workspace's editor; says what you should know, if anything. */
 async function openInEditor(cwd: string, opening: Opening): Promise<string | undefined> {
 	const what = "path" in opening ? opening.path : opening.what;
+	const casterm = castermPlace();
+	if (casterm && "path" in opening) {
+		await new CastermApi(casterm.socket).open(opening.path, casterm.pane);
+		log("agent", `opened ${what} in Casterm`);
+		return undefined;
+	}
 	const runtime = thisCastroRuntime();
 	const place = await herdrPlace();
 	if (place) {
@@ -46,6 +65,10 @@ async function openInEditor(cwd: string, opening: Opening): Promise<string | und
 	if ("path" in opening) await openInEditorServer(server.socket, { path: opening.path }, "text");
 	else await opening.show(server.socket);
 	log("agent", `opened ${what} in the editor server of ${workspace.root}`);
+	if (casterm) {
+		await showEditorBeside(casterm, cwd);
+		return undefined;
+	}
 	return "Opened it in this workspace's editor; castro editor in another terminal shows it";
 }
 

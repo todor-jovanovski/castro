@@ -2,11 +2,13 @@
 // of itself in ~/.castro/open-sessions, <pid>.json, and takes commands on a socket of its own, so the orchestrator
 // lists every open session with its state, and stops it or sends it a message. A record goes when its agent quits,
 // and one an agent left behind, as when it was killed, goes once a reader finds its process gone.
+
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
+import type { CastermPlace } from "../casterm/api.ts";
 import { processExists } from "../processes.ts";
 import { PROCESS_TITLE } from "../setup/running.ts";
 import { socketPath } from "../socket-paths.ts";
@@ -32,6 +34,8 @@ export interface OpenSessionRecord {
 	workspace: string;
 	/** The herdr pane the agent runs in, by the herdr server's socket, which names its session. */
 	herdr?: { session: string; pane: string };
+	/** The Casterm pane the agent runs in. */
+	casterm?: CastermPlace;
 	session: { id: string; file?: string; title?: string };
 	/** The folder under ~/.castro/projects of the project its workspace belongs to. */
 	project?: string;
