@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { keysPaths } from "../../src/keymap/places.ts";
 import { endProcessesUnder } from "./processes.ts";
 import { TerminalSession } from "./terminal.ts";
+import { throwawayFolder } from "./throwaway-folders.ts";
 
 /**
  * How long castro may take to show Castro's footer, which only bounds a hang: half a second on an idle Mac, but over 30
@@ -42,13 +43,9 @@ export class CastroSandbox {
 	readonly env: Record<string, string>;
 	readonly #launcher: string;
 
-	/**
-	 * The sandbox lives under /tmp, as a home folder's path is short, so sockets in its home folder, such as an editor
-	 * server's and herdr's, fit macOS's 104-byte limit on their paths; herdr's CLI fails outright on a longer one.
-	 */
 	constructor(castroPackage: string) {
 		this.#launcher = join(castroPackage, "bin", "castro.js");
-		this.root = realpathSync(mkdtempSync("/tmp/castro-s-"));
+		this.root = throwawayFolder("s");
 		this.home = join(this.root, "home");
 		this.cwd = join(this.root, "work");
 		this.agentDir = join(this.home, ".castro", "agent");

@@ -1,14 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { neovimEnvironment, neovimInit } from "../../src/editor/neovim-environment.ts";
@@ -17,6 +8,7 @@ import { editorServerPaths, setAsideDir } from "../../src/editor/server.ts";
 import { type Workspace, workspaceOf } from "../../src/editor/workspace.ts";
 import { keysPaths } from "../../src/keymap/places.ts";
 import { logFile } from "../../src/log.ts";
+import { throwawayFolder } from "./throwaway-folders.ts";
 
 export interface TestEditorServerOptions {
 	/** Castro's Neovim. */
@@ -66,9 +58,9 @@ export class TestEditorServer {
 	}
 
 	static async start(options: TestEditorServerOptions): Promise<TestEditorServer> {
-		// Short, because macOS limits socket paths to 104 bytes, so the sockets castro derives for the home folder stay in
-		// it, rather than in the folder under /tmp that every editor server of the user shares.
-		const root = realpathSync(mkdtempSync("/tmp/castro-n-"));
+		// Short enough that the sockets castro derives for the home folder stay in it, rather than in the folder under /tmp
+		// that every editor server of the user shares.
+		const root = throwawayFolder("n");
 		const home = join(root, "home");
 		mkdirSync(home);
 		options.prepareHome?.(home);
@@ -76,7 +68,7 @@ export class TestEditorServer {
 		// A temporary folder of its own, short enough for macOS's socket paths, and a Roslyn daemon of its own, which exits
 		// with it and which stop() waits for. Roslyn finds its daemon through a socket in /tmp, whatever TMPDIR says, named
 		// from its install path unless ROSLYN_LANGUAGE_SERVER_DAEMON_PIPE_NAME names it; the daemon removes it as it exits.
-		const temporary = realpathSync(mkdtempSync("/tmp/castro-t-"));
+		const temporary = throwawayFolder("t");
 		const workspace = workspaceOf(join(home, options.cwd ?? ""), home);
 		const env = neovimEnvironment(
 			{
