@@ -24,15 +24,7 @@ import {
 } from "./screen.ts";
 
 export type PhoneGesture =
-	| "click"
-	| "double-click"
-	| "long-press"
-	| "type"
-	| "press"
-	| "scroll"
-	| "back"
-	| "check"
-	| "uncheck";
+	"click" | "double-click" | "long-press" | "type" | "press" | "scroll" | "back" | "check" | "uncheck";
 
 export interface PhoneParams {
 	action: "devices" | "open" | "look" | "act" | "screenshot" | "logs";
@@ -68,8 +60,7 @@ interface DeviceState {
 }
 
 type Driver =
-	| { platform: "android"; device: Device; android: AndroidDevice }
-	| { platform: "ios"; device: Device; ios: IosDevice };
+	{ platform: "android"; device: Device; android: AndroidDevice } | { platform: "ios"; device: Device; ios: IosDevice };
 
 export interface PhonesOptions {
 	run?: Exec;
