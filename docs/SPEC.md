@@ -400,7 +400,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   A run group starts its runs in order, each once those it depends on are ready.
 - The agent's `runs` tool lists run configurations and runs, and starts, restarts, stops, reads and waits on runs: until one is ready, writes a pattern or ends.
 - A run the agent started that ends on its own reaches that agent as a message, with how it ended and its last lines, as a background command's end does; once someone restarts it, its end is theirs to hear of.
-- Runs need herdr; outside it, the `runs` tool says so.
+- Runs need Casterm or herdr; outside both, the `runs` tool says so.
 
 ### Debugging
 
