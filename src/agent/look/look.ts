@@ -85,6 +85,8 @@ export class Look {
 	#pressed: { column: number; row: number } | undefined;
 	/** The landing as it was drawn last, which the page's first lines find under them. */
 	#room: LandingView | undefined;
+	/** How wide what scrolls was drawn last, which a scrollbar may take a column of. */
+	#wide = 0;
 	#landingLines: string[] = [];
 	#footLines: string[] = [];
 	readonly #dressed = new WeakSet<object>();
@@ -203,7 +205,7 @@ export class Look {
 	/** How much of the lamp is in the message box: on the landing as much as has come there, and all of it after. */
 	get lampInBox(): number {
 		if (!this.isLanding) return 1;
-		return this.isRegular ? 1 : this.landing.lampInBox(this.#landingView(this.screen.renderer.terminal.columns));
+		return this.isRegular ? 1 : this.landing.lampInBox(this.#landingView(this.#wide));
 	}
 
 	#landingView(width: number): LandingView {
@@ -294,6 +296,7 @@ export class Look {
 			};
 		};
 		draw(screen.headerContainer, (width, own) => {
+			this.#wide = width;
 			if (screen.customHeader) return own(width);
 			const isShown = this.isLanding;
 			// In the scrollback the first page stays where it was, as whatever scrolled away does.
@@ -419,7 +422,7 @@ export class Look {
 		scroll.scrollTo(at, { disableFollow: true });
 		// Where nothing grew, or it closed again, the page goes on following its end.
 		setTimeout(() => {
-			const lines = this.screen.documentContainer.render(this.screen.renderer.terminal.columns).length;
+			const lines = this.screen.documentContainer.render(this.#wide).length;
 			if (scroll.scrollTop + scroll.viewportHeight >= lines) scroll.scrollToEnd();
 		}, 60).unref();
 	}
@@ -457,9 +460,8 @@ export class Look {
 		const { screen } = this;
 		if (screen.customHeader || screen.ui.hasOverlay()) return undefined;
 		if (isScrolled) {
-			const { columns } = screen.renderer.terminal;
 			const above = [screen.headerContainer, screen.loadedResourcesContainer].reduce(
-				(sum, part) => sum + part.render(columns).length,
+				(sum, part) => sum + part.render(this.#wide).length,
 				0,
 			);
 			return this.page.rowAt(row - above)?.line;

@@ -61,7 +61,7 @@ describe("background commands", () => {
 			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Run it\r");
 			await agent.waitForScreen("Started it.", 30_000);
-			await agent.waitForScreen("▸ 1 in the background ↓");
+			await agent.waitForScreen("▸ 1 in the background");
 			await eventually(() => openSessions(sandbox.home)[0]?.background === 1, "the record counting it");
 			expect(openSessions(sandbox.home)[0]?.state).toBe("idle");
 
@@ -75,7 +75,7 @@ describe("background commands", () => {
 			// Its end reaches the agent as a message, which starts a turn.
 			await agent.waitForScreen("● bg1 exited with code 0", 30_000);
 			await agent.waitForScreen("It finished.", 30_000);
-			expect(agent.screen()).not.toContain("in the background ↓");
+			expect(agent.screen()).not.toContain("▸ 1 in the background");
 
 			// The key moves the command the agent waits on to the background, and the agent goes on.
 			agent.write("Run another\r");

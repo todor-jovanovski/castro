@@ -46,14 +46,20 @@ export function footRows(look: Look, facts: FootFacts, wide: number): Row[] {
 	// Something that begins to need you comes in with a light, and then stays without one.
 	const counted = (name: string, count: number, says: string, ink: typeof tones.asks, rank: number): Piece[] => {
 		const lit = motion.settled(`foot:${name}`, count, 700);
-		return count > 0 ? [{ line: [run(says, ramp(tones.text, ink)(lit)), air], rank }] : [];
+		if (count === 0) return [];
+		return [
+			{ line: [run(says, ramp(tones.text, ink)(lit))], rank },
+			{ line: [run(` /${name}`, tones.faint)], rank: 7 },
+			{ line: [air], rank },
+		];
 	};
 	const { waiting, background, lessons } = facts;
 	const { known } = look;
 	const right: Piece[] = [
-		...counted("waiting", waiting, `● ${waiting} waiting for you`, tones.asks, 1),
-		...counted("background", background, `▸ ${background} in the background ↓`, tones.muted, 2),
+		...counted("sessions", waiting, `● ${waiting} waiting for you`, tones.asks, 1),
+		...counted("background", background, `▸ ${background} in the background`, tones.muted, 2),
 		...counted("lessons", lessons, `✎ ${lessons} to review`, tones.muted, 6),
+		...(known?.tokens ?? []).map((tokens, index) => ({ line: [run(tokens, tones.faint), air], rank: 8 + index })),
 		...(known?.cost ? [{ line: [run(`$${known.cost.toFixed(2)}`, tones.muted), air], rank: 5 }] : []),
 		...(known?.windows ?? []).map((window, index) => ({
 			line: [...meter(look, window), air],

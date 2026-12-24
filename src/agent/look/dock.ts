@@ -344,7 +344,7 @@ export class Dock {
 		const { known, motion } = this.#look;
 		const model = known?.model;
 		if (!model) return [];
-		const { id, account, routed, thinking, share, isExperimental } = model;
+		const { id, account, routed, thinking, share, isCompacted, isExperimental } = model;
 		const pieces: Piece[] = [
 			{ line: [run(id, tones.soft)], rank: 1 },
 			...(routed ? [{ line: [run(` → ${routed}`, tones.muted)], rank: 2 }] : []),
@@ -357,6 +357,7 @@ export class Dock {
 			const says = full === undefined ? "? full" : `${Math.round(full * 100)}% full`;
 			const ink = full === undefined ? tones.muted : fuel(tones, full);
 			pieces.push({ line: [run(" · ", tones.muted), run(says, ink)], rank: 0 });
+			if (isCompacted) pieces.push({ line: [run(" (auto)", tones.faint)], rank: 6 });
 		}
 		const [kept] = fitting(pieces, [], room, 0);
 		const line = kept.flatMap((piece) => piece.line);

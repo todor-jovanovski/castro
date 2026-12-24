@@ -12,7 +12,14 @@ import {
 	ToolExecutionComponent,
 	UserMessageComponent,
 } from "@earendil-works/pi-coding-agent";
-import { type Component, Markdown, MouseRegion, Spacer, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	Markdown,
+	MouseRegion,
+	Spacer,
+	type TuiMouseEvent,
+	wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { mark, type Row, raw, row } from "../../tui/ink.ts";
 import { AskPart } from "./ask-part.ts";
 import { Noted } from "./noted.ts";
@@ -59,8 +66,9 @@ export class Told implements Component {
 
 	invalidate(): void {}
 
-	render(): string[] {
-		return [this.part.text];
+	/** Its lines where the look cannot draw the page. */
+	render(width: number): string[] {
+		return wrapTextWithAnsi(this.part.text, Math.max(1, width));
 	}
 }
 

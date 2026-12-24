@@ -1,6 +1,6 @@
 // What Castro itself says in the transcript, as a briefing, a handoff or a background command's end: one line behind a
 // mark in the gutter, and the whole of it below once you open it.
-import { type Component, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { type Component, stripTerminalSequences, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Tones } from "../../tui/tones.ts";
 
 export interface Note {
@@ -30,10 +30,11 @@ export class Noted implements Component {
 
 	invalidate(): void {}
 
-	/** Its lines where Castro does not draw the page, as in pi's export. */
-	render(): string[] {
+	/** Its lines where the look does not draw the page, as in pi's export. */
+	render(width: number): string[] {
 		const { sign = "◇", name, says, command, text, isOpen } = this.note;
-		const head = ` ${sign} ${[name, says, command && `$ ${command}`].filter(Boolean).join("  ")}`;
-		return isOpen && text ? [head, ...text.split("\n").map((line) => `   ${stripTerminalSequences(line)}`)] : [head];
+		const head = `${sign} ${[name, says, command && `$ ${command}`].filter(Boolean).join("  ")}`;
+		const said = isOpen && text ? `${head}\n${stripTerminalSequences(text)}` : head;
+		return wrapTextWithAnsi(said, Math.max(1, width - 1)).map((line) => ` ${line}`);
 	}
 }

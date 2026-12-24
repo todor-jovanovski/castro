@@ -23,6 +23,8 @@ export interface ModelFacts {
 	/** How full the context is, from 0 to 1, against the threshold it hands off at; null while pi cannot tell, as after
 	 * a compaction, and left out where there is no model. */
 	share?: number | null;
+	/** Whether pi compacts the context itself as it fills up, which handoffs leave as a safety net while they are automatic. */
+	isCompacted: boolean;
 	/** Whether pi's experimental features are on. */
 	isExperimental: boolean;
 }
@@ -31,6 +33,9 @@ export interface SessionFacts {
 	model?: ModelFacts;
 	/** What the session cost, where its account pays for what it uses. */
 	cost?: number;
+	/** How large the context is and what the session took, in pi's signs, as ↑ for what was sent and R for what was
+	 * read from the provider's cache. */
+	tokens: string[];
 	/** The limit windows of a subscription. */
 	windows: LimitWindow[];
 }
@@ -47,28 +52,66 @@ function onSubscription(ctx: ExtensionContext, model: Model): boolean {
 	);
 }
 
-/** The cost of every request the session made, counted again only when the session grows. */
-class SessionCost {
-	#key = "";
-	#cost = 0;
+interface Usage {
+	input?: number;
+	output?: number;
+	cacheRead?: number;
+	cacheWrite?: number;
+	cost?: { total?: number };
+}
 
-	of(ctx: ExtensionContext): number {
+interface Totals {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+	/** How much of the latest request the provider's cache served, in percent, once caching is in play. */
+	hitRate?: number;
+}
+
+/** The tokens and the cost of every request the session made, counted again only when the session grows. */
+class SessionTotals {
+	#key = "";
+	#totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+
+	of(ctx: ExtensionContext): Totals {
 		const manager = ctx.sessionManager;
 		const entries = manager.getEntries();
 		const key = `${manager.getSessionId()}:${entries.length}:${manager.getLeafId()}`;
-		if (key === this.#key) return this.#cost;
-		this.#key = key;
-		this.#cost = 0;
+		if (key === this.#key) return this.#totals;
+		const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 		for (const entry of entries) {
-			const { usage } = (entry.type === "message" ? entry.message : entry) as { usage?: { cost?: { total?: number } } };
-			this.#cost += usage?.cost?.total ?? 0;
+			const { usage } = (entry.type === "message" ? entry.message : entry) as { usage?: Usage };
+			if (!usage) continue;
+			const { input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost } = usage;
+			totals.input += input;
+			totals.output += output;
+			totals.cacheRead += cacheRead;
+			totals.cacheWrite += cacheWrite;
+			totals.cost += cost?.total ?? 0;
+			const sent = input + cacheRead + cacheWrite;
+			if (entry.type === "message" && entry.message.role === "assistant" && sent > 0)
+				totals.hitRate = (cacheRead / sent) * 100;
 		}
-		return this.#cost;
+		if (totals.cacheRead === 0 && totals.cacheWrite === 0) delete totals.hitRate;
+		this.#key = key;
+		this.#totals = totals;
+		return totals;
 	}
 }
 
+/** A count of tokens, as pi writes them: 950, 1.2k, 34k, 1.2M. */
+export function tokensText(count: number): string {
+	if (count < 1000) return String(count);
+	if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
+	if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
+	if (count < 10_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+	return `${Math.round(count / 1_000_000)}M`;
+}
+
 export class Facts {
-	readonly #cost = new SessionCost();
+	readonly #totals = new SessionTotals();
 	#known: { facts: SessionFacts; at: number } | undefined;
 
 	/** Gathers everything anew the next time, as something changed. */
@@ -101,7 +144,18 @@ export class Facts {
 		const account = model && (accountNameOf(model.provider) ?? (providers > 1 ? model.provider : undefined));
 		const routed = routedModel(ctx)?.id;
 		const thinking = model?.reasoning ? pi.getThinkingLevel() : undefined;
-		const cost = isSubscription ? 0 : this.#cost.of(ctx);
+		const { input, output, cacheRead, cacheWrite, hitRate, cost } = this.#totals.of(ctx);
+		const took = [
+			...(input ? [`↑${tokensText(input)}`] : []),
+			...(output ? [`↓${tokensText(output)}`] : []),
+			...(cacheRead ? [`R${tokensText(cacheRead)}`] : []),
+			...(cacheWrite ? [`W${tokensText(cacheWrite)}`] : []),
+			...(hitRate === undefined ? [] : [`CH${hitRate.toFixed(1)}%`]),
+			// What it would have cost, where a subscription pays.
+			...(isSubscription && cost > 0 ? [`$${cost.toFixed(2)} sub`] : []),
+		].join(" ");
+		const size =
+			model && usage && limit && `${usage.tokens === null ? "?" : tokensText(usage.tokens)}/${tokensText(limit)}`;
 		const windows = isSubscription && limited ? mainWindows(readProviderLimits(limited.provider)?.windows ?? []) : [];
 		return {
 			model: {
@@ -110,9 +164,11 @@ export class Facts {
 				...(routed ? { routed } : {}),
 				...(thinking ? { thinking: thinking === "off" ? "no thinking" : thinking } : {}),
 				...(model ? { share } : {}),
+				isCompacted: limit === usage?.contextWindow && pi.getSettings().compaction?.enabled !== false,
 				isExperimental: process.env.PI_EXPERIMENTAL === "1",
 			},
-			...(cost > 0 ? { cost } : {}),
+			...(cost > 0 && !isSubscription ? { cost } : {}),
+			tokens: [...(size ? [size] : []), ...(took ? [took] : [])],
 			windows: windows.map((window) => windowAt(window, now)),
 		};
 	}
