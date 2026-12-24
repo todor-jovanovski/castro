@@ -45,6 +45,8 @@ export interface Choosing<T> {
 export interface View {
 	width: number;
 	height: number;
+	/** How many lines of the page show. */
+	room: number;
 	now: number;
 	tones: Tones;
 	motion: Motion;
@@ -55,6 +57,15 @@ export interface View {
 	typed: (width: number) => Line;
 	/** What the empty message box suggests, if anything. */
 	hint: string | undefined;
+	/** Whether something is written in the message box, or being picked in it. */
+	writing: boolean;
+	/** The task you are on before the first message, if you went to one. */
+	task: number | undefined;
+	goToTask: (task: number) => void;
+	/** Where the pointer last was on the page, and when. */
+	pointer: { column: number; line: number; at: number } | undefined;
+	/** Your first name. */
+	you: string | undefined;
 	queued: string[];
 	menu: Choosing<Command> | undefined;
 	picker: Choosing<ModelChoice> | undefined;
@@ -69,6 +80,8 @@ export interface View {
 
 export interface Look {
 	name: string;
+	/** Whether ↑ and ↓ go to the open tasks before the first message. */
+	offersTasks?: boolean;
 	/** What its order comes from, in a few words. */
 	idea: string;
 	page: (view: View) => Row[];
@@ -115,7 +128,6 @@ export const many = (count: number, name: string): string => `${count} ${name}${
 export const HOME = {
 	project: "harbor",
 	branch: "sliding-limit",
-	version: "castro 0.9.0",
 	tasks: [
 		{ name: "sliding-limit", done: 0, of: 4, goal: "The limit slides with the minute", when: "now" },
 		{ name: "retry-after", done: 2, of: 5, goal: "Refused callers learn when to come back", when: "yesterday" },

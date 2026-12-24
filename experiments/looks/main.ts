@@ -2,6 +2,7 @@
 // node experiments/looks/main.ts
 // Both draw the same session, which a scene plays, on the terminal UI library Castro is built on. Shift+Tab goes to the
 // other at any moment. The two looks it was picked from, Ledger and Stage, are in commit 1187e2f.
+import { spawnSync } from "node:child_process";
 import {
 	decodePrintableKey,
 	Editor,
@@ -18,18 +19,17 @@ import {
 import { beside, between, cut, type Piece, type Row, run, toText } from "./ink.ts";
 import { lamplight } from "./lamplight.ts";
 import { lamplightFirst } from "./lamplight-first.ts";
-import { COMMANDS, type Look, MODELS, type View } from "./look.ts";
-import { Motion } from "./motion.ts";
-import { FIRST_PROMPT, nothingMore, SECOND_PROMPT, shipping, sliding } from "./scenes.ts";
+import { COMMANDS, HOME, type Look, MODELS, type View } from "./look.ts";
+import { FRAME_MS, Motion } from "./motion.ts";
+import { carryOn, FIRST_PROMPT, nothingMore, SECOND_PROMPT, shipping, sliding, standing } from "./scenes.ts";
 import { type Entry, Session } from "./session.ts";
 import { tonesOf } from "./tones.ts";
 
 const LOOKS: Look[] = [lamplight, lamplightFirst];
-const FRAME_MS = 33;
 
 const terminal = new ProcessTerminal();
 const mode = getTerminalColorMode();
-const session = new Session([sliding, shipping, nothingMore]);
+const session = new Session([sliding, shipping, nothingMore], standing);
 const motion = new Motion();
 motion.still = process.argv.includes("--still");
 
@@ -50,10 +50,24 @@ const queued: string[] = [];
 let menuAt = 0;
 let picking: number | undefined;
 let model = 0;
+let task: number | undefined;
+let pointer: View["pointer"];
+const [name = ""] = spawnSync("git", ["config", "user.name"], { encoding: "utf8" }).stdout?.match(/\p{L}+/u) ?? [];
+const you = name ? name.charAt(0).toUpperCase() + name.slice(1) : undefined;
 
 const look = (): Look => LOOKS[at] as Look;
 
-const tui = new TuiAltScreen(terminal, false, undefined, { copyOnSelect: true });
+/** What is copied of the page: its words, without the gutter with its marks and threads, and the end of your light. */
+const plain = (line: string) => line.replace(/^(?: ?[▌▎◆◇●│] | {3})/, "").replace(/ ?[▓▒░]+\s*$/, "");
+
+const tui = new TuiAltScreen(terminal, false, undefined, {
+	copyOnSelect: true,
+	copySelection: async (text) => {
+		const copied = text.split("\n").map(plain).join("\n");
+		terminal.write(`\x1b]52;c;${Buffer.from(copied).toString("base64")}\x07`);
+		return true;
+	},
+});
 const editor = new Editor(tui, {
 	borderColor: (text) => text,
 	selectList: {
@@ -66,9 +80,9 @@ const editor = new Editor(tui, {
 });
 
 const hint = (): string | undefined => {
-	if (editor.getText() !== "") return undefined;
-	if (session.working) return undefined;
-	return session.turns.length === 0 ? FIRST_PROMPT : session.turns.length === 1 ? SECOND_PROMPT : undefined;
+	if (editor.getText() !== "" || session.working) return undefined;
+	const chosen = task === undefined ? undefined : HOME.tasks[task];
+	return chosen ? carryOn(chosen.name) : [FIRST_PROMPT, SECOND_PROMPT][session.played];
 };
 
 const menu = () => {
@@ -84,6 +98,7 @@ function view(width: number): View {
 	return {
 		width,
 		height: terminal.rows,
+		room: scroll.viewportHeight,
 		now: performance.now(),
 		tones,
 		motion,
@@ -97,6 +112,13 @@ function view(width: number): View {
 			return [{ t: line, raw: room }];
 		},
 		hint: hint(),
+		writing: editor.getText() !== "" || picking !== undefined,
+		task,
+		goToTask: (to) => {
+			task = to;
+		},
+		pointer,
+		you,
 		queued,
 		menu: menu(),
 		picker: picking === undefined ? undefined : { items: MODELS, at: picking },
@@ -133,6 +155,10 @@ class Part {
 	}
 
 	handleMouse(event: TuiMouseEvent) {
+		if (event.type === "move" && this === page) {
+			pointer = { column: event.x, line: event.y, at: performance.now() };
+			wake();
+		}
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const act = this.#rows[event.y]?.act;
 		if (!act) return undefined;
@@ -206,6 +232,7 @@ function send(text: string): void {
 	editor.setText("");
 	if (prompt === "") return;
 	read(false);
+	task = undefined;
 	if (session.working) queued.push(prompt);
 	else session.send(prompt);
 	wake();
@@ -214,6 +241,7 @@ function send(text: string): void {
 editor.onSubmit = (text) => send(text === "" ? (hint() ?? "") : text);
 editor.onChange = () => {
 	menuAt = 0;
+	task = undefined;
 	wake();
 };
 
@@ -232,16 +260,17 @@ function frame(): void {
 	const now = performance.now();
 	session.tick(Math.min(120, now - last));
 	last = now;
+	const { pace } = motion;
 	motion.begin(now);
 	if (!session.working && queued.length > 0) session.send(queued.shift() as string);
 	tui.requestRender();
-	moving = session.working || session.toast !== undefined || motion.moving || now < awake || reading;
-	if (moving) setTimeout(frame, FRAME_MS);
+	const busy = session.working || session.toast !== undefined || now < awake || reading;
+	moving = busy || motion.moving;
+	if (moving) setTimeout(frame, busy ? FRAME_MS : pace);
 }
 
 function onInput(data: string): { consume: true } | undefined {
 	wake();
-	if (data.startsWith("\x1b[<")) return undefined;
 	const done = { consume: true } as const;
 	// A terminal that speaks kitty's keyboard protocol also says when a key is let go.
 	if (isKeyRelease(data)) return done;
@@ -255,6 +284,7 @@ function onInput(data: string): { consume: true } | undefined {
 	}
 	if (matchesKey(data, "ctrl+r")) {
 		session.restart();
+		task = undefined;
 		queued.length = 0;
 		opened.clear();
 		motion.forget("");
@@ -308,9 +338,21 @@ function onInput(data: string): { consume: true } | undefined {
 			return done;
 		}
 	}
+	if (session.turns.length === 0 && look().offersTasks && editor.getText() === "") {
+		const last = HOME.tasks.length - 1;
+		if (matchesKey(data, "down")) {
+			task = task === undefined || task === last ? 0 : task + 1;
+			return done;
+		}
+		if (matchesKey(data, "up")) {
+			task = task === undefined ? last : task === 0 ? last : task - 1;
+			return done;
+		}
+	}
 	if (matchesKey(data, "escape")) {
 		if (reading) read(false);
 		else if (session.working) session.stop();
+		else task = undefined;
 		return done;
 	}
 	if (matchesKey(data, "enter") && editor.getText() === "" && hint()) {

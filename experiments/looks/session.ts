@@ -108,14 +108,18 @@ export class Session {
 	tokens = 0;
 	context = 0.12;
 	readonly #scenes: Scene[];
-	#played = 0;
+	readonly #aside: (prompt: string) => Scene | undefined;
+	/** How many of its scenes have begun. */
+	played = 0;
 	#next = 1;
 	#run = 0;
 	#hurried = false;
 	#waiting: { until: number; go: () => void; run: number }[] = [];
 
-	constructor(scenes: Scene[]) {
+	/** Its scenes follow each other, message by message, but for one that `aside` has a scene of its own for. */
+	constructor(scenes: Scene[], aside: (prompt: string) => Scene | undefined) {
 		this.#scenes = scenes;
+		this.#aside = aside;
 	}
 
 	get turn(): Turn | undefined {
@@ -141,7 +145,7 @@ export class Session {
 		const clock = new Date().toTimeString().slice(0, 5);
 		const turn: Turn = { id: this.id(), prompt, start: this.time, clock, entries: [] };
 		this.turns.push(turn);
-		const scene = this.#scenes[Math.min(this.#played++, this.#scenes.length - 1)];
+		const scene = this.#aside(prompt) ?? this.#scenes[Math.min(this.played++, this.#scenes.length - 1)];
 		const run = ++this.#run;
 		const director = new Director(this, turn, run);
 		void scene?.(director, prompt)
@@ -168,7 +172,7 @@ export class Session {
 		this.toast = undefined;
 		this.tokens = 0;
 		this.context = 0.12;
-		this.#played = 0;
+		this.played = 0;
 		this.#waiting = [];
 	}
 
@@ -242,8 +246,8 @@ export class Director {
 		return this.#session.wait(ms, this.#run);
 	}
 
-	plan(name: string, steps: string[]): void {
-		this.#session.plan = { name, steps, done: 0 };
+	plan(name: string, steps: string[], done = 0): void {
+		this.#session.plan = { name, steps, done };
 	}
 
 	did(): void {

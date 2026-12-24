@@ -1,6 +1,6 @@
 // What happens in the session of the looks: the first message has a limit slide, with two questions on the way, the
 // second ships it, with a build that fails, an edit you are asked about and a version to pick, and any other is told
-// that this was all.
+// that this was all. A task you carry on with says where it stands.
 import type { Answer, Question } from "./form.ts";
 import type { Diff, Scene } from "./session.ts";
 
@@ -284,6 +284,37 @@ export const shipping: Scene = async (agent) => {
 			: `Built, tested and tagged as **v${tag}**. Pushing the tag is yours: \`git push origin v${tag}\`.`,
 	);
 };
+
+const STANDS: Record<string, { steps: string[]; done: number; thought: string; says: string }> = {
+	"retry-after": {
+		steps: ["Compute the wait", "Send the header", "Cover it with a test", "Say so in the README", "Release it"],
+		done: 2,
+		thought:
+			"Two of the five steps are done. The test comes next, and it needs a clock that can be moved, which `handle` already takes.",
+		says: "**retry-after** stands at 2 of 5: the wait is computed and the header goes out. Next is its test, and `handle` already takes a clock, so nothing has to change for it. Shall I write it?",
+	},
+	"docs-site": {
+		steps: ["Pick a generator", "Move the README", "Style it", "Search", "Publish on a tag", "Redirect the old links"],
+		done: 4,
+		thought: "Four of the six steps are done. What is left is publishing, which waits for a decision about the domain.",
+		says: "**docs-site** stands at 4 of 6: the pages, their style and the search are in place. Publishing is next, and for that I need the domain it should live on.",
+	},
+};
+
+/** What you say to go on with a task, and the scene it starts, but for the task of the first message. */
+export const carryOn = (task: string): string => `Carry on with ${task}`;
+
+export function standing(prompt: string): Scene | undefined {
+	const name = Object.keys(STANDS).find((task) => prompt === carryOn(task));
+	const stands = name === undefined ? undefined : STANDS[name];
+	if (name === undefined || !stands) return undefined;
+	return async (agent) => {
+		agent.plan(name, stands.steps, stands.done);
+		await agent.wait(500);
+		await agent.think(stands.thought, 2200);
+		await agent.say(stands.says);
+	};
+}
 
 export const nothingMore: Scene = async (agent) => {
 	await agent.wait(500);

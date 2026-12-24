@@ -21,7 +21,10 @@ if (!theme) throw new Error("no such theme");
 
 const painter = new ScreenPainter();
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Every picture asked for is taken, so the rest of the session need not play. */
+class Enough extends Error {}
 for (const look of looks) {
+	const wanted = new Set(only);
 	const terminal = TerminalSession.start(
 		process.execPath,
 		[fileURLToPath(new URL("./main.ts", import.meta.url)), look],
@@ -34,10 +37,11 @@ for (const look of looks) {
 		},
 	);
 	const shot = async (name: string) => {
-		if (only.length > 0 && !only.includes(name)) return;
+		if (only.length > 0 && !wanted.delete(name)) return;
 		const path = join(out, `${look}-${theme.name === "dusk" ? "" : `${theme.name}-`}${name}.png`);
 		await painter.write(terminal.xterm, theme, path);
 		console.log(path);
+		if (only.length > 0 && wanted.size === 0) throw new Enough();
 	};
 	const until = (text: string | RegExp) => terminal.waitForScreen(text, 25_000);
 	const key = async (data: string) => {
@@ -45,7 +49,7 @@ for (const look of looks) {
 		await wait(120);
 	};
 	try {
-		await wait(1900);
+		await wait(3000);
 		await shot("1-home");
 		await key("\r");
 		await wait(3600);
@@ -111,6 +115,7 @@ for (const look of looks) {
 		await wait(400);
 		await shot("16-sheet");
 	} catch (error) {
+		if (error instanceof Enough) continue;
 		console.error(`${look}: ${(error as Error).message}`);
 		await shot("failed");
 	} finally {

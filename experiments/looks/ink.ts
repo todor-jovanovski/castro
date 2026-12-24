@@ -192,6 +192,51 @@ export function lettered(text: string, colorAt: (index: number) => Color, more: 
 	return line;
 }
 
+/** Joins runs beside each other that look the same; a space looks like whatever is before it. */
+export class Joined {
+	readonly line: Line = [];
+
+	add(text: string, fg?: Color, more: Omit<Run, "t" | "fg"> = {}): void {
+		const last = this.line.at(-1);
+		const same = last && last.bg === more.bg && last.bold === more.bold && last.italic === more.italic;
+		if (same && (last.fg === fg || (fg === undefined && text.trim() === "" && !more.bg))) last.t += text;
+		else this.line.push(run(text, fg, more));
+	}
+}
+
+/** How much of a cell a shade covers, and for how many cells the light runs out in it. */
+const SHADES = [
+	{ shade: "▓", covers: 0.75, cells: 4 },
+	{ shade: "▒", covers: 0.5, cells: 5 },
+	{ shade: "░", covers: 0.25, cells: 6 },
+];
+const TAIL = SHADES.reduce((sum, each) => sum + each.cells, 0);
+
+/** Lines that lie in a light, which falls from their left and runs out behind the last word; `light` is its color by
+ * how strong it is, from `near` at its source to `far` at that word. */
+export function inLight(lines: Line[], light: (share: number) => Color, near: number, far: number): Line[] {
+	const long = Math.max(...lines.map(width)) + 1;
+	const falls = ramp(light(near), light(far));
+	// Shades let through what is behind them, so the light ends without an edge on whatever the terminal shows there.
+	const tail = SHADES.flatMap(({ shade, covers, cells }, at) => {
+		const before = SHADES.slice(0, at).reduce((sum, each) => sum + each.cells, 0);
+		return Array.from({ length: cells }, (_, cell) =>
+			run(shade, light((far * (1 - (before + cell + 1) / (TAIL + 1))) / covers)),
+		);
+	});
+	return lines.map((line) => {
+		const joined = new Joined();
+		let column = 0;
+		for (const one of filled(line, long)) {
+			for (const letter of one.t) {
+				joined.add(letter, one.fg, { bg: falls(column / long), bold: one.bold, italic: one.italic });
+				column += visibleWidth(letter);
+			}
+		}
+		return [...joined.line, ...tail];
+	});
+}
+
 const STEPS = 12;
 
 /** Colors between two, in steps, so letters beside each other often share one. */

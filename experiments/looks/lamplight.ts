@@ -1,5 +1,6 @@
-// Lamplight: order comes from light. Everything stands in one column with a mark in the gutter before it, without a box
-// or a rule; what lives is lit, what waits for you burns amber, and what is over goes dark but stays where it was.
+// Lamplight: there is one light, and it is where you should look. Everything stands in one column with a mark in the
+// gutter before it, and what belongs to a mark hangs on a thread of its light. What you say is lit, what waits for you
+// burns amber, and what is over goes dark but stays where it was.
 import type { Color } from "@earendil-works/pi-tui";
 import {
 	between,
@@ -9,6 +10,7 @@ import {
 	comingOut,
 	cut,
 	filled,
+	inLight,
 	type Line,
 	type Row,
 	ramp,
@@ -20,7 +22,9 @@ import {
 	words,
 	wrapped,
 } from "./ink.ts";
-import { activity, did, doing, fuel, HOME, type Look, MODELS, many, type View, WORDMARK } from "./look.ts";
+import { lampColor } from "./lamp.ts";
+import { lampInBox, landing, leaving } from "./landing.ts";
+import { activity, did, doing, fuel, HOME, type Look, MODELS, many, type View } from "./look.ts";
 import { breath } from "./motion.ts";
 import { type Diff, type Entry, lasted, partsOf, type Step, type Thought, type Turn } from "./session.ts";
 import { mixed } from "./tones.ts";
@@ -40,13 +44,24 @@ function goneDark(view: View, name: string, value: unknown, flash: Color, rest: 
 	return ramp(flash, rest)(view.motion.settled(name, value, ms));
 }
 
+/** What you say lies in a light of its own, which falls from the bar before it. */
 function you(view: View, turn: Turn): Row[] {
 	const { tones, motion } = view;
-	const arrived = motion.settled(`you:${turn.id}`, turn.id, 700, true);
-	const ink = ramp(tones.accent, tones.text)(arrived);
+	const arrived = motion.settled(`you:${turn.id}`, turn.id, 900, true);
 	const bar = ramp(tones.text, tones.accent)(arrived);
-	return wrapped([run(turn.prompt, ink)], measure(view)).map((line) => row(marked([run("▎", bar)], line)));
+	const light = (share: number) => mixed(tones.ground, tones.accent, share * (1 + 1.2 * (1 - arrived)));
+	const lines = wrapped([run(turn.prompt, tones.text)], measure(view));
+	const barred = lines.map((line) => [run("▌", bar), run(" "), ...line]);
+	return inLight(barred, light, 0.3, 0.16).map((line) => row(cut([run(" "), ...line], view.width, "")));
 }
+
+/** Lines that belong to the mark above them hang on its light, which falls down the gutter and runs out. */
+function hanging(lines: Line[], color: (share: number) => Color): Line[] {
+	const last = Math.max(1, lines.length - 1);
+	return lines.map((line, index) => [run(" "), run("│", color(index / last)), run(" "), ...line]);
+}
+
+const slanted = (line: Line): Line => line.map((one) => ({ ...one, italic: true }));
 
 function thought(view: View, entry: Thought): Row[] {
 	const { tones, motion, now } = view;
@@ -55,18 +70,19 @@ function thought(view: View, entry: Thought): Row[] {
 	const act = () => view.toggle(entry);
 	const said = parts.map((part) => part.text).join(" ");
 	const lit = Math.round(motion.glide(`lantern:${entry.id}`, live ? LANTERN : 0, 260));
-	const tail = wrapped(words(said, tones.soft, tones), measure(view)).slice(-LANTERN);
+	const tail = wrapped(words(said, tones.soft, tones, tones.soft), measure(view)).slice(-LANTERN);
 	if (live) {
 		const title = parts.at(-1)?.named ? (parts.at(-1)?.title ?? "") : "Thinking";
 		const mark = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * breath(now)));
 		const inks = [tones.soft, tones.muted, tones.faint];
 		const lantern = comingOut(tail, tones.line).map((line, index) => {
 			const ink = inks[tail.length - 1 - index] ?? tones.faint;
-			return index === tail.length - 1 ? line : line.map((one) => ({ ...one, fg: ink }));
+			return slanted(index === tail.length - 1 ? line : line.map((one) => ({ ...one, fg: ink })));
 		});
+		// The light is where the thought is, so it is brightest at the last line.
 		return [
 			row(marked([mark], shimmering(title, now, tones.muted, tones.text)), act),
-			...lantern.map((line) => row(under(line), act)),
+			...hanging(lantern, ramp(tones.line, mixed(tones.line, tones.works, 0.7))).map((line) => row(line, act)),
 		];
 	}
 	const mark = run("◇", goneDark(view, `thought:${entry.id}`, live, tones.works, tones.faint));
@@ -74,50 +90,86 @@ function thought(view: View, entry: Thought): Row[] {
 	const gist = named?.title ?? parts[0]?.title ?? "";
 	const open = view.isOpen(entry);
 	const head: Line = [run(`Thought for ${lasted((entry.end as number) - entry.start)}`, tones.muted)];
-	if (!open) head.push(run(`  ${gist}`, tones.faint));
+	if (!open) head.push(run(`  ${gist}`, tones.faint, { italic: true }));
 	const rows = [row(cut(marked([mark], head), view.width - 2), act)];
 	if (open) {
+		const body: Line[] = [];
 		for (const part of parts) {
-			if (rows.length > 1) rows.push(blank());
-			if (part.named) rows.push(row(under([run(part.title, tones.soft, { bold: true })])));
-			for (const line of wrapped(words(part.text, tones.muted, tones, tones.soft), measure(view)))
-				rows.push(row(under(line)));
+			if (body.length > 0) body.push([]);
+			if (part.named) body.push([run(part.title, tones.soft, { bold: true })]);
+			body.push(...wrapped(words(part.text, tones.muted, tones, tones.soft), measure(view)).map(slanted));
 		}
+		rows.push(...hanging(body, ramp(tones.faint, tones.line)).map((line) => row(line)));
 	} else if (lit > 0) {
-		for (const line of tail.slice(-lit)) rows.push(row(under(line.map((one) => ({ ...one, fg: tones.line })))));
+		for (const line of tail.slice(-lit))
+			rows.push(row(under(slanted(line.map((one) => ({ ...one, fg: tones.line }))))));
 	}
 	return rows;
 }
 
-function diffRows(view: View, diff: Diff[], most: number, indent = 3): Row[] {
+function diffLines(view: View, diff: Diff[], most = 99): Line[] {
 	const { tones } = view;
 	const gone = mixed(tones.failed, tones.ground, 0.38);
-	const rows = diff.slice(0, most).map((line) => {
+	const lines = diff.slice(0, most).map((line): Line => {
 		const number = String(line.number ?? "").padStart(3);
 		const plain = [run(line.text.replace(/\t/g, "  "), line.kind === "-" ? gone : tones.faint)];
 		const [sign, ink] =
 			line.kind === "+" ? ["+", tones.done] : line.kind === "-" ? ["−", tones.failed] : [" ", tones.faint];
-		const text = line.kind === "+" ? code(line.text, tones) : plain;
-		return row(
-			cut([run(" ".repeat(indent)), run(`${sign} `, ink), run(`${number}  `, tones.faint), ...text], view.width - 1),
-		);
+		return [
+			run(`${sign} `, ink),
+			run(`${number}  `, tones.faint),
+			...(line.kind === "+" ? code(line.text, tones) : plain),
+		];
 	});
-	if (diff.length > most) {
-		const hidden = `${diff.length - most} more lines  ⌃O`;
-		rows.push(row([run(" ".repeat(indent + 7)), run(hidden, tones.faint)]));
+	return diff.length > most ? [...lines, more(view, diff.length - most)] : lines;
+}
+
+const more = (view: View, lines: number): Line => [run(`       ${lines} more lines  ⌃O`, view.tones.faint)];
+
+/** What a step shows below its line: what it changed, what it says or, once you open it, what it found. */
+function bodyOf(view: View, entry: Step): Line[] {
+	const { tones } = view;
+	const live = entry.end === undefined;
+	const open = view.isOpen(entry);
+	if (entry.diff) return diffLines(view, entry.diff, open ? 99 : DIFF_LINES);
+	if (entry.tool === "write" && entry.content) {
+		const shown = open ? entry.content : entry.content.slice(0, 5);
+		const lines = diffLines(
+			view,
+			shown.map((text, index): Diff => ({ kind: "+", number: index + 1, text })),
+		);
+		const hidden = entry.content.length - shown.length;
+		return hidden > 0 ? [...lines, more(view, hidden)] : lines;
 	}
-	return rows;
+	if (entry.tool === "run") {
+		const said = entry.output.slice(0, entry.shown);
+		const most = open ? said.length : live || entry.failed ? 4 : 0;
+		return (most > 0 ? said.slice(-most) : []).map((line, index) => {
+			const dark = live && !open && said.length > most && index === 0;
+			const ink = dark ? tones.faint : /error/.test(line) ? tones.failed : tones.muted;
+			return line.startsWith("✓")
+				? [run("✓", dark ? tones.faint : tones.done), run(line.slice(1), ink)]
+				: [run(line, ink)];
+		});
+	}
+	if (open && entry.content)
+		return entry.content.map((text, index) => [
+			run(`${String(index + 1).padStart(3)}  `, tones.faint),
+			...code(text, tones, tones.soft),
+		]);
+	return open ? entry.output.map((text) => [run(text.replace(/\t/g, " "), tones.muted)]) : [];
 }
 
 function step(view: View, entry: Step): Row[] {
 	const { tones, now } = view;
 	const live = entry.end === undefined;
-	const open = view.isOpen(entry);
 	const act = () => view.toggle(entry);
-	const end = entry.failed ? tones.failed : tones.done;
+	const changes = entry.added !== undefined;
+	// What only looked around goes dark; a change lasts, so its mark stays lit, and so does that of what failed.
+	const rest = entry.failed ? tones.failed : changes ? mixed(tones.line, tones.done, 0.7) : tones.line;
 	const mark = live
 		? run("●", ramp(tones.line, tones.works)(0.25 + 0.75 * breath(now, 1400)))
-		: run("●", goneDark(view, `step:${entry.id}`, live, end, entry.failed ? tones.failed : tones.line));
+		: run("●", goneDark(view, `step:${entry.id}`, live, entry.failed ? tones.failed : tones.done, rest));
 	const took = (live ? view.session.time : (entry.end as number)) - entry.start;
 	const head: Line = [];
 	if (entry.tool === "run") {
@@ -125,49 +177,24 @@ function step(view: View, entry: Step): Row[] {
 		if (live) head.push(...shimmering(entry.target, now, tones.soft, tones.text));
 		else head.push(run(entry.target, tones.soft));
 	} else if (live) head.push(...shimmering(`${doing(entry.tool)} ${entry.target}`, now, tones.soft, tones.text));
-	else head.push(run(`${did(entry.tool)} `, tones.muted), run(entry.target, tones.soft));
+	else head.push(run(`${did(entry.tool)} `, tones.muted), run(entry.target, changes ? tones.text : tones.soft));
 	if (live && took > 1000) head.push(run(`  ${lasted(took)}`, tones.faint));
-	if (!live && entry.added !== undefined) {
+	if (!live && changes) {
 		head.push(run(`  +${entry.added}`, tones.done));
 		if (entry.removed) head.push(run(` −${entry.removed}`, tones.failed));
 	}
 	if (!live && entry.figure) head.push(run(`  ${entry.figure}`, entry.failed ? tones.failed : tones.faint));
 	if (!live && entry.tool === "run" && took > 900) head.push(run(`  ${lasted(took)}`, tones.faint));
-	const rows = [row(cut(marked([mark], head), view.width - 1), act)];
 
-	if (entry.tool === "run") {
-		const said = entry.output.slice(0, entry.shown);
-		const most = open ? said.length : live ? 4 : entry.failed ? 4 : 0;
-		const shown = most > 0 ? said.slice(-most) : [];
-		shown.forEach((line, index) => {
-			const dark = live && !open && said.length > most && index === 0;
-			const ink = line.startsWith("✓") ? tones.done : /error/.test(line) ? tones.failed : tones.muted;
-			const [first, ...rest] = [...line];
-			const text: Line = line.startsWith("✓")
-				? [run(first ?? "", dark ? tones.faint : ink), run(rest.join(""), dark ? tones.faint : tones.muted)]
-				: [run(line, dark ? tones.faint : ink)];
-			rows.push(row(cut(under(text, 2), view.width - 1), act));
-		});
-	}
-	if (entry.diff) rows.push(...diffRows(view, entry.diff, open ? 99 : DIFF_LINES, 4));
-	if (entry.tool === "write" && entry.content) {
-		const shown = open ? entry.content : entry.content.slice(0, 5);
-		const diff = shown.map((text, index): Diff => ({ kind: "+", number: index + 1, text }));
-		rows.push(...diffRows(view, diff, 99, 4));
-		if (shown.length < entry.content.length)
-			rows.push(row(under([run(`${entry.content.length - shown.length} more lines  ⌃O`, tones.faint)], 8)));
-	}
-	if (open && entry.tool === "read" && entry.content) {
-		entry.content.forEach((text, index) => {
-			const line = [run(`${String(index + 1).padStart(4)}  `, tones.faint), ...code(text, tones, tones.soft)];
-			rows.push(row(cut(under(line, 1), view.width - 1)));
-		});
-	}
-	if (open && entry.tool === "search") {
-		for (const text of entry.output)
-			rows.push(row(cut(under([run(text.replace(/\t/g, " "), tones.muted)], 2), view.width - 1)));
-	}
-	return rows;
+	const falls = live
+		? ramp(tones.line, mixed(tones.line, tones.works, 0.7))
+		: entry.failed
+			? ramp(mixed(tones.line, tones.failed, 0.8), mixed(tones.line, tones.failed, 0.25))
+			: changes
+				? ramp(mixed(tones.line, tones.done, 0.6), tones.line)
+				: ramp(tones.faint, tones.line);
+	const body = bodyOf(view, entry).map((line) => [run(" "), ...line]);
+	return [marked([mark], head), ...hanging(body, falls)].map((line) => row(cut(line, view.width - 1), act));
 }
 
 function prose(view: View, text: string, live: boolean): Row[] {
@@ -220,21 +247,23 @@ function entryRows(view: View, entry: Entry): Row[] {
 			return step(view, entry);
 		case "ask": {
 			if (!entry.answers) return [];
+			// What you answered is yours as well, so it has your bar, but no light, as it is not what began the turn.
 			const wide = Math.max(...entry.answers.map((answer) => answer.name.length)) + 2;
-			const mark = goneDark(view, `asked:${entry.id}`, entry.end === undefined, tones.asks, tones.faint, 1200);
-			return entry.answers.flatMap((answer, index) => {
-				const says = [...answer.picked, ...(answer.own ? [`“${answer.own}”`] : [])].join(", ") || "nothing";
-				const line = [run(answer.name.padEnd(wide), tones.muted), run(says, tones.text)];
-				return [
-					row(cut(index === 0 ? marked([run("◆", mark)], line) : under(line), view.width - 1)),
-					...answer.notes.map((note) => row(under([run(" ".repeat(wide)), run(`“${note.says}”`, tones.muted)]))),
-				];
-			});
+			const bar = goneDark(view, `asked:${entry.id}`, entry.end === undefined, tones.asks, tones.accent, 1200);
+			return entry.answers
+				.flatMap((answer): Line[] => {
+					const says = [...answer.picked, ...(answer.own ? [`“${answer.own}”`] : [])].join(", ") || "nothing";
+					return [
+						[run(answer.name.padEnd(wide), tones.muted), run(says, tones.text)],
+						...answer.notes.map((note) => [run(" ".repeat(wide)), run(`“${note.says}”`, tones.soft)]),
+					];
+				})
+				.map((line) => row(cut(marked([run("▌", bar)], line), view.width - 1)));
 		}
 		case "end": {
 			const facts = [
 				entry.stopped ? "stopped" : lasted(entry.ms),
-				many(entry.steps, "step"),
+				...(entry.steps > 0 ? [many(entry.steps, "step")] : []),
 				...(entry.files > 0 ? [many(entry.files, "file")] : []),
 			].join(" · ");
 			const line: Line = [run("─ ", tones.line), run(facts, tones.faint)];
@@ -253,50 +282,8 @@ function entryRows(view: View, entry: Entry): Row[] {
 /** Steps that only look stand close to each other; whatever says or changes something has air around it. */
 const isQuiet = (entry: Entry): boolean => entry.kind === "step" && (entry.tool === "read" || entry.tool === "search");
 
-function home(view: View): Row[] {
-	const { tones, motion } = view;
-	const lit = motion.glide("home", 1, 1300, 0);
-	const wide = 23;
-	const art = WORDMARK.map((line, index) => {
-		const rest = index === 0 ? tones.text : tones.muted;
-		return under(
-			[...line].map((letter, column) => {
-				// The lamp goes on at the left, and its light reaches the last letter a second later.
-				const reached = Math.min(1, Math.max(0, lit * 2.2 - (column / wide) * 1.2));
-				const flash = Math.max(0, 1 - Math.abs(lit * 2.2 - 0.5 - (column / wide) * 1.2) * 2.5);
-				return run(letter, mixed(mixed(tones.line, rest, reached), tones.accent, flash));
-			}),
-		);
-	});
-	const rows: Row[] = [blank(), blank(), ...art.map((line) => row(line)), blank()];
-	rows.push(row(under([run(HOME.project, tones.soft), run(` on ${HOME.branch}`, tones.muted)])), blank());
-	HOME.tasks.forEach((task, index) => {
-		const squares = "▪".repeat(task.done) + "▫".repeat(task.of - task.done);
-		rows.push(
-			row(
-				cut(
-					marked(
-						[run(index === 0 ? "◆" : "◇", index === 0 ? tones.accent : tones.faint)],
-						[
-							run(task.name.padEnd(16), index === 0 ? tones.text : tones.soft),
-							run(squares.padEnd(8), tones.muted),
-							run(task.goal, tones.muted),
-							run(`  ${task.when}`, tones.faint),
-						],
-					),
-					view.width - 1,
-				),
-			),
-		);
-	});
-	rows.push(blank());
-	for (const each of HOME.recent)
-		rows.push(row(cut(under([run(each.when.padEnd(6), tones.faint), run(each.did, tones.muted)]), view.width - 1)));
-	return rows;
-}
-
 function page(view: View): Row[] {
-	if (view.session.turns.length === 0) return home(view);
+	if (view.session.turns.length === 0) return landing(view);
 	const rows: Row[] = [];
 	for (const turn of view.session.turns) {
 		rows.push(blank(), ...you(view, turn));
@@ -311,7 +298,7 @@ function page(view: View): Row[] {
 		}
 	}
 	rows.push(blank());
-	return rows;
+	return [...rows, ...leaving(view, rows.length)];
 }
 
 interface Hollow {
@@ -408,7 +395,7 @@ function form(view: View): Row[] {
 		const question = asked.question;
 		if (!question) return [];
 		body.push(...wrapped([run(question.asks, tones.text, { bold: true })], inner).map((line) => row(line)), blank());
-		if (question.edit) body.push(...diffRows({ ...view, width: inner }, question.edit.diff, 14, 0), blank());
+		if (question.edit) body.push(...diffLines(view, question.edit.diff).map((line) => row(line)), blank());
 		const first = body.length;
 		const beside = inner >= 96 && question.options.some((option) => option.sample);
 		const column = beside ? Math.floor(inner * 0.5) : inner;
@@ -574,19 +561,23 @@ function composer(view: View): Row[] {
 	const done = motion.settled("ended", ended, 1100);
 	const flash = ramp(tones.done, tones.line);
 	const walk = ramp(tones.line, tones.works);
-	// While the agent works, a light walks around the edge.
-	const at = (now / 4200) % 1;
+	const rests = ramp(tones.line, tones.accent);
+	// The lamp is in the box: it goes around its edge while the agent works, and else burns in the corner where you write.
+	const since = motion.age("walk", working ? session.turn?.id : undefined);
+	const at = working && !motion.still ? (since / 4200) % 1 : 0;
 	const reach = 0.075;
+	const strength = working ? Math.min(1, since / 500) : lampInBox(view) * 0.8;
 	const edge = (around: number): Color => {
-		if (!working) return done < 1 ? flash(done) : tones.line;
+		if (!working && done < 1) return flash(done);
 		const straight = Math.abs(around - at);
 		const away = Math.min(straight, 1 - straight);
-		return walk(motion.still ? 0.4 : away > reach ? 0 : 0.5 * (1 + Math.cos((Math.PI * away) / reach)));
+		const falls = away > reach ? 0 : 0.5 * (1 + Math.cos((Math.PI * away) / reach)) * strength;
+		return (working ? walk : rests)(falls);
 	};
 	const left: Line = [];
 	if (working) {
-		const since = session.time - (session.turn?.start ?? 0);
-		left.push(...shimmering(activity(session), now, tones.soft, tones.text), run(`  ${lasted(since)}`, tones.faint));
+		const took = session.time - (session.turn?.start ?? 0);
+		left.push(...shimmering(activity(session), now, tones.soft, tones.text), run(`  ${lasted(took)}`, tones.faint));
 	}
 	const right: Line = [];
 	if (session.plan) {
@@ -664,65 +655,53 @@ function dock(view: View): Row[] {
 function sheet(view: View): Row[] {
 	const { tones, now } = view;
 	const rows: Row[] = [blank()];
+	const room = Math.min(measure(view), 88);
 	const say = (text: string, ink = tones.soft) =>
-		rows.push(...wrapped(words(text, ink, tones), Math.min(measure(view), 84)).map((line) => row(under(line))));
+		rows.push(...wrapped(words(text, ink, tones), room).map((line) => row(under(line))));
 	const title = (text: string) => rows.push(blank(), row(under([run(text, tones.text, { bold: true })])));
 	const point = (mark: Line, name: string, text: string) => {
-		const lines = wrapped(words(text, tones.muted, tones), Math.min(measure(view), 86) - 20);
-		lines.forEach((line, index) => {
-			rows.push(
-				row(
-					index === 0
-						? marked(mark, [run(name.padEnd(20), tones.soft), ...line])
-						: under([run(" ".repeat(20)), ...line]),
-				),
-			);
+		wrapped(words(text, tones.muted, tones), room - 20).forEach((line, index) => {
+			const first = marked(mark, [run(name.padEnd(20), tones.soft), ...line]);
+			rows.push(row(index === 0 ? first : under([run(" ".repeat(20)), ...line])));
 		});
 	};
-	rows.push(row(marked([run("◆", tones.accent)], [run("Lamplight", tones.text, { bold: true })])));
-	say(
-		"Order comes from light. What lives is lit, what waits for you burns amber, and what is over goes dark but stays where it was.",
-	);
+	const rule = (name: string, text: string) => point([run("·", tones.faint)], name, text);
+	rows.push(row(marked([run("◆", lampColor(tones))], [run("Lamplight", tones.text, { bold: true })])));
+	say("There is one light, and it is where you should look. What it has left goes dark, but stays where it was.");
 	title("What it holds to");
-	point(
-		[run("·", tones.faint)],
-		"One column",
-		"Everything has the same left edge, with a mark in the gutter before it. No boxes, no rules, nothing to copy by accident.",
+	rule(
+		"One light",
+		"It is at home in the O of Castro, goes to the task you are on or to the pointer, comes down into the box as you write, and goes around it while the agent works. A question turns it amber.",
 	);
-	point(
-		[run("·", tones.faint)],
+	rule(
 		"Light is attention",
-		"Color is only for what goes on or waits. A finished step flashes once in green and goes dark; a failed one stays red.",
+		"Color is only for what goes on, waits or lasts. What only looked around goes dark; a change keeps its green, and a failure its red.",
 	);
-	point(
-		[run("·", tones.faint)],
-		"One frame",
-		"Only what you write into has an edge, and a light walks along it while the agent works.",
+	rule(
+		"Your words are lit",
+		"What you say lies in a light of its own that runs out into the dark, so in a long session you find your way by it.",
 	);
-	point(
-		[run("·", tones.faint)],
-		"Air by meaning",
-		"Looking around stands close together. Words, changes and questions have a line of air.",
+	rule(
+		"One column",
+		"Everything has the same left edge, with a mark in the gutter before it. What belongs to a mark hangs on a thread of its light. No boxes, and what you copy is the words alone.",
 	);
+	rule("Air by meaning", "Looking around stands close together. Words, changes and questions have a line of air.");
 	title("Marks");
-	point([run("▎", tones.accent)], "You", "What you wrote.");
+	point([run("▌", tones.accent)], "You", "What you said, and below it what you answered.");
 	point(
 		[run("◆", ramp(tones.faint, tones.works)(breath(now)))],
 		"Thinking",
-		"Three lines of the thought are lit, the older the darker. ⌃T reads all of it.",
+		"Its last three lines lean, as thoughts do, and the thread burns at the newest. ⌃T reads all of it.",
 	);
-	point([run("◇", tones.faint)], "Thought", "One line after it is over: how long, and what it came to.");
+	point([run("◇", tones.faint)], "Thought", "One line once it is over: how long, and what it came to.");
 	point(
 		[run("●", ramp(tones.line, tones.works)(breath(now, 1400)))],
-		"A step at work",
+		"At work",
 		"Its last lines come out of the dark below it.",
 	);
-	point(
-		[run("●", tones.line)],
-		"A step that is done",
-		"One line with what came of it. Only changes and failures keep their body.",
-	);
-	point([run("◆", tones.asks)], "A question", "Takes the place of the message box, in amber, until you answer.");
+	point([run("●", tones.line)], "Looked around", "One line with what came of it. ⌃O reads more.");
+	point([run("●", mixed(tones.line, tones.done, 0.7))], "Changed something", "The change hangs on a green thread.");
+	point([run("●", tones.failed)], "Failed", "Its last words hang on a red one.");
 	title("Inks");
 	rows.push(
 		row(
@@ -730,7 +709,8 @@ function sheet(view: View): Row[] {
 				run("read  ", tones.text),
 				run("goes with it  ", tones.soft),
 				run("label  ", tones.muted),
-				run("over", tones.faint),
+				run("over  ", tones.faint),
+				run("thought", tones.muted, { italic: true }),
 			]),
 		),
 		row(
@@ -743,17 +723,18 @@ function sheet(view: View): Row[] {
 		),
 	);
 	title("Motion");
-	point([run("·", tones.faint)], "Breath", "1.8 s, for whatever is at work.");
-	point([run("·", tones.faint)], "Going dark", "0.9 s, as something ends.");
-	point([run("·", tones.faint)], "Coming out", "New words come out of the dark over their last 28 letters.");
-	point([run("·", tones.faint)], "Opening", "0.24 s, upward. Keys never wait for it.");
+	rule("The landing", "The lamp comes out of the box and is home in 1.9 s. Any key goes before it.");
+	rule("Going somewhere", "0.4 s, on a spring, wherever it is called to.");
+	rule("Breath", "1.8 s for whatever is at work. At home the lamp breathes slower, and rests after half a minute.");
+	rule("Going dark", "0.9 s, as something ends.");
+	rule("Coming out", "New words come out of the dark over their last 28 letters.");
 	title("What it costs");
 	say(
-		"The quietest of the three: a long turn is a list of dark lines, and figures stand where their line ends, not under each other.",
+		"The room is only there before the first message, and while the lamp is on its way the whole page is drawn 30 times a second.",
 		tones.muted,
 	);
 	rows.push(blank());
 	return rows;
 }
 
-export const lamplight: Look = { name: "Lamplight", idea: "order by light", page, dock, sheet };
+export const lamplight: Look = { name: "Lamplight", idea: "order by light", offersTasks: true, page, dock, sheet };
