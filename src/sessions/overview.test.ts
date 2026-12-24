@@ -109,10 +109,10 @@ describe("overviewRows", () => {
 			"web  /p/web",
 			"  working   New session  (pid 3)",
 			"api  /p/api",
-			"  task      busy 1/2  — Do busy",
-			"  task      idle 1/2  — Do idle",
+			"  task      busy 1/2  - Do busy",
+			"  task      idle 1/2  - Do idle",
 			"shop  /p/shop",
-			"  task      cart 1/2  — Do cart",
+			"  task      cart 1/2  - Do cart",
 		]);
 	});
 });

@@ -82,7 +82,7 @@ describe("an open session", () => {
 			await eventually(sandbox.home, ([record]) => record?.state === "idle");
 
 			const listed = await sandbox.run(["sessions", "--list"]);
-			expect(listed.stdout).toMatch(/ {2}idle +Say hello {2}— stopped {2}\(pid \d+\)/);
+			expect(listed.stdout).toMatch(/ {2}idle +Say hello {2}- stopped {2}\(pid \d+\)/);
 
 			// The orchestrator over the transcript asks nothing of you, so the session stays idle.
 			agent.write("/sessions\r");
