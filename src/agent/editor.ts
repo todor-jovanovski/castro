@@ -1,9 +1,9 @@
-// The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused,
-// the place in it the foot shows, what you send from the editor, the editor tools, edit, write and read through the editor server
-// (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. In Casterm it hears where
-// you are from Casterm, and elsewhere from the editor server (ADR-0020). Either connection lives at module level, so it
-// outlives the extension runtime pi rebuilds on /reload and when it replaces the session; each runtime takes over its
-// events.
+// The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused, the
+// place in the editor that the foot shows, what you send from the editor, the editor tools, edit, write and read through
+// the editor server (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. In
+// Casterm it hears where you are from Casterm, and elsewhere from the editor server (ADR-0020). Either connection lives
+// at module level, so it outlives the extension runtime pi rebuilds on /reload and when it replaces the session; each
+// runtime takes over its events.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { CastermApi, castermPlace } from "../casterm/api.ts";

@@ -240,6 +240,7 @@ export class Look {
 		this.#room = undefined;
 		this.turnTime = undefined;
 		this.plan = undefined;
+		this.isWaiting = false;
 	}
 
 	/** Whether the agent waits for you: what goes on in it rests then, once you have been away for a while. */
