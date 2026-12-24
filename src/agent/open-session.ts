@@ -29,6 +29,7 @@ import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { isOwnOverlay, promptQuestion } from "./own-overlays.ts";
 import { reviewFromShortcut } from "./review.ts";
+import { sessionModel } from "./routed-model.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
 /** How long the agent gathers changes before it writes its record, so a burst of events costs one write. */
@@ -125,7 +126,7 @@ function workspaceOf(cwd: string): string {
 }
 
 function modelOf(pi: ExtensionAPI, ctx: ExtensionContext): OpenSessionRecord["model"] {
-	const model = ctx.model;
+	const model = sessionModel(ctx);
 	if (!model) return undefined;
 	const thinking = model.reasoning ? pi.getThinkingLevel() : undefined;
 	return { provider: model.provider, id: model.id, name: model.name, thinking };

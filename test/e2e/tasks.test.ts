@@ -37,10 +37,10 @@ describe("the orchestrator's tasks", () => {
 		const client = herdr.attachClient({ cols: 140, rows: 40 });
 		try {
 			await invoke(herdr, "sessions");
-			await client.waitForScreen("castro sessions", 30_000);
+			await client.waitForScreen("╭─ Sessions ─", 30_000);
 			await client.waitForScreen(/task +cart {2}A cart/);
 			client.write("\r");
-			await client.waitForScreen(`start cart in › ${shop}`);
+			await client.waitForScreen(`Start cart in  ${shop}`);
 			const worktree = join(herdr.root, "shop-cart");
 			// Ctrl+U clears the path it offers.
 			client.write("\x15");

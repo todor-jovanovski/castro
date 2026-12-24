@@ -6,12 +6,10 @@ import { type LimitWindow, mainWindows, readProviderLimits, windowAt } from "../
 import { SUBSCRIPTION_KEY_SERVICES } from "../../usage/usage-endpoints.ts";
 import { accountNameOf, serviceOf } from "../accounts/known-accounts.ts";
 import { handoffLimit } from "../handoff.ts";
-import { limitsModel, type Model, routedModel } from "../routed-model.ts";
+import { limitsModel, type Model, routedModel, sessionModel } from "../routed-model.ts";
 
 /** How long what was gathered holds. */
 const HOLDS_MS = 250;
-/** The provider of the model pi has while there is none to use. */
-const NO_PROVIDER = "unknown";
 
 export interface ModelFacts {
 	id: string;
@@ -133,8 +131,7 @@ export class Facts {
 	}
 
 	#gathered(pi: ExtensionAPI, ctx: ExtensionContext, providers: number, now: number): SessionFacts {
-		// pi has a model that stands for none, as before you log in anywhere.
-		const model = ctx.model?.provider === NO_PROVIDER ? undefined : ctx.model;
+		const model = sessionModel(ctx);
 		const limited = limitsModel(ctx);
 		const isSubscription = limited !== undefined && onSubscription(ctx, limited);
 		const usage = ctx.getContextUsage();
