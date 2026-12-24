@@ -13,6 +13,8 @@ export interface Run {
 	strike?: boolean;
 	/** The width of text that is styled already, as the message editor's. */
 	raw?: number;
+	/** Drawn beside the words and not one of them, so a selection leaves it out; `between` parts a change's two sides. */
+	mark?: true | "between";
 }
 export type Line = Run[];
 
@@ -26,8 +28,27 @@ export const run = (t: string, fg?: Color, more: Omit<Run, "t" | "fg"> = {}): Ru
 export const row = (line: Line, act?: (column: number) => void): Row => (act ? { line, act } : { line });
 export const blank = (): Row => ({ line: [] });
 
+export const mark = (t: string, fg?: Color): Run => run(t, fg, { mark: true });
+
 const widthOf = (one: Run) => one.raw ?? visibleWidth(one.t);
 export const width = (line: Line): number => line.reduce((sum, one) => sum + widthOf(one), 0);
+
+/** Which side of a change a column is on: what was, or what is, as anything that has no sides. */
+export type Side = "was" | "is";
+
+export function sideAt(line: Line, column: number): Side {
+	const between = line.findIndex((one) => one.mark === "between");
+	return between !== -1 && column < width(line.slice(0, between)) ? "was" : "is";
+}
+
+/** From where to where the words of a line go, on one side if it has two. */
+export function wordsIn(line: Line, side: Side): { from: number; to: number } {
+	const between = line.findIndex((one) => one.mark === "between");
+	const isHere = (index: number) => between === -1 || (side === "was" ? index < between : index > between);
+	const words = line.map((one, index) => isHere(index) && !one.mark);
+	const [first, last] = [words.indexOf(true), words.lastIndexOf(true)];
+	return first === -1 ? { from: 0, to: 0 } : { from: width(line.slice(0, first)), to: width(line.slice(0, last + 1)) };
+}
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: what ends a background color starts with Esc.
 const RESETS = /\x1b\[(?:0|49)?m/g;
@@ -180,6 +201,32 @@ export function wrapped(line: Line, most: number): Line[] {
 	return lines;
 }
 
+/** Code broken where its room ends, after a space if there is one near, which goes on a little inside its own indent. */
+export function folded(line: Line, most: number): Line[] {
+	let rest = line.flatMap((one) => [...one.t].map((letter): Run => ({ ...one, t: letter })));
+	const indent = Math.max(
+		0,
+		rest.findIndex((letter) => letter.t !== " "),
+	);
+	const inside = Math.min(indent + 4, Math.floor(most / 2));
+	const lines: Line[] = [];
+	do {
+		const joined = new Joined();
+		if (lines.length > 0) joined.line.push(mark(" ".repeat(inside)));
+		let room = most - (lines.length > 0 ? inside : 0);
+		let end = 0;
+		while (end < rest.length && widthOf(rest[end] as Run) <= room) room -= widthOf(rest[end++] as Run);
+		if (end < rest.length) {
+			const space = rest.slice(0, end).findLastIndex((letter) => letter.t === " ");
+			if (space > end / 2) end = space + 1;
+		}
+		for (const { t, fg, bg, bold, italic } of rest.slice(0, Math.max(1, end))) joined.add(t, fg, { bg, bold, italic });
+		lines.push(joined.line);
+		rest = rest.slice(Math.max(1, end));
+	} while (rest.length > 0);
+	return lines;
+}
+
 /** Text whose letters each take a color of their own, joined where they are the same. */
 export function lettered(text: string, colorAt: (index: number) => Color, more: Omit<Run, "t" | "fg"> = {}): Line {
 	const line: Line = [];
@@ -198,7 +245,8 @@ export class Joined {
 
 	add(text: string, fg?: Color, more: Omit<Run, "t" | "fg"> = {}): void {
 		const last = this.line.at(-1);
-		const same = last && last.bg === more.bg && last.bold === more.bold && last.italic === more.italic;
+		const same =
+			last && last.bg === more.bg && last.bold === more.bold && last.italic === more.italic && last.mark === more.mark;
 		if (same && (last.fg === fg || (fg === undefined && text.trim() === "" && !more.bg))) last.t += text;
 		else this.line.push(run(text, fg, more));
 	}
@@ -221,7 +269,7 @@ export function inLight(lines: Line[], light: (share: number) => Color, near: nu
 	const tail = SHADES.flatMap(({ shade, covers, cells }, at) => {
 		const before = SHADES.slice(0, at).reduce((sum, each) => sum + each.cells, 0);
 		return Array.from({ length: cells }, (_, cell) =>
-			run(shade, light((far * (1 - (before + cell + 1) / (TAIL + 1))) / covers)),
+			mark(shade, light((far * (1 - (before + cell + 1) / (TAIL + 1))) / covers)),
 		);
 	});
 	return lines.map((line) => {
@@ -229,7 +277,8 @@ export function inLight(lines: Line[], light: (share: number) => Color, near: nu
 		let column = 0;
 		for (const one of filled(line, long)) {
 			for (const letter of one.t) {
-				joined.add(letter, one.fg, { bg: falls(column / long), bold: one.bold, italic: one.italic });
+				const more = { bold: one.bold, italic: one.italic, mark: one.mark };
+				joined.add(letter, one.fg, { bg: falls(column / long), ...more });
 				column += visibleWidth(letter);
 			}
 		}
@@ -311,7 +360,7 @@ export function code(text: string, tones: Tones, plain: Color = tones.text): Lin
 }
 
 /** Text with the marks of Markdown closed where it is still being written, so none shows for a moment. */
-function closed(text: string): string {
+export function closed(text: string): string {
 	let whole = text;
 	for (const mark of ["`", "**"]) {
 		if (whole.split(mark).length % 2 === 1) continue;

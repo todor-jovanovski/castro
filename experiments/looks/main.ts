@@ -15,8 +15,9 @@ import {
 	TuiAltScreen,
 	type TuiMouseEvent,
 	VStack,
+	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { beside, between, cut, type Piece, type Row, run, toText } from "./ink.ts";
+import { beside, between, cut, type Piece, type Row, run, type Side, sideAt, toText, wordsIn } from "./ink.ts";
 import { lamplight } from "./lamplight.ts";
 import { lamplightFirst } from "./lamplight-first.ts";
 import { COMMANDS, HOME, type Look, MODELS, type View } from "./look.ts";
@@ -57,13 +58,15 @@ const you = name ? name.charAt(0).toUpperCase() + name.slice(1) : undefined;
 
 const look = (): Look => LOOKS[at] as Look;
 
-/** What is copied of the page: its words, without the gutter with its marks and threads, and the end of your light. */
-const plain = (line: string) => line.replace(/^(?: ?[▌▎◆◇●│] | {3})/, "").replace(/ ?[▓▒░]+\s*$/, "");
+/** What is copied of the first version's page, whose lines do not say what in them is a mark: all but its gutter. */
+const plain = (line: string) => line.replace(/^(?: ?[▎◆◇●│] | {3})/, "");
 
 const tui = new TuiAltScreen(terminal, false, undefined, {
 	copyOnSelect: true,
 	copySelection: async (text) => {
-		const copied = text.split("\n").map(plain).join("\n");
+		const lines = look() === lamplightFirst ? text.split("\n").map(plain) : text.split("\n");
+		// A line with nothing but marks leaves an empty one.
+		const copied = lines.join("\n").replace(/\n{3,}/g, "\n\n");
 		terminal.write(`\x1b]52;c;${Buffer.from(copied).toString("base64")}\x07`);
 		return true;
 	},
@@ -140,6 +143,9 @@ function choose(row: number): void {
 	picking = undefined;
 }
 
+/** The side of a change that a selection began on, and so stays on. */
+let side: Side = "is";
+
 /** A part of the screen drawn by the look, whose rows know what a click on them does. */
 class Part {
 	#rows: Row[] = [];
@@ -154,7 +160,18 @@ class Part {
 		return this.#rows.map((row) => toText(cut(row.line, width), mode));
 	}
 
+	get height(): number {
+		return this.#rows.length;
+	}
+
+	/** From where to where the words of a row go. */
+	words(row: number): { from: number; to: number } | undefined {
+		const line = this.#rows[row]?.line;
+		return line && wordsIn(line, side);
+	}
+
 	handleMouse(event: TuiMouseEvent) {
+		if (event.type === "press") side = sideAt(this.#rows[event.y]?.line ?? [], event.x);
 		if (event.type === "move" && this === page) {
 			pointer = { column: event.x, line: event.y, at: performance.now() };
 			wake();
@@ -219,6 +236,33 @@ function go(index: number): void {
 const page = new Part((view) => (reading ? look().sheet(view) : look().page(view)));
 const dock = new Part((view) => look().dock(view));
 const scroll = new ScrollView(page, { follow: "end", primary: true, scrollbar: "auto" });
+
+interface Selection {
+	start: { row: number; scrollView?: ScrollView };
+}
+interface Selecting {
+	getSelectionBounds: () => Selection | undefined;
+	getSelectionColumns: (
+		line: string,
+		row: number,
+		selection: Selection,
+		from?: number,
+		to?: number,
+	) => { start: number; end: number };
+}
+
+/** A selection takes words alone: what it shows and what it copies both go by the columns this gives for a line. */
+function selectWords(screen: Selecting): void {
+	const columnsOf = screen.getSelectionColumns.bind(screen);
+	screen.getSelectionColumns = (line, row, selection, from = 0, to = visibleWidth(line)) => {
+		// Rows count from the top of the screen as it is drawn, and in the page from its first line as it is copied.
+		const start = screen.getSelectionBounds()?.start ?? selection.start;
+		const at = row - selection.start.row + start.row;
+		const words = start.scrollView ? page.words(at) : dock.words(at - (terminal.rows - dock.height));
+		return columnsOf(line, row, selection, Math.max(from, words?.from ?? 0), Math.min(to, words?.to ?? to));
+	};
+}
+selectWords(tui as unknown as Selecting);
 
 /** Opens the page with the look's language, or goes back to the session. */
 function read(open: boolean): void {

@@ -1,18 +1,22 @@
 // Lamplight: there is one light, and it is where you should look. Everything stands in one column with a mark in the
-// gutter before it, and what belongs to a mark hangs on a thread of its light. What you say is lit, what waits for you
-// burns amber, and what is over goes dark but stays where it was.
+// gutter before it, and what belongs to a mark hangs on a thread of its light; only a change has two sides, where both
+// fit. What you say is lit, what waits for you burns amber, and what is over goes dark but stays where it was.
 import type { Color } from "@earendil-works/pi-tui";
+import { changeLines } from "./change.ts";
 import {
 	between,
 	blank,
 	blocksOf,
+	closed,
 	code,
 	comingOut,
 	cut,
 	filled,
 	inLight,
 	type Line,
+	mark,
 	type Row,
+	type Run,
 	ramp,
 	row,
 	run,
@@ -26,17 +30,32 @@ import { lampColor } from "./lamp.ts";
 import { lampInBox, landing, leaving } from "./landing.ts";
 import { activity, did, doing, fuel, HOME, type Look, MODELS, many, type View } from "./look.ts";
 import { breath } from "./motion.ts";
-import { type Diff, type Entry, lasted, partsOf, type Step, type Thought, type Turn } from "./session.ts";
-import { mixed } from "./tones.ts";
+import {
+	type Diff,
+	type Entry,
+	lasted,
+	partsOf,
+	type Step,
+	type Thought,
+	type ThoughtPart,
+	type Turn,
+} from "./session.ts";
+import { mixed, type Tones } from "./tones.ts";
 
 /** The widest a line of prose gets, so the eye finds the next one. */
 const MEASURE = 96;
 /** How many lines of a thought are lit while it is thought. */
 const LANTERN = 3;
 const DIFF_LINES = 12;
+const FILE_LINES = 5;
 
-const marked = (mark: Line, line: Line): Line => [run(" "), ...mark, run(" "), ...line];
-const under = (line: Line, more = 0): Line => [run(" ".repeat(3 + more)), ...line];
+const marked = (sign: Line, line: Line): Line => [
+	mark(" "),
+	...sign.map((one): Run => ({ ...one, mark: true })),
+	mark(" "),
+	...line,
+];
+const under = (line: Line, more = 0): Line => [mark(" ".repeat(3 + more)), ...line];
 const measure = (view: View): number => Math.max(20, Math.min(view.width - 5, MEASURE));
 
 /** A mark that flashes in a color as something ends, and goes dark. */
@@ -51,95 +70,96 @@ function you(view: View, turn: Turn): Row[] {
 	const bar = ramp(tones.text, tones.accent)(arrived);
 	const light = (share: number) => mixed(tones.ground, tones.accent, share * (1 + 1.2 * (1 - arrived)));
 	const lines = wrapped([run(turn.prompt, tones.text)], measure(view));
-	const barred = lines.map((line) => [run("▌", bar), run(" "), ...line]);
-	return inLight(barred, light, 0.3, 0.16).map((line) => row(cut([run(" "), ...line], view.width, "")));
+	const barred = lines.map((line) => [mark("▌", bar), mark(" "), ...line]);
+	return inLight(barred, light, 0.3, 0.16).map((line) => row(cut([mark(" "), ...line], view.width, "")));
 }
 
-/** Lines that belong to the mark above them hang on its light, which falls down the gutter and runs out. */
-function hanging(lines: Line[], color: (share: number) => Color): Line[] {
+/** Lines that belong to the mark above them hang on its light, which falls down the gutter and runs out; a knot in the
+ * thread takes the place of a piece of it. */
+function hanging(lines: Line[], color: (share: number) => Color, knots = new Map<number, string>()): Line[] {
 	const last = Math.max(1, lines.length - 1);
-	return lines.map((line, index) => [run(" "), run("│", color(index / last)), run(" "), ...line]);
+	return lines.map((line, index) => [mark(" "), mark(knots.get(index) ?? "│ ", color(index / last)), ...line]);
 }
+
+/** The thread of what goes on, where the light is at the newest line. */
+const burning = (tones: Tones) => ramp(tones.line, mixed(tones.line, tones.works, 0.7));
 
 const slanted = (line: Line): Line => line.map((one) => ({ ...one, italic: true }));
 
-function thought(view: View, entry: Thought): Row[] {
-	const { tones, motion, now } = view;
+/** The notes of a thought as far as it is written; a title still being written is one already. */
+const notesOf = (entry: Thought): ThoughtPart[] =>
+	partsOf(closed(entry.text.slice(0, entry.shown).replace(/\*+$/, "")));
+
+/** A thought in full: under each of its notes how long it took, on the thread, which is its time. */
+function opened(view: View, entry: Thought, notes: ThoughtPart[]): Row[] {
+	const { tones, session } = view;
 	const live = entry.end === undefined;
-	const parts = partsOf(entry.text.slice(0, entry.shown));
+	const pace = ((entry.end ?? session.time) - entry.start) / Math.max(1, entry.shown);
+	const lines: Line[] = [];
+	const knots = new Map<number, string>();
+	notes.forEach((note, index) => {
+		const next = notes[index + 1];
+		if (index > 0) lines.push([]);
+		if (note.named) lines.push([run(note.title, tones.soft, { bold: true })]);
+		const text = note.text ? wrapped(words(note.text, tones.muted, tones, tones.soft), measure(view)) : [];
+		lines.push(...(live && !next ? comingOut(text, tones.line) : text).map(slanted));
+		if (notes.length === 1) return;
+		knots.set(lines.length, next ? "├╴" : "╰╴");
+		lines.push([mark(lasted(((next?.from ?? entry.shown) - note.from) * pace), tones.faint)]);
+	});
+	const falls = live ? burning(tones) : ramp(tones.faint, tones.line);
+	return hanging(lines, falls, knots).map((line) => row(line));
+}
+
+function thought(view: View, entry: Thought): Row[] {
+	const { tones, motion, session, now } = view;
+	const live = entry.end === undefined;
+	const open = view.isOpen(entry);
+	const notes = notesOf(entry);
 	const act = () => view.toggle(entry);
-	const said = parts.map((part) => part.text).join(" ");
+	const said = notes.map((note) => note.text).join(" ");
 	const lit = Math.round(motion.glide(`lantern:${entry.id}`, live ? LANTERN : 0, 260));
 	const tail = wrapped(words(said, tones.soft, tones, tones.soft), measure(view)).slice(-LANTERN);
 	if (live) {
-		const title = parts.at(-1)?.named ? (parts.at(-1)?.title ?? "") : "Thinking";
-		const mark = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * breath(now)));
+		const last = notes.at(-1);
+		const title = last?.named && !open ? last.title : "Thinking";
+		const flame = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * breath(now)));
+		const head = shimmering(title, now, tones.muted, tones.text);
+		if (open) {
+			head.push(run(`  ${lasted(session.time - entry.start)}`, tones.faint));
+			return [row(marked([flame], head), act), ...opened(view, entry, notes)];
+		}
 		const inks = [tones.soft, tones.muted, tones.faint];
 		const lantern = comingOut(tail, tones.line).map((line, index) => {
 			const ink = inks[tail.length - 1 - index] ?? tones.faint;
 			return slanted(index === tail.length - 1 ? line : line.map((one) => ({ ...one, fg: ink })));
 		});
-		// The light is where the thought is, so it is brightest at the last line.
-		return [
-			row(marked([mark], shimmering(title, now, tones.muted, tones.text)), act),
-			...hanging(lantern, ramp(tones.line, mixed(tones.line, tones.works, 0.7))).map((line) => row(line, act)),
-		];
+		return [row(marked([flame], head), act), ...hanging(lantern, burning(tones)).map((line) => row(line, act))];
 	}
-	const mark = run("◇", goneDark(view, `thought:${entry.id}`, live, tones.works, tones.faint));
-	const named = parts.findLast((part) => part.named);
-	const gist = named?.title ?? parts[0]?.title ?? "";
-	const open = view.isOpen(entry);
+	const ember = run("◇", goneDark(view, `thought:${entry.id}`, live, tones.works, tones.faint));
 	const head: Line = [run(`Thought for ${lasted((entry.end as number) - entry.start)}`, tones.muted)];
-	if (!open) head.push(run(`  ${gist}`, tones.faint, { italic: true }));
-	const rows = [row(cut(marked([mark], head), view.width - 2), act)];
-	if (open) {
-		const body: Line[] = [];
-		for (const part of parts) {
-			if (body.length > 0) body.push([]);
-			if (part.named) body.push([run(part.title, tones.soft, { bold: true })]);
-			body.push(...wrapped(words(part.text, tones.muted, tones, tones.soft), measure(view)).map(slanted));
-		}
-		rows.push(...hanging(body, ramp(tones.faint, tones.line)).map((line) => row(line)));
-	} else if (lit > 0) {
+	if (open) return [row(marked([ember], head), act), ...opened(view, entry, notes)];
+	const gist = notes.findLast((note) => note.named)?.title ?? notes[0]?.title ?? "";
+	head.push(run(`  ${gist}`, tones.faint, { italic: true }));
+	const rows = [row(cut(marked([ember], head), view.width - 2), act)];
+	if (lit > 0) {
 		for (const line of tail.slice(-lit))
 			rows.push(row(under(slanted(line.map((one) => ({ ...one, fg: tones.line }))))));
 	}
 	return rows;
 }
 
-function diffLines(view: View, diff: Diff[], most = 99): Line[] {
-	const { tones } = view;
-	const gone = mixed(tones.failed, tones.ground, 0.38);
-	const lines = diff.slice(0, most).map((line): Line => {
-		const number = String(line.number ?? "").padStart(3);
-		const plain = [run(line.text.replace(/\t/g, "  "), line.kind === "-" ? gone : tones.faint)];
-		const [sign, ink] =
-			line.kind === "+" ? ["+", tones.done] : line.kind === "-" ? ["−", tones.failed] : [" ", tones.faint];
-		return [
-			run(`${sign} `, ink),
-			run(`${number}  `, tones.faint),
-			...(line.kind === "+" ? code(line.text, tones) : plain),
-		];
-	});
-	return diff.length > most ? [...lines, more(view, diff.length - most)] : lines;
-}
-
-const more = (view: View, lines: number): Line => [run(`       ${lines} more lines  ⌃O`, view.tones.faint)];
-
 /** What a step shows below its line: what it changed, what it says or, once you open it, what it found. */
-function bodyOf(view: View, entry: Step): Line[] {
+function bodyOf(view: View, entry: Step, thread: (share: number) => Color): Line[] {
 	const { tones } = view;
 	const live = entry.end === undefined;
 	const open = view.isOpen(entry);
-	if (entry.diff) return diffLines(view, entry.diff, open ? 99 : DIFF_LINES);
+	const drawing = { tones, thread, room: view.width - 6 };
+	const all = Number.POSITIVE_INFINITY;
+	if (entry.diff) return changeLines(entry.diff, { ...drawing, most: open ? all : DIFF_LINES });
 	if (entry.tool === "write" && entry.content) {
-		const shown = open ? entry.content : entry.content.slice(0, 5);
-		const lines = diffLines(
-			view,
-			shown.map((text, index): Diff => ({ kind: "+", number: index + 1, text })),
-		);
-		const hidden = entry.content.length - shown.length;
-		return hidden > 0 ? [...lines, more(view, hidden)] : lines;
+		const written = entry.content.map((text, index): Diff => ({ kind: "+", number: index + 1, text }));
+		return changeLines(written, { ...drawing, most: open ? all : FILE_LINES });
 	}
 	if (entry.tool === "run") {
 		const said = entry.output.slice(0, entry.shown);
@@ -167,7 +187,7 @@ function step(view: View, entry: Step): Row[] {
 	const changes = entry.added !== undefined;
 	// What only looked around goes dark; a change lasts, so its mark stays lit, and so does that of what failed.
 	const rest = entry.failed ? tones.failed : changes ? mixed(tones.line, tones.done, 0.7) : tones.line;
-	const mark = live
+	const light = live
 		? run("●", ramp(tones.line, tones.works)(0.25 + 0.75 * breath(now, 1400)))
 		: run("●", goneDark(view, `step:${entry.id}`, live, entry.failed ? tones.failed : tones.done, rest));
 	const took = (live ? view.session.time : (entry.end as number)) - entry.start;
@@ -187,14 +207,17 @@ function step(view: View, entry: Step): Row[] {
 	if (!live && entry.tool === "run" && took > 900) head.push(run(`  ${lasted(took)}`, tones.faint));
 
 	const falls = live
-		? ramp(tones.line, mixed(tones.line, tones.works, 0.7))
+		? burning(tones)
 		: entry.failed
 			? ramp(mixed(tones.line, tones.failed, 0.8), mixed(tones.line, tones.failed, 0.25))
 			: changes
 				? ramp(mixed(tones.line, tones.done, 0.6), tones.line)
 				: ramp(tones.faint, tones.line);
-	const body = bodyOf(view, entry).map((line) => [run(" "), ...line]);
-	return [marked([mark], head), ...hanging(body, falls)].map((line) => row(cut(line, view.width - 1), act));
+	const body = bodyOf(view, entry, falls).map((line) => [mark(" "), ...line]);
+	// Beside each other, what is now hangs on the light between both sides, and what was stays in the dark.
+	const isBeside = body.some((line) => line.some((one) => one.mark === "between"));
+	const gutter = isBeside ? ramp(tones.line, mixed(tones.line, tones.ground, 0.4)) : falls;
+	return [marked([light], head), ...hanging(body, gutter)].map((line) => row(cut(line, view.width - 1), act));
 }
 
 function prose(view: View, text: string, live: boolean): Row[] {
@@ -266,15 +289,15 @@ function entryRows(view: View, entry: Entry): Row[] {
 				...(entry.steps > 0 ? [many(entry.steps, "step")] : []),
 				...(entry.files > 0 ? [many(entry.files, "file")] : []),
 			].join(" · ");
-			const line: Line = [run("─ ", tones.line), run(facts, tones.faint)];
+			const line: Line = [mark("─ ", tones.line), run(facts, tones.faint)];
 			if (entry.added) line.push(run(` +${entry.added}`, tones.done), run(` −${entry.removed}`, tones.failed));
 			line.push(run(" "));
 			// The rule runs out into the dark.
 			const rest = Math.max(0, Math.min(view.width - 3, MEASURE) - width(line));
 			const drawn = Math.round(rest * view.motion.settled(`end:${entry.id}`, entry.id, 500, true));
 			const fall = ramp(tones.line, tones.ground);
-			for (let at = 0; at < drawn; at += 4) line.push(run("─".repeat(Math.min(4, drawn - at)), fall(at / rest)));
-			return [row([run(" "), ...line])];
+			for (let at = 0; at < drawn; at += 4) line.push(mark("─".repeat(Math.min(4, drawn - at)), fall(at / rest)));
+			return [row([mark(" "), ...line])];
 		}
 	}
 }
@@ -395,7 +418,10 @@ function form(view: View): Row[] {
 		const question = asked.question;
 		if (!question) return [];
 		body.push(...wrapped([run(question.asks, tones.text, { bold: true })], inner).map((line) => row(line)), blank());
-		if (question.edit) body.push(...diffLines(view, question.edit.diff).map((line) => row(line)), blank());
+		if (question.edit) {
+			const thread = () => mixed(tones.line, tones.asks, 0.3);
+			body.push(...changeLines(question.edit.diff, { tones, thread, room: inner }).map((line) => row(line)), blank());
+		}
 		const first = body.length;
 		const beside = inner >= 96 && question.options.some((option) => option.sample);
 		const column = beside ? Math.floor(inner * 0.5) : inner;
@@ -685,6 +711,10 @@ function sheet(view: View): Row[] {
 		"One column",
 		"Everything has the same left edge, with a mark in the gutter before it. What belongs to a mark hangs on a thread of its light. No boxes, and what you copy is the words alone.",
 	);
+	rule(
+		"But for a change",
+		"Where both sides fit, what was stays in the dark and what is now hangs on the light beside it, each line next to the one it became. A selection stays on the side it began on.",
+	);
 	rule("Air by meaning", "Looking around stands close together. Words, changes and questions have a line of air.");
 	title("Marks");
 	point([run("▌", tones.accent)], "You", "What you said, and below it what you answered.");
@@ -694,6 +724,7 @@ function sheet(view: View): Row[] {
 		"Its last three lines lean, as thoughts do, and the thread burns at the newest. ⌃T reads all of it.",
 	);
 	point([run("◇", tones.faint)], "Thought", "One line once it is over: how long, and what it came to.");
+	point([run("├", tones.faint)], "Time", "Under each note of an opened thought stands how long it took.");
 	point(
 		[run("●", ramp(tones.line, tones.works)(breath(now, 1400)))],
 		"At work",

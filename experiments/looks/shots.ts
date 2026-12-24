@@ -38,7 +38,8 @@ for (const look of looks) {
 	);
 	const shot = async (name: string) => {
 		if (only.length > 0 && !wanted.delete(name)) return;
-		const path = join(out, `${look}-${theme.name === "dusk" ? "" : `${theme.name}-`}${name}.png`);
+		const at = cols === 110 && rows === 44 ? "" : `${cols}x${rows}-`;
+		const path = join(out, `${look}-${theme.name === "dusk" ? "" : `${theme.name}-`}${at}${name}.png`);
 		await painter.write(terminal.xterm, theme, path);
 		console.log(path);
 		if (only.length > 0 && wanted.size === 0) throw new Enough();
@@ -54,7 +55,11 @@ for (const look of looks) {
 		await key("\r");
 		await wait(3600);
 		await shot("2-thinking");
-		await wait(5200);
+		await key("\x14");
+		await wait(1600);
+		await shot("2-thinking-open");
+		await key("\x14");
+		await wait(3300);
 		await key("\x0e");
 		await wait(500);
 		await shot("3-steps");
