@@ -1,6 +1,6 @@
 // What a session knows of lessons (the spec's "Memory" and "Who writes memory"): the index of the accepted lessons,
 // general and the project's, fixed as the session starts for its memory section, the context files pi loaded, which a
-// preference may change, and the count of the proposals waiting, which the footer shows whichever session proposed them. It
+// preference may change, and the count of the proposals waiting, which the foot shows whichever session proposed them. It
 // lives at module level, as the session's task does, since pi rebuilds the extension runtime on /reload and as it
 // replaces the session.
 import { statSync } from "node:fs";

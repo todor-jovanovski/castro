@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -58,32 +58,32 @@ describe("background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Run it\r");
 			await agent.waitForScreen("Started it.", 30_000);
-			await agent.waitForScreen("▸ 1 in background ↓");
+			await agent.waitForScreen("▸ 1 in the background");
 			await eventually(() => openSessions(sandbox.home)[0]?.background === 1, "the record counting it");
 			expect(openSessions(sandbox.home)[0]?.state).toBe("idle");
 
 			// Down in the empty message editor shows it, with its output.
 			agent.write("\x1b[B");
-			await agent.waitForScreen("castro background");
+			await agent.waitForScreen("In the background");
 			await agent.waitForScreen("line one");
 			await agent.waitForScreen(/bg1 +running +\$ echo line one; sleep 2; echo finished-ok/);
 			agent.write("q");
 
 			// Its end reaches the agent as a message, which starts a turn.
-			await agent.waitForScreen("✓ bg1 exited with code 0", 30_000);
+			await agent.waitForScreen("● bg1 exited with code 0", 30_000);
 			await agent.waitForScreen("It finished.", 30_000);
-			expect(agent.screen()).not.toContain("in background ↓");
+			expect(agent.screen()).not.toContain("▸ 1 in the background");
 
 			// The key moves the command the agent waits on to the background, and the agent goes on.
 			agent.write("Run another\r");
 			await agent.waitForScreen("fg-before", 30_000);
 			agent.write(MOVE_TO_BACKGROUND);
-			await agent.waitForScreen("The user moved this command to the background as bg2", 10_000);
+			await agent.waitForScreen("moved to the background as bg2", 10_000);
 			await agent.waitForScreen("Moved it.");
-			await agent.waitForScreen("✓ bg2 exited with code 0", 30_000);
+			await agent.waitForScreen("● bg2 exited with code 0", 30_000);
 			await agent.waitForScreen("The moved one finished.", 30_000);
 
 			// One you stop tells the agent without starting a turn.
@@ -97,7 +97,7 @@ describe("background commands", () => {
 			agent.write("s");
 			await agent.waitForScreen("Stopped bg3", 10_000);
 			agent.write("q");
-			await agent.waitForScreen("■ bg3 stopped by the user", 10_000);
+			await agent.waitForScreen("● bg3 stopped by the user", 10_000);
 			expect(alive(shell)).toBe(false);
 
 			agent.write("\x04");
@@ -119,7 +119,7 @@ describe("background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Run it\r");
 			await agent.waitForScreen("Started it.", 30_000);
 			await eventually(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", "the pid file");

@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel } from "./scripted-model.ts";
@@ -36,7 +36,7 @@ describe("session history", () => {
 		]);
 		const earlier = sandbox.startTerminal(first.args, { env: first.env });
 		try {
-			await earlier.waitForScreen("ctx", STARTUP_MS);
+			await earlier.waitForScreen(AGENT_READY, STARTUP_MS);
 			earlier.write("Deploy it now\r");
 			await earlier.waitForScreen("Gave up for today.", 30_000);
 			earlier.write("\x04");
@@ -51,7 +51,7 @@ describe("session history", () => {
 		]);
 		const later = sandbox.startTerminal(second.args, { env: second.env });
 		try {
-			await later.waitForScreen("ctx", STARTUP_MS);
+			await later.waitForScreen(AGENT_READY, STARTUP_MS);
 			later.write("Why did the deploy fail?\r");
 			await later.waitForScreen("It failed at the capacitor before.", 30_000);
 			const [found] = historyResults(sandbox);
@@ -59,13 +59,13 @@ describe("session history", () => {
 			expect(found).toMatch(/\(output, [^)]+\): ECONNRESET at the flux capacitor/);
 
 			later.write("/history flux\r");
-			await later.waitForScreen("castro history", 10_000);
-			await later.waitForScreen(/▌ output +ECONNRESET at the flux capacitor/, 30_000);
+			await later.waitForScreen("╭─ History", 10_000);
+			await later.waitForScreen(/❯ output +ECONNRESET at the flux capacitor/, 30_000);
 			await later.waitForScreen(/call +bash: echo 'ECONNRESET at the flux capacitor'/, 10_000);
 			later.write("\r");
 			// The earlier session, resumed in this agent, in place of the one searching.
 			const deadline = Date.now() + 30_000;
-			while (later.screen().includes("castro history") || later.screen().includes("It failed at the capacitor")) {
+			while (later.screen().includes("╭─ History") || later.screen().includes("It failed at the capacitor")) {
 				if (Date.now() > deadline) throw new Error(`/history did not resume the session:\n${later.screen()}`);
 				await new Promise((resolve) => setTimeout(resolve, 100));
 			}

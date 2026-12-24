@@ -20,6 +20,7 @@ import { type BackgroundCommand, BackgroundCommands, type CommandSpec } from "..
 import { describeCommand, lastLines, plainOutput } from "../background/describe.ts";
 import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../history/entries.ts";
 import { agentActionKeys } from "./agent-keys.ts";
+import { offerBackground } from "./look/look.ts";
 
 let commands: BackgroundCommands | undefined;
 
@@ -170,10 +171,7 @@ export async function runCommand(
 			void foreground.done.then(ended, ended);
 			const key = moveKey();
 			if (ctx.mode === "tui" && key) {
-				hint = setTimeout(
-					() => ctx.ui.setWorkingMessage(`Working (${key} moves the command to the background)`),
-					HINT_AFTER_MS,
-				);
+				hint = setTimeout(() => offerBackground(key), HINT_AFTER_MS);
 			}
 			return foreground.done;
 		},
@@ -193,7 +191,7 @@ export async function runCommand(
 		return text(said, { output: said, truncated: false, exit_code: 0, wall_time_seconds: 0 });
 	} finally {
 		clearTimeout(hint);
-		if (hint && !backgroundCommands().hasForeground()) ctx.ui.setWorkingMessage();
+		if (hint && !backgroundCommands().hasForeground()) offerBackground(undefined);
 	}
 }
 

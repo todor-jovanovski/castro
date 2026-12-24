@@ -1,12 +1,11 @@
-// The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused,
-// the status line, what you send from the editor, the editor tools, edit, write and read through the editor server
-// (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. In Casterm it hears where
-// you are from Casterm, and elsewhere from the editor server (ADR-0020). Either connection lives at module level, so it
-// outlives the extension runtime pi rebuilds on /reload and when it replaces the session; each runtime takes over its
-// events.
+// The agent's side of the editor (the spec's "Agent and editor"): the location line your messages carry, unfocused, the
+// place in the editor that the foot shows, what you send from the editor, the editor tools, edit, write and read through
+// the editor server (ADR-0006), file links, and making the agent you message its herdr workspace's last agent. In
+// Casterm it hears where you are from Casterm, and elsewhere from the editor server (ADR-0020). Either connection lives
+// at module level, so it outlives the extension runtime pi rebuilds on /reload and when it replaces the session; each
+// runtime takes over its events.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { CastermApi, castermPlace } from "../casterm/api.ts";
 import { followLocation } from "../casterm/editor.ts";
 import { castermLanguages } from "../casterm/languages.ts";
@@ -24,7 +23,6 @@ import { debugInterface, receiveDebugEvent } from "./debug.ts";
 import { EditorLink, type SentFromEditor } from "./editor-link.ts";
 import { editorServerLanguages, registerEditorTools } from "./editor-tools.ts";
 import { registerFileTools } from "./file-tools.ts";
-import { registerLinkRenderers } from "./link-renderers.ts";
 import { PathResolver } from "./links.ts";
 import {
 	currentLine,
@@ -34,15 +32,16 @@ import {
 	statusText,
 	trailingLocationLine,
 } from "./location-line.ts";
+import { Noted } from "./look/noted.ts";
 import { registerMarkdown } from "./markdown.ts";
 import { answerFromEditor } from "./proposed-edit-files.ts";
 import { sentText } from "./sent.ts";
+import { EDITOR_STATUS } from "./statuses.ts";
 
 /** The custom message a prompt template's location line rides on, since its arguments run to its end. */
 const LOCATION_MESSAGE = "castro-location";
 /** The session entries that keep whether the session is unfocused. */
 const UNFOCUSED_ENTRY = "castro-unfocused";
-const STATUS = "castro-editor";
 
 /** The rule that tells the model what the location line is, in the cached part of the system prompt. */
 export const LOCATION_GUIDELINE = `A user message may end with a line starting "${LOCATION_PREFIX}", which Castro adds to say where the user is in their editor: the file, line and column, the word under the cursor or the selection, and the file's errors. It holds until the next such line; "${LOCATION_PREFIX}closed", "${LOCATION_PREFIX}no file open" and "${LOCATION_PREFIX}not shared" mean there is no location to go by. Read the code it points at when the message is about it.`;
@@ -134,8 +133,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 	const refreshStatus = () => {
 		const { ui } = runtime;
 		if (!ui) return;
-		const text = statusText(shared.state, unfocused, runtime.cwd);
-		ui.setStatus(STATUS, text && ui.theme.fg(unfocused ? "warning" : "dim", text));
+		ui.setStatus(EDITOR_STATUS, statusText(shared.state, unfocused, runtime.cwd));
 	};
 
 	/** Puts what you sent from the editor into your next message, at the cursor of pi's editor. */
@@ -166,7 +164,6 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 		() => runtime.cwd,
 		resolver,
 	);
-	registerLinkRenderers(pi, resolver);
 
 	registerAgentKeys(pi, {
 		"toggle-unfocused": () => {
@@ -180,7 +177,8 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 
 	pi.registerMessageRenderer(
 		LOCATION_MESSAGE,
-		(message, _options, theme) => new Text(theme.fg("dim", textOf(message.content)), 1, 0),
+		(message) =>
+			new Noted({ sign: "·", name: "In the editor", says: textOf(message.content).slice(LOCATION_PREFIX.length) }),
 	);
 
 	pi.on("session_start", (_event, ctx) => {
@@ -207,7 +205,7 @@ export function agentAndEditor(pi: ExtensionAPI): void {
 
 	pi.on("session_shutdown", async (event) => {
 		if (shared.runtime === runtime) {
-			runtime.ui?.setStatus(STATUS, undefined);
+			runtime.ui?.setStatus(EDITOR_STATUS, undefined);
 			shared.runtime = undefined;
 		}
 		if (event.reason !== "quit") return;

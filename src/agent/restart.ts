@@ -10,6 +10,7 @@ import {
 	type ExtensionContext,
 	parseArgs,
 } from "@earendil-works/pi-coding-agent";
+import { thisBuild } from "../cli/version.ts";
 import { keepPaneForRestart } from "../herdr/agent-reporting.ts";
 import { log } from "../log.ts";
 import { type InstallLayout, installLayout, readCurrent } from "../setup/install-layout.ts";
@@ -24,17 +25,21 @@ const CURRENT_SETTLE_MS = 100;
 
 /** Carries the command line castro was first started with through restarts, since a restart leaves some of it out. */
 const STARTED_WITH = "CASTRO_STARTED_WITH";
+/** Tells the castro a restart starts which one it takes the place of, by its build. */
+const RESTARTED_FROM = "CASTRO_RESTARTED_FROM";
 
 let piArgs: readonly string[] = [];
+let restartedFrom: string | undefined;
 
 /**
  * The command line castro was started with: the one it was given, or, in a castro a restart started, the one the castro
- * before it was started with, which the restart passed on. It takes the restart's variable out of env, so the commands
- * you and the agent run never see it.
+ * before it was started with, which the restart passed on. It takes the restart's variables out of env, so the commands
+ * you and the agent run never see them.
  */
 export function startedWith(args: readonly string[], env: NodeJS.ProcessEnv): string[] {
 	const passed = env[STARTED_WITH];
 	delete env[STARTED_WITH];
+	delete env[RESTARTED_FROM];
 	if (passed === undefined) return [...args];
 	try {
 		const parsed: unknown = JSON.parse(passed);
@@ -43,13 +48,14 @@ export function startedWith(args: readonly string[], env: NodeJS.ProcessEnv): st
 	return [...args];
 }
 
-/** The environment a restart starts castro with: the one castro was started with, and its command line. */
+/** The environment a restart starts castro with: the one castro was started with, its command line and its build. */
 export function restartEnvironment(environment: NodeJS.ProcessEnv, started: readonly string[]): NodeJS.ProcessEnv {
-	return { ...environment, [STARTED_WITH]: JSON.stringify(started) };
+	return { ...environment, [STARTED_WITH]: JSON.stringify(started), [RESTARTED_FROM]: thisBuild() };
 }
 
-/** Keeps the command line castro was started with, which a restart starts it again with. */
+/** Keeps the command line castro was started with, which a restart starts it again with, and what it restarted from. */
 export function rememberPiArgs(args: readonly string[]): void {
+	restartedFrom = process.env[RESTARTED_FROM];
 	piArgs = startedWith(args, process.env);
 }
 
@@ -294,7 +300,19 @@ function currentVersionNotice(pi: ExtensionAPI): void {
 	});
 }
 
+/** Says which version an agent runs now that it was restarted, and which it ran before where that was another. */
+function restartNotice(pi: ExtensionAPI): void {
+	pi.on("session_start", (_event, ctx) => {
+		const from = restartedFrom;
+		restartedFrom = undefined;
+		if (from === undefined || ctx.mode !== "tui") return;
+		const build = thisBuild();
+		ctx.ui.notify(`Restarted on Castro ${build}${from === build ? "" : `, from ${from}`}`, "info");
+	});
+}
+
 export function restartCommands(pi: ExtensionAPI): void {
+	restartNotice(pi);
 	currentVersionNotice(pi);
 	pi.registerCommand("restart", {
 		description: "Restart Castro on its current version, continuing this session",

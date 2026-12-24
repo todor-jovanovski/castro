@@ -4,7 +4,6 @@
 import { homedir } from "node:os";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { ensureProjectDir, projectLabel } from "../editor/workspace.ts";
 import type { AfterRunQuestion } from "../handoffs/after-run.ts";
 import { quitsForGood } from "../herdr/agent-reporting.ts";
@@ -30,8 +29,9 @@ import { type ActionDone, TaskView } from "../tasks/task-view.ts";
 import { listTasks, type Task, taskFile, tasksDir } from "../tasks/tasks.ts";
 import { askAfterRun } from "./handoff.ts";
 import { lessonQueue } from "./lesson-session.ts";
+import { Noted } from "./look/noted.ts";
 import { openInWorkspaceEditor } from "./open-in-editor.ts";
-import { OVERLAY, overlayHeight, paintOf, showOwnOverlay, watchFolder } from "./own-overlays.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import {
 	BRANCH_MESSAGE,
 	finishTask,
@@ -127,14 +127,14 @@ async function finishWithDialog(
 				lessons,
 				plan,
 				restore,
-				paint: () => paintOf(ctx),
+				paint: sheetPaint,
 				requestRender: () => tui.requestRender(),
 				done,
-				height: () => overlayHeight(tui.terminal.rows, 12),
+				height: () => sheetHeight(tui.terminal.rows, 12),
 			});
 			signal?.addEventListener("abort", () => done("aside"), { once: true });
 			return view;
-		}, OVERLAY);
+		}, SHEET);
 	// Opened after the agent finished it, the dialog asks you something, so the session shows as waiting meanwhile.
 	const choices = byAgent ? await show() : await showOwnOverlay(show);
 	if (choices === "aside") return view?.state() ?? restore;
@@ -236,22 +236,25 @@ async function showTasks(ctx: ExtensionCommandContext): Promise<void> {
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
-				new TaskView({
-					source: {
-						tasks: () => listTasks(project),
-						current: () => taskSession.current()?.id,
-						sessionsOn: (task) =>
-							openSessions().filter((record) => record.task?.id === task.id && record.pid !== process.pid).length,
-						watch: (changed) => watchFolder(tasksDir(project), changed),
-					},
-					actions: taskActions(ctx, after),
-					project: projectLabel(project),
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					close: () => done(),
-					height: () => overlayHeight(tui.terminal.rows, 10),
-				}),
-			OVERLAY,
+				rising(
+					tui,
+					new TaskView({
+						source: {
+							tasks: () => listTasks(project),
+							current: () => taskSession.current()?.id,
+							sessionsOn: (task) =>
+								openSessions().filter((record) => record.task?.id === task.id && record.pid !== process.pid).length,
+							watch: (changed) => watchFolder(tasksDir(project), changed),
+						},
+						actions: taskActions(ctx, after),
+						project: projectLabel(project),
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						close: () => done(),
+						height: () => sheetHeight(tui.terminal.rows, 10),
+					}),
+				),
+			SHEET,
 		),
 	);
 	await after.run?.().catch((error: Error) => ctx.ui.notify(error.message, "error"));
@@ -316,30 +319,33 @@ async function showIdeas(ctx: ExtensionCommandContext): Promise<void> {
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
-				new IdeaView({
-					source: {
-						ideas: () => [
-							...(project ? listIdeas(ideasDir(project)) : []),
-							...listIdeas(generalIdeasDir(homedir()), true),
-						],
-						watch: (changed) => {
-							const stops = [
-								...(project ? [watchFolder(ideasDir(project), changed)] : []),
-								watchFolder(generalIdeasDir(homedir()), changed),
-							];
-							return () => {
-								for (const stop of stops) stop();
-							};
+				rising(
+					tui,
+					new IdeaView({
+						source: {
+							ideas: () => [
+								...(project ? listIdeas(ideasDir(project)) : []),
+								...listIdeas(generalIdeasDir(homedir()), true),
+							],
+							watch: (changed) => {
+								const stops = [
+									...(project ? [watchFolder(ideasDir(project), changed)] : []),
+									watchFolder(generalIdeasDir(homedir()), changed),
+								];
+								return () => {
+									for (const stop of stops) stop();
+								};
+							},
 						},
-					},
-					actions: ideaActions(ctx, after),
-					project: project && projectLabel(project),
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					close: () => done(),
-					height: () => overlayHeight(tui.terminal.rows, 10),
-				}),
-			OVERLAY,
+						actions: ideaActions(ctx, after),
+						project: project && projectLabel(project),
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						close: () => done(),
+						height: () => sheetHeight(tui.terminal.rows, 10),
+					}),
+				),
+			SHEET,
 		),
 	);
 	await after.run?.().catch((error: Error) => ctx.ui.notify(error.message, "error"));
@@ -355,18 +361,18 @@ export function tasksInterface(pi: ExtensionAPI): void {
 	});
 	registerTaskTools(pi);
 
-	pi.registerMessageRenderer<TaskMessageDetails>(TASK_MESSAGE, (message, options, theme) => {
+	pi.registerMessageRenderer<TaskMessageDetails>(TASK_MESSAGE, (message, options) => {
 		const label = message.details?.label;
-		const head = label
-			? `${theme.fg("accent", "◆")} ${theme.fg("muted", "task")} ${theme.fg("accent", label)}`
-			: `${theme.fg("accent", "◆")} ${theme.fg("muted", textOf(message.content).split("\n")[0] ?? "")}`;
-		const body = options.expanded ? `\n${theme.fg("dim", textOf(message.content))}` : "";
-		return new Text(`${head}${body}`, 1, 0);
+		const text = textOf(message.content);
+		return new Noted({
+			name: label ? `Task ${label}` : (text.split("\n")[0] ?? ""),
+			text,
+			isOpen: options.expanded,
+		});
 	});
 	pi.registerMessageRenderer(
 		BRANCH_MESSAGE,
-		(message, _options, theme) =>
-			new Text(`${theme.fg("warning", "◆")} ${theme.fg("muted", textOf(message.content))}`, 1, 0),
+		(message) => new Noted({ sign: "●", ink: "asks", name: textOf(message.content) }),
 	);
 
 	pi.on("session_start", async (event, ctx) => {

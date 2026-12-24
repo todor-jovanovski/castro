@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
 import { settingsFile } from "../../src/settings.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { addLogin, answers, sessions } from "./account-sessions.ts";
 import { test } from "./fixtures.ts";
 import { type ScriptStep, scriptedModel } from "./scripted-model.ts";
@@ -48,23 +48,23 @@ describe("the limit prompt", () => {
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Do the work\r");
 			await agent.waitForScreen("castro-test hit its 5-hour limit, which resets at", 30_000);
 			await agent.waitForScreen("Pick a model to carry the work on with.");
 			// The spent account's model says so, and the same model on the other account is the one selected.
-			await agent.waitForScreen(/ {2}✓ scripted .* castro-test +Castro test API key · limit reached/);
-			await agent.waitForScreen(/→ {3}scripted .* castro-test-2 +Castro test API key/);
-			await agent.waitForScreen("to leave the session stopped");
+			await agent.waitForScreen(/ {2}scripted .* castro-test +Castro test API key +this session's.* limit reached/);
+			await agent.waitForScreen(/❯ scripted .* castro-test-2 +Castro test API key/);
+			await agent.waitForScreen("esc leave the session stopped");
 			// The orchestrator and herdr see a session that waits on you, with what it asks.
 			await eventually(() => {
 				const record = openSessions(sandbox.home)[0];
 				return record?.state === "waiting" && record.detail?.includes("5-hour limit") === true;
 			}, "the record waiting on the limit");
 			agent.write("\r");
-			await agent.waitForScreen("◆ carries the work on with castro-test-2, after castro-test hit its 5-hour limit");
+			await agent.waitForScreen("◆ Carries the work on  with castro-test-2, after castro-test hit its 5-hour limit");
 			await agent.waitForScreen("Carried on.", 30_000);
-			await agent.waitForScreen("castro-test-2 scripted");
+			await agent.waitForScreen("scripted castro-test-2");
 		} finally {
 			agent.dispose();
 		}
@@ -95,7 +95,7 @@ describe("the limit prompt", () => {
 		addLogin(sandbox.agentDir, "castro-test-2", "work");
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Sleep\r");
 			await agent.waitForScreen("sleep 3", 30_000);
 			agent.write("\x0c");
@@ -118,13 +118,13 @@ describe("the limit prompt", () => {
 		const model = scriptedModel(sandbox, [fiveHourLimit(), { text: "Asked again." }, { text: "Hello again." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Hello\r");
 			await agent.waitForScreen("Pick a model to carry the work on with.", 30_000);
 			agent.write("\x1b");
 			// Typed only once the picker is gone, so the terminal does not read Esc and the next key as one.
 			await eventually(() => !agent.screen().includes("Pick a model"), "the picker closing");
-			expect(agent.screen()).toMatch(/Error: castro-test hit its 5-hour limit, which resets at/);
+			expect(agent.screen()).toMatch(/● castro-test hit its 5-hour limit, which resets at/);
 			expect(agent.screen()).not.toContain("Retrying");
 			expect(answers(sandbox.agentDir)).toHaveLength(1);
 			// The next message is yours to send, as before.
@@ -157,7 +157,7 @@ describe("the limit prompt", () => {
 			await agent.waitForScreen("Pick a model to carry the work on with.", 30_000);
 			agent.write("\r");
 			await agent.waitForScreen("Read the rest.", 30_000);
-			await agent.waitForScreen("castro-test-2 scripted");
+			await agent.waitForScreen("scripted castro-test-2");
 		} finally {
 			agent.dispose();
 		}

@@ -1,10 +1,10 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { Paint, palette } from "../tui/palette.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 import { type FinishChoices, FinishView } from "./finish-view.ts";
 import type { Lesson } from "./lessons.ts";
 
-const paint = new Paint(palette("dark"), "truecolor");
+const paint = new Paint(tonesOf({}), "truecolor");
 
 function proposal(id: string): Lesson {
 	return {
@@ -53,14 +53,14 @@ describe("finishing a task", () => {
 		expect(shown.join("\n")).toContain("Lessons it proposed");
 		expect(shown.join("\n")).toMatch(/↓ \d+ more/);
 		expect(shown.join("\n")).not.toMatch(/↑ \d+ more/);
-		expect(shown.at(-2)).toContain("enter finish");
+		expect(shown.at(-1)).toContain("↵ finish");
 		for (let step = 0; step < 12; step++) view.handleInput("\x1b[B");
 		shown = screen();
 		expect(shown).toHaveLength(16);
-		expect(shown.join("\n")).toContain("[x] branch feat/login");
+		expect(shown.join("\n")).toContain("● branch feat/login");
 		expect(shown.join("\n")).toMatch(/↑ \d+ more/);
 		expect(shown.join("\n")).not.toMatch(/↓ \d+ more/);
-		expect(shown.at(-2)).toContain("enter finish");
+		expect(shown.at(-1)).toContain("↵ finish");
 		view.handleInput("\x1b[A");
 		shown = screen();
 		expect(shown.join("\n")).toMatch(/Title of p11 +‹ later ›/);
@@ -157,9 +157,8 @@ describe("finishing a task", () => {
 		await new Promise((resolve) => setImmediate(resolve));
 		const screen = again.render(100).map(stripTerminalSequences).join("\n");
 		expect(screen).toMatch(/Title of one +‹ accept ›/);
-		expect(screen).toContain("[ ] branch feat/login");
-		expect(screen).toContain("[x] worktree /repo-login");
-		expect(screen).toMatch(/▌ +\[x\] worktree/);
+		expect(screen).toContain("○ branch feat/login");
+		expect(screen).toContain("❯ ● worktree /repo-login");
 		again.dispose();
 
 		// Set aside before its plan was known, it keeps the plan's own ticks.
@@ -169,7 +168,7 @@ describe("finishing a task", () => {
 		expect(unknown.ticked).toBeUndefined();
 		const fresh = new FinishView({ ...options, plan: plan(), restore: unknown });
 		await new Promise((resolve) => setImmediate(resolve));
-		expect(fresh.render(100).map(stripTerminalSequences).join("\n")).toContain("[x] branch feat/login");
+		expect(fresh.render(100).map(stripTerminalSequences).join("\n")).toContain("● branch feat/login");
 		fresh.dispose();
 	});
 });

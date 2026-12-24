@@ -25,7 +25,7 @@ import { homePath } from "../tui/home-path.ts";
 import { lessonQueue, lessonSession } from "./lesson-session.ts";
 import { lessonTool } from "./lesson-tool.ts";
 import { openInWorkspaceEditor } from "./open-in-editor.ts";
-import { OVERLAY, overlayHeight, paintOf, showOwnOverlay, watchFolder } from "./own-overlays.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import { taskSession } from "./task-session.ts";
 
 function lessonActions(ctx: ExtensionContext, stores: LessonStores, after: { run?: () => Promise<void> }) {
@@ -77,27 +77,30 @@ async function showLessons(ctx: ExtensionCommandContext, project: string): Promi
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
-				new LessonView({
-					source: {
-						lessons: () => allLessons(stores),
-						watch: (changed) => {
-							const stops = [watchFolder(stores.general, changed), watchFolder(stores.project, changed)];
-							return () => {
-								for (const stop of stops) stop();
-							};
+				rising(
+					tui,
+					new LessonView({
+						source: {
+							lessons: () => allLessons(stores),
+							watch: (changed) => {
+								const stops = [watchFolder(stores.general, changed), watchFolder(stores.project, changed)];
+								return () => {
+									for (const stop of stops) stop();
+								};
+							},
+							taskName: (id) => findTask(project, id)?.name,
+							preview: (change) => changePreview(change),
+							shortPath: (path) => homePath(path),
 						},
-						taskName: (id) => findTask(project, id)?.name,
-						preview: (change) => changePreview(change),
-						shortPath: (path) => homePath(path),
-					},
-					actions: lessonActions(ctx, stores, after),
-					project: projectLabel(project),
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					close: () => done(),
-					height: () => overlayHeight(tui.terminal.rows, 14),
-				}),
-			OVERLAY,
+						actions: lessonActions(ctx, stores, after),
+						project: projectLabel(project),
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						close: () => done(),
+						height: () => sheetHeight(tui.terminal.rows, 14),
+					}),
+				),
+			SHEET,
 		),
 	);
 	lessonQueue.refresh();

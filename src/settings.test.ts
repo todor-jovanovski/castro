@@ -20,11 +20,7 @@ describe("Castro's settings", () => {
 	it("take what you change, in kebab-case under [handoff]", () => {
 		const read = parseSettings("[handoff]\nautomatic = false\nthreshold = 200_000\nidle-threshold = 80_000\n");
 		expect(read).toEqual({
-			settings: {
-				handoff: { automatic: false, threshold: 200_000, idleThreshold: 80_000 },
-				history: DEFAULT_SETTINGS.history,
-				accounts: DEFAULT_SETTINGS.accounts,
-			},
+			settings: { ...DEFAULT_SETTINGS, handoff: { automatic: false, threshold: 200_000, idleThreshold: 80_000 } },
 			problems: [],
 		});
 	});
@@ -38,6 +34,13 @@ describe("Castro's settings", () => {
 			},
 			problems: [],
 		});
+	});
+
+	it("take whether things move, under [look]", () => {
+		expect(parseSettings("[look]\nmotion = false\n").settings.look).toEqual({ motion: false });
+		expect(parseSettings('[look]\nmotion = "no"\n').problems).toEqual([
+			"look.motion should be true or false; it keeps its default",
+		]);
 	});
 
 	it("name what is wrong, and keep the default for it", () => {

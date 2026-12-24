@@ -3,7 +3,7 @@
 // response's headers where the provider sends them, Anthropic's unified ones and Codex's, told by their names so a
 // gateway that copies them counts too; otherwise from the error's words: ChatGPT's usage limit, a spent quota or credit,
 // or a wait the provider asks for that pi will not make.
-import { resetText } from "../tui/meters.ts";
+import { resetText } from "../tui/times.ts";
 import { type LimitWindow, providerOfHeaders, windowsFromHeaders } from "./limit-windows.ts";
 
 export interface LimitHit {

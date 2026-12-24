@@ -2,11 +2,13 @@
 // tools' definitions, their lines among the system prompt's rules, and the session's memory with a briefing, a lessons
 // index and a task state each at its cap. The Phase 2 plan keeps it to a few percent of the handoff threshold, so neither slows the
 // agent nor bloats its context.
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { BRIEFING_TOKEN_CAP } from "../history/briefing.ts";
 import { INDEX_TOKEN_CAP, type Lesson, lessonIndex } from "../tasks/lessons.ts";
 import { estimateTokens, parseState, STATE_TOKEN_CAP } from "../tasks/task-state.ts";
 import type { Task } from "../tasks/tasks.ts";
+import { askTool } from "./ask-tool.ts";
 import { historyTool } from "./history-tool.ts";
 import { lessonTool } from "./lesson-tool.ts";
 import { memoryText } from "./task-session.ts";
@@ -17,8 +19,10 @@ const HANDOFF_THRESHOLD = 300_000;
 /** "A few percent" of it. */
 const BUDGET = HANDOFF_THRESHOLD * 0.03;
 
-function definitionTokens(): number {
-	return [taskTool(), ideaTool(), lessonTool(), historyTool()].reduce(
+type Defined = Pick<ToolDefinition, "name" | "description" | "parameters" | "promptSnippet" | "promptGuidelines">;
+
+function definitionTokens(tools: readonly Defined[] = [taskTool(), ideaTool(), lessonTool(), historyTool()]): number {
+	return tools.reduce(
 		(sum, tool) =>
 			sum +
 			estimateTokens(
@@ -70,6 +74,7 @@ function manyLessons(): Lesson[] {
 describe("what tasks, briefings, lessons and history add to the system prompt", () => {
 	it("keeps the tools' definitions lean", () => {
 		expect(definitionTokens()).toBeLessThan(1800);
+		expect(definitionTokens([askTool()])).toBeLessThan(600);
 	});
 
 	it("stays within a few percent of the handoff threshold, with a briefing, lessons and a task state at their caps", () => {

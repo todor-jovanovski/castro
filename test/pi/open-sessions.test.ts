@@ -82,17 +82,17 @@ describe("an open session", () => {
 			await eventually(sandbox.home, ([record]) => record?.state === "idle");
 
 			const listed = await sandbox.run(["sessions", "--list"]);
-			expect(listed.stdout).toMatch(/ {2}idle +Say hello {2}— stopped {2}\(pid \d+\)/);
+			expect(listed.stdout).toMatch(/ {2}idle +Say hello {2}- stopped {2}\(pid \d+\)/);
 
 			// The orchestrator over the transcript asks nothing of you, so the session stays idle.
 			agent.write("/sessions\r");
-			await agent.waitForScreen("castro sessions", 30_000);
+			await agent.waitForScreen("╭─ Sessions", 30_000);
 			await agent.waitForScreen("Say hello (this one)");
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			expect(openSessions(sandbox.home)[0]?.state).toBe("idle");
 			agent.write("q");
 			await new Promise((resolve) => setTimeout(resolve, 300));
-			expect(agent.screen()).not.toContain("castro sessions");
+			expect(agent.screen()).not.toContain("╭─ Sessions");
 
 			agent.write("\x04");
 			await agent.waitForExit();

@@ -3,11 +3,11 @@
 // in a checkout where another open session changed files lately, Castro tells you and both agents, once for each
 // other session; a second worktree is the way to run a second task beside the first (the spec's "Several agents").
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { log } from "../log.ts";
 import { sendSessionCommand } from "../sessions/commands.ts";
 import { type OpenSessionRecord, openSessions } from "../sessions/open-sessions.ts";
 import { titleOf } from "../sessions/overview.ts";
+import { Noted } from "./look/noted.ts";
 import { currentOpenSession, NOTICE_MESSAGE, noteFileChange, onNotice } from "./open-session.ts";
 
 /** How lately another session must have changed files to count as changing them still. */
@@ -49,9 +49,9 @@ export function secondWriter(pi: ExtensionAPI): void {
 	/** What the agent is told with its tool call's result, by the call's id. */
 	const pending = new Map<string, string>();
 
-	pi.registerMessageRenderer(NOTICE_MESSAGE, (message, _options, theme) => {
+	pi.registerMessageRenderer(NOTICE_MESSAGE, (message) => {
 		const text = typeof message.content === "string" ? message.content : "";
-		return new Text(`${theme.fg("warning", "◆")} ${theme.fg("muted", text)}`, 1, 0);
+		return new Noted({ sign: "●", ink: "asks", name: text });
 	});
 
 	pi.on("tool_call", (event, ctx) => {

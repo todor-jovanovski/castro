@@ -5,28 +5,30 @@
 // which castro sessions shows full screen, in a herdr popup or any terminal, and the agent's /sessions shows over its
 // transcript.
 //
-// Its transitions: a session's state flashes as it changes and a new one fades in, the selection's mark and title
-// brighten as it moves, a working session's spinner turns and a waiting one's mark breathes, and the limit windows'
-// bars glide to their numbers. Frames run only while one of them moves.
-
-import type { Color } from "@earendil-works/pi-tui";
+// What moves in it: a session's state flashes as it changes and a new one comes out of the dark, the light of one that
+// works breathes, and the limit windows' bars glide to their numbers. Frames run only while one of them moves.
 import {
+	type Color,
 	type Component,
 	decodePrintableKey,
-	Input,
+	type Input,
 	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { asTaskName, goal, type Task, taskLabel } from "../tasks/tasks.ts";
-import { keyHints, noteLines } from "../tui/frame.ts";
-import { ago } from "../tui/meters.ts";
-import { Frames, fadeAt, pulse, spinnerFrame } from "../tui/motion.ts";
-import type { Paint } from "../tui/palette.ts";
-import { LimitMeters } from "../tui/usage-meters.ts";
+import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
+import { cut, type Line, mark, run, spread, toText, width as widthOf } from "../tui/ink.ts";
+import { Motion } from "../tui/motion.ts";
+import { fieldOf, Notes, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
+import { mixed, type Paint } from "../tui/tones.ts";
+import { meterLines } from "../tui/usage-meters.ts";
 import type { ProviderLimits } from "../usage/limit-windows.ts";
 import type { SessionAnswer } from "./commands.ts";
-import type { OpenSessionRecord, SessionState } from "./open-sessions.ts";
+import type { OpenSessionRecord } from "./open-sessions.ts";
 import { type OverviewRow, overviewRows, type ProjectTasks, titleOf, waitingCount } from "./overview.ts";
 
 export interface SessionsSource {
@@ -61,19 +63,20 @@ export interface SessionsViewOptions {
 	paint: () => Paint;
 	requestRender: () => void;
 	close: () => void;
-	/** How many rows the view has. */
+	/** How many rows the view may take. */
 	height: () => number;
+	/** Whether it takes them all, as full screen. */
+	fills?: boolean;
 	/** The pid of the agent showing the view over its transcript, whose session is marked as this one. */
 	here?: number;
-	/** Whether to draw a frame around it, as over the agent's transcript. */
-	framed?: boolean;
 	now?: () => number;
 }
 
 const FLASH_MS = 1400;
 const APPEAR_MS = 500;
-const SELECT_MS = 180;
-const NOTE_MS = 4000;
+/** How much room what a row is needs at least, and from how much on what it does stands beside that. */
+const ROOM_FOR_ONE = 18;
+const ROOM_FOR_BOTH = 40;
 
 /** What a row is, by which the selection stays on it as the list reorders. */
 function keyOf(row: OverviewRow): string | undefined {
@@ -95,9 +98,10 @@ function homeShort(path: string): string {
 
 export class SessionsView implements Component {
 	readonly #options: SessionsViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
-	readonly #meters: LimitMeters;
+	readonly #motion: Motion;
+	readonly #notes: Notes;
 	readonly #stopWatching: () => void;
 	#records: OpenSessionRecord[] = [];
 	#limits: ProviderLimits[] = [];
@@ -105,20 +109,19 @@ export class SessionsView implements Component {
 	#rows: OverviewRow[] = [];
 	/** The selected row, by its key, so the selection stays on it as the list reorders. */
 	#selected: string | undefined;
-	#selectedAt = 0;
 	#scroll = 0;
-	readonly #seen = new Map<number, { state: SessionState; appeared: number; changed: number }>();
-	#note: { text: string; at: number; error: boolean } | undefined;
+	/** The sessions open as the view opened, which are simply there; those that open later come out of the dark. */
+	readonly #atFirst: ReadonlySet<number>;
 	#input: Asking | undefined;
 	#busy = false;
-	#first = true;
 
 	constructor(options: SessionsViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
-		this.#meters = new LimitMeters(this.#frames);
+		this.#motion = new Motion(options.requestRender);
+		this.#notes = new Notes(this.#motion);
 		this.#refresh();
+		this.#atFirst = new Set(this.#records.map((record) => record.pid));
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
 			options.requestRender();
@@ -127,10 +130,14 @@ export class SessionsView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
 
 	/** The selected session, if a session is selected. */
 	get selected(): OpenSessionRecord | undefined {
@@ -144,39 +151,16 @@ export class SessionsView implements Component {
 	}
 
 	#refresh(): void {
-		const now = this.#now();
 		this.#records = this.#options.source.sessions();
 		this.#limits = this.#options.source.limits();
 		this.#projects = this.#options.source.tasks?.() ?? [];
 		this.#rows = overviewRows(this.#records, this.#projects);
-		const live = new Set(this.#records.map((record) => record.pid));
-		for (const pid of this.#seen.keys()) if (!live.has(pid)) this.#seen.delete(pid);
-		for (const record of this.#records) {
-			const seen = this.#seen.get(record.pid);
-			if (!seen) {
-				// Those open as the view opens are simply there; those that open later fade in.
-				this.#seen.set(record.pid, { state: record.state, appeared: this.#first ? 0 : now, changed: 0 });
-				if (!this.#first) this.#frames.until(now + APPEAR_MS);
-			} else if (seen.state !== record.state) {
-				seen.state = record.state;
-				seen.changed = now;
-				this.#frames.until(now + FLASH_MS);
-			}
-		}
-		if (!this.#selectedRow()) this.#select(this.#selectable()[0], now);
-		if (this.#input?.kind === "message" && !live.has(this.#input.record.pid)) {
+		if (!this.#selectedRow()) this.#selected = this.#selectable()[0];
+		const asking = this.#input;
+		if (asking?.kind === "message" && !this.#records.some((record) => record.pid === asking.record.pid)) {
 			this.#input = undefined;
-			this.#say("The session closed before your message went", true);
+			this.#notes.say("The session closed before your message went", true);
 		}
-		this.#first = false;
-		this.#frames.hold(
-			"spinner",
-			this.#records.some((record) => record.state === "working"),
-		);
-		this.#frames.hold(
-			"waiting",
-			this.#records.some((record) => record.state === "waiting"),
-		);
 	}
 
 	/** The keys of the rows you can select: sessions and tasks. */
@@ -184,34 +168,20 @@ export class SessionsView implements Component {
 		return this.#rows.flatMap((row) => keyOf(row) ?? []);
 	}
 
-	#select(key: string | undefined, now: number): void {
-		if (key === this.#selected) return;
-		this.#selected = key;
-		this.#selectedAt = now;
-		this.#frames.until(now + SELECT_MS);
-	}
-
 	#move(step: number): void {
 		const keys = this.#selectable();
 		if (keys.length === 0) return;
 		const index = keys.indexOf(this.#selected ?? "");
-		const next = Math.min(keys.length - 1, Math.max(0, (index === -1 ? 0 : index) + step));
-		this.#select(keys[next], this.#now());
+		this.#selected = keys[Math.min(keys.length - 1, Math.max(0, (index === -1 ? 0 : index) + step))];
 	}
 
-	#say(text: string, error = false): void {
-		const now = this.#now();
-		this.#note = { text, at: now, error };
-		this.#frames.until(now + NOTE_MS);
-	}
-
-	async #act(run: () => Promise<void>): Promise<void> {
+	async #act(does: () => Promise<void>): Promise<void> {
 		if (this.#busy) return;
 		this.#busy = true;
 		try {
-			await run();
+			await does();
 		} catch (error) {
-			this.#say((error as Error).message, true);
+			this.#notes.say((error as Error).message, true);
 		} finally {
 			this.#busy = false;
 			this.#options.requestRender();
@@ -219,6 +189,7 @@ export class SessionsView implements Component {
 	}
 
 	handleInput(data: string): void {
+		this.#motion.touch();
 		if (this.#input) {
 			this.#handleAsking(data);
 			return;
@@ -243,7 +214,7 @@ export class SessionsView implements Component {
 			void this.#act(async () => {
 				const went = await this.#options.actions.go(record);
 				if (went.close) this.#options.close();
-				else if (went.said) this.#say(went.said);
+				else if (went.said) this.#notes.say(went.said);
 			});
 		} else if (typed === "n" && this.#options.actions.start) {
 			const project = this.#projectOf(row);
@@ -251,7 +222,7 @@ export class SessionsView implements Component {
 		} else if (typed === "s" && record) {
 			void this.#act(async () => {
 				const answer = await this.#options.actions.stop(record);
-				this.#say(answer.ok ? answer.said : answer.error, !answer.ok);
+				this.#notes.say(answer.ok ? answer.said : answer.error, !answer.ok);
 			});
 		} else if (typed === "m" && record) {
 			this.#input = { kind: "message", record, field: this.#field("", "your message") };
@@ -260,7 +231,7 @@ export class SessionsView implements Component {
 	}
 
 	#field(value: string, placeholder = ""): Input {
-		const field = new Input({ prompt: "", placeholder });
+		const field = fieldOf(this.#options.paint, placeholder);
 		field.focused = true;
 		if (value) field.setValue(value);
 		return field;
@@ -310,7 +281,7 @@ export class SessionsView implements Component {
 				void this.#act(async () => {
 					const started = await start(input.target, text);
 					if (started.close) this.#options.close();
-					else if (started.said) this.#say(started.said);
+					else if (started.said) this.#notes.say(started.said);
 				});
 				return;
 			}
@@ -321,233 +292,185 @@ export class SessionsView implements Component {
 		if (!text.trim()) return;
 		void this.#act(async () => {
 			const answer = await this.#options.actions.message(record, text);
-			this.#say(answer.ok ? `${answer.said}: ${truncateToWidth(text, 60, "…")}` : answer.error, !answer.ok);
+			this.#notes.say(answer.ok ? `${answer.said}: ${truncateToWidth(text, 60, "…")}` : answer.error, !answer.ok);
 		});
 	}
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		if (!this.#options.framed) return this.#content(paint, width, this.#options.height());
-		const { highlightHigh } = paint.colors;
-		const inner = Math.max(10, width - 2);
-		const side = paint.fg(highlightHigh, "│");
-		const lines = this.#content(paint, inner, this.#options.height() - 2).map((line) => {
-			const pad = Math.max(0, inner - visibleWidth(line));
-			return `${side}${line}${" ".repeat(pad)}${side}`;
-		});
-		return [
-			paint.fg(highlightHigh, `╭${"─".repeat(inner)}╮`),
-			...lines,
-			paint.fg(highlightHigh, `╰${"─".repeat(inner)}╯`),
-		];
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
+		const { tones, mode } = paint;
 		const now = this.#now();
-		const height = Math.max(4, rows);
-		const header = this.#header(paint, width, now);
-		const footer = this.#footer(paint, width, now);
-		const room = Math.max(1, height - header.length - footer.length);
-		const body = this.#body(paint, width, now, room);
-		const lines = [...header, ...body];
-		while (lines.length < height - footer.length) lines.push("");
-		return [...lines, ...footer].map((line) => truncateToWidth(line, width, ""));
+		const waiting = waitingCount(this.#records);
+		const counts: Line = [
+			run(`${this.#records.length} open`, tones.muted),
+			...(waiting ? [run(" · ", tones.faint), run(`${waiting} waiting`, tones.asks)] : []),
+		];
+		const meters = this.#meters(paint, now);
+		const beside = meters.join("   ");
+		const isBeside = "Sessions".length + visibleWidth(beside) + 10 <= width;
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: "Sessions",
+				right: isBeside ? beside : "",
+				keys: this.#keys(),
+				said: this.#notes.text(paint) || toText(counts, mode),
+				most: this.#options.height(),
+			},
+			(inner, room) => {
+				const above = isBeside || meters.length === 0 ? [""] : ["", ...meters, ""];
+				const asks = this.#asking(paint, inner);
+				const body = this.#body(paint, inner, now, Math.max(1, room - above.length - asks.length - 1));
+				const lines: SheetLine[] = [...above, ...body, ...asks, ""];
+				if (this.#options.fills)
+					lines.splice(above.length + body.length, 0, ...Array<string>(Math.max(0, room - lines.length)).fill(""));
+				return lines;
+			},
+		);
 	}
 
-	#header(paint: Paint, width: number, now: number): string[] {
-		const { iris, subtle, muted, highlightMed } = paint.colors;
-		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "sessions")}`;
+	/** A meter for each limit window that counts all of a subscription's use. */
+	#meters(paint: Paint, now: number): string[] {
 		const shown = this.#limits.flatMap((limits) => {
 			const windows = limits.windows.filter((window) => window.kind !== "other");
 			return windows.length > 0 ? [{ provider: limits.provider, windows }] : [];
 		});
-		const named = (provider: string) => (shown.length > 1 ? `${paint.fg(muted, provider)} ` : "");
-		const right = shown
-			.map(
-				({ provider, windows }) =>
-					named(provider) +
-					this.#meters.render(paint, windows, now, { barWidth: 10, resets: true, scope: provider }).join("   "),
-			)
-			.join("    ");
-		const fits = visibleWidth(title) + 4 + visibleWidth(right) <= width;
-		const lines = [fits ? title + " ".repeat(width - visibleWidth(title) - visibleWidth(right) - 1) + right : title];
-		if (!fits) {
-			// Too narrow for both on one line: each window gets a line of its own.
-			for (const { provider, windows } of shown) {
-				for (const meter of this.#meters.render(paint, windows, now, { barWidth: 8, resets: true, scope: provider })) {
-					lines.push(`   ${named(provider)}${meter}`);
-				}
-			}
-		}
-		lines.push(paint.fg(highlightMed, "─".repeat(width)));
-		return lines;
+		return shown.flatMap(({ provider, windows }) => {
+			const lines = meterLines(paint, this.#motion, windows, now, { barWidth: 10, resets: true, scope: provider });
+			return shown.length > 1 ? lines.map((line) => `${paint.fg(paint.tones.muted, provider)} ${line}`) : lines;
+		});
 	}
 
-	#body(paint: Paint, width: number, now: number, room: number): string[] {
-		const { muted, subtle, iris } = paint.colors;
-		if (this.#rows.length === 0) {
+	#keys(): KeyHint[] {
+		if (this.#input) {
+			const { kind } = this.#input;
 			return [
-				"",
-				`   ${paint.fg(subtle, "No open sessions.")}`,
-				`   ${paint.fg(muted, "Start one with castro in any terminal, or in herdr.")}`,
+				["↵", kind === "message" ? "send" : kind === "path" ? "start" : "next"],
+				["esc", "cancel"],
 			];
 		}
-		const lines: { text: string; key?: string }[] = [];
-		for (const row of this.#rows) {
-			if (row.kind === "workspace" || row.kind === "project") {
-				if (lines.length > 0) lines.push({ text: "" });
-				const path = row.kind === "workspace" ? row.workspace : row.path;
-				lines.push({
-					text: ` ${paint.style(row.label, { fg: iris, bold: true })}${path ? `  ${paint.fg(muted, homeShort(path))}` : ""}`,
-				});
-			} else if (row.kind === "task") {
-				lines.push({ text: this.#taskLine(paint, row.task, width, now), key: keyOf(row) });
-			} else {
-				lines.push({ text: this.#sessionLine(paint, row.record, width, now), key: keyOf(row) });
-			}
-		}
-		// Keeps the selected row in view, with its workspace's name when it is the first of it.
-		const selected = lines.findIndex((line) => line.key !== undefined && line.key === this.#selected);
-		if (selected !== -1) {
-			if (selected - 1 < this.#scroll) this.#scroll = Math.max(0, selected - 1);
-			if (selected >= this.#scroll + room) this.#scroll = selected - room + 1;
-		}
-		this.#scroll = Math.max(0, Math.min(this.#scroll, Math.max(0, lines.length - room)));
-		return lines.slice(this.#scroll, this.#scroll + room).map((line) => line.text);
-	}
-
-	#stateLook(paint: Paint, record: OpenSessionRecord, now: number): { glyph: string; color: Color } {
-		const { gold, love, foam, iris, subtle } = paint.colors;
-		switch (record.state) {
-			case "working":
-				return { glyph: spinnerFrame(now), color: iris };
-			case "waiting":
-				return { glyph: "◆", color: paint.mix(gold, subtle, pulse(now) * 0.55) };
-			case "failed":
-				return { glyph: "✗", color: love };
-			case "idle":
-				return { glyph: "●", color: record.detail === "stopped" ? subtle : foam };
-		}
-	}
-
-	#sessionLine(paint: Paint, record: OpenSessionRecord, width: number, now: number): string {
-		const { iris, text, subtle, muted, highlightHigh, foam } = paint.colors;
-		const seen = this.#seen.get(record.pid);
-		const selected = `s${record.pid}` === this.#selected;
-		const selection = selected ? fadeAt(this.#selectedAt, SELECT_MS, now) : 0;
-		const appear = seen?.appeared ? fadeAt(seen.appeared, APPEAR_MS, now) : 1;
-		const flash = seen?.changed ? 1 - fadeAt(seen.changed, FLASH_MS, now) : 0;
-		const fade = (color: Color) => paint.mix(highlightHigh, color, appear);
-
-		const mark = selected ? paint.fg(fade(paint.mix(highlightHigh, iris, selection)), "▌") : " ";
-		const look = this.#stateLook(paint, record, now);
-		const stateColor = fade(paint.mix(look.color, text, flash * 0.8));
-		const state = paint.style(`${look.glyph} ${record.state.padEnd(7)}`, { fg: stateColor, bold: flash > 0.5 });
-		const titleColor = fade(selected ? paint.mix(subtle, text, selection) : subtle);
-		const here = this.#options.here === record.pid ? paint.fg(muted, " (this one)") : "";
-		const model = record.model ? record.model.id.replace(/^claude-/, "") : "";
-		const context =
-			record.context?.percent === null || record.context?.percent === undefined
-				? ""
-				: ` ${Math.round(record.context.percent)}%`;
-		const background = record.background ? `${paint.fg(fade(foam), `▸${record.background}`)}  ` : "";
-		const right = `${background}${paint.fg(fade(subtle), model)}${paint.fg(fade(muted), context)}  ${paint.fg(fade(muted), ago(record.since, now).padStart(3))}`;
-		const rightWidth = visibleWidth(right);
-		const lead = `  ${mark} ${state} `;
-		const available = Math.max(10, width - visibleWidth(lead) - rightWidth - 2);
-		const titleWidth = Math.min(Math.max(16, Math.floor(available * 0.45)), available);
-		const title = truncateToWidth(titleOf(record), titleWidth, "…");
-		const titleText = paint.style(title, { fg: titleColor, bold: selected }) + here;
-		const detailRoom = available - visibleWidth(titleText) - 2;
-		const detail =
-			detailRoom > 6 && record.detail
-				? `  ${paint.fg(fade(muted), truncateToWidth(record.detail, detailRoom, "…"))}`
-				: "";
-		const left = `${lead}${titleText}${detail}`;
-		const pad = Math.max(1, width - visibleWidth(left) - rightWidth - 1);
-		return `${left}${" ".repeat(pad)}${right}`;
-	}
-
-	/** A task no open session works on: dimmed, with its progress, goal and branches. */
-	#taskLine(paint: Paint, task: Task, width: number, now: number): string {
-		const { iris, muted, subtle, highlightHigh, pine } = paint.colors;
-		const selected = `t${task.project}|${task.id}` === this.#selected;
-		const selection = selected ? fadeAt(this.#selectedAt, SELECT_MS, now) : 0;
-		const mark = selected ? paint.fg(paint.mix(highlightHigh, iris, selection), "▌") : " ";
-		const lead = `  ${mark} ${paint.fg(muted, "○ task   ")} `;
-		const right = `${task.branches.length > 0 ? `${paint.fg(paint.mix(muted, pine, 0.5), task.branches[0] ?? "")}  ` : ""}${paint.fg(muted, ago(task.worked, now).padStart(3))}`;
-		const available = Math.max(10, width - visibleWidth(lead) - visibleWidth(right) - 2);
-		const label = truncateToWidth(
-			taskLabel(task),
-			Math.min(Math.max(16, Math.floor(available * 0.45)), available),
-			"…",
-		);
-		const labelText = paint.style(label, {
-			fg: selected ? paint.mix(muted, subtle, 0.5 + selection / 2) : muted,
-			bold: selected,
-		});
-		const goalRoom = available - visibleWidth(labelText) - 2;
-		const about = goal(task);
-		const goalText = goalRoom > 6 && about ? `  ${paint.fg(muted, truncateToWidth(about, goalRoom, "…"))}` : "";
-		const left = `${lead}${labelText}${goalText}`;
-		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
-	}
-
-	/** What the line along the foot asks for, while it asks. */
-	#asking(paint: Paint): string {
-		const { text, subtle } = paint.colors;
-		const input = this.#input;
-		switch (input?.kind) {
-			case "message":
-				return `${paint.fg(subtle, "message to")} ${paint.fg(text, truncateToWidth(titleOf(input.record), 40, "…"))}`;
-			case "name":
-				return paint.fg(subtle, "new task's name");
-			case "goal":
-				return paint.fg(subtle, `${input.name}'s goal, in one line`);
-			case "path":
-				return `${paint.fg(subtle, "start")} ${paint.fg(text, input.target.kind === "task" ? input.target.task.name : input.target.name)} ${paint.fg(subtle, "in")}`;
-			default:
-				return "";
-		}
-	}
-
-	#footer(paint: Paint, width: number, now: number): string[] {
-		const { text, muted, subtle, highlightMed, love, gold, foam } = paint.colors;
-		const lines = [paint.fg(highlightMed, "─".repeat(width))];
-		if (this.#input) {
-			const prompt = ` ${this.#asking(paint)} ${paint.fg(foam, "›")} `;
-			const field = this.#input.field.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "";
-			lines.push(prompt + field);
-			const done = this.#input.kind === "message" ? "send" : this.#input.kind === "path" ? "start" : "next";
-			lines.push(
-				` ${paint.fg(text, "enter")} ${paint.fg(muted, done)}  ${paint.fg(text, "esc")} ${paint.fg(muted, "cancel")}`,
-			);
-			return lines;
-		}
-		const note = this.#note;
-		const shown = note && now - note.at < NOTE_MS ? note : undefined;
-		if (shown) {
-			const left = 1 - fadeAt(shown.at + NOTE_MS - 1200, 1200, now);
-			const color = paint.mix(highlightMed, shown.error ? love : gold, left);
-			lines.push(...noteLines(paint, color, shown.text, width));
-		} else {
-			lines.push("");
-		}
-		const onTask = this.#selectedRow()?.kind === "task";
-		const keys: (readonly [string, string])[] = [
-			...(onTask
-				? ([["enter", "start an agent"]] as const)
-				: ([
-						["enter", "go"],
+		const row = this.#selectedRow();
+		return [
+			...(row?.kind === "task" ? ([["↵", "start an agent"]] as const) : []),
+			...(row?.kind === "session"
+				? ([
+						["↵", "go"],
 						["s", "stop"],
 						["m", "message"],
-					] as const)),
+					] as const)
+				: []),
 			...(this.#options.actions.start ? ([["n", "new task"]] as const) : []),
 			["q", "quit"],
 		];
-		const waiting = waitingCount(this.#records);
-		const counts = `${paint.fg(subtle, `${this.#records.length} open`)}${waiting ? paint.fg(muted, " · ") + paint.fg(gold, `${waiting} waiting`) : ""}`;
-		lines.push(...keyHints(paint, width, keys, counts));
-		return lines;
+	}
+
+	#body(paint: Paint, width: number, now: number, room: number): SheetLine[] {
+		const { tones, mode } = paint;
+		if (this.#rows.length === 0)
+			return [
+				paint.fg(tones.soft, "No open sessions."),
+				paint.fg(tones.faint, "Start one with castro in any terminal, or in herdr."),
+			];
+		const lines: { line: Line; key?: string }[] = [];
+		for (const row of this.#rows) {
+			if (row.kind === "session")
+				lines.push({ line: this.#sessionLine(paint, row.record, width, now), key: keyOf(row) });
+			else if (row.kind === "task") lines.push({ line: this.#taskLine(paint, row.task, width, now), key: keyOf(row) });
+			else {
+				if (lines.length > 0) lines.push({ line: [] });
+				const path = row.kind === "workspace" ? row.workspace : row.path;
+				const says = [run(row.label, tones.text, { bold: true })];
+				if (path) says.push(run(`  ${homeShort(path)}`, tones.faint));
+				lines.push({ line: cut(says, width) });
+			}
+		}
+		const selected = lines.findIndex((line) => line.key !== undefined && line.key === this.#selected);
+		const shown = scrolled(lines, selected, room, this.#scroll);
+		this.#scroll = shown.scroll;
+		return shown.rows.map(({ line, key }) => {
+			const go = () => {
+				this.#selected = key;
+			};
+			return { text: toText(line, mode), go: key === undefined ? undefined : go };
+		});
+	}
+
+	#stateColor(paint: Paint, { state, detail }: OpenSessionRecord): Color {
+		const { asks, failed, done, works, line, faint } = paint.tones;
+		if (state === "waiting") return asks;
+		if (state === "failed") return failed;
+		if (state === "idle") return detail === "stopped" ? faint : done;
+		return mixed(line, works, 0.3 + 0.7 * this.#motion.breath(1400));
+	}
+
+	/** A row of what it is and what it does, the first cut so there is room for the second, with facts at its right. */
+	#row(paint: Paint, key: string, lead: Line, what: string, about: string, facts: Line, width: number): Line {
+		const { accent, text, soft, faint } = paint.tones;
+		const isHere = key === this.#selected;
+		const roomBeside = (shown: Line) => width - 2 - widthOf(lead) - widthOf(shown) - 2;
+		// In a narrow pane what it is comes before all that is known of it, but for how long ago that was.
+		const shown = roomBeside(facts) < ROOM_FOR_ONE ? facts.slice(-1) : facts;
+		const room = Math.max(10, roomBeside(shown));
+		// Both get what they need where there is room, or half of it each; with little, what it is goes alone.
+		const both = about && room >= ROOM_FOR_BOTH;
+		const named = truncateToWidth(
+			what,
+			both ? Math.max(Math.floor(room / 2), room - 2 - visibleWidth(about)) : room,
+			"…",
+		);
+		const line: Line = [isHere ? mark("❯ ", accent) : mark("  "), ...lead];
+		line.push(run(named, isHere ? text : soft, { bold: isHere }));
+		if (both) line.push(run(`  ${about}`, faint));
+		return spread(line, shown, width);
+	}
+
+	#sessionLine(paint: Paint, record: OpenSessionRecord, width: number, now: number): Line {
+		const { text, muted, faint, works, ground } = paint.tones;
+		const name = `s${record.pid}`;
+		const appears = this.#motion.settled(`open:${name}`, true, APPEAR_MS, !this.#atFirst.has(record.pid));
+		const flash = 1 - this.#motion.settled(`state:${name}`, record.state, FLASH_MS);
+		const state = mixed(this.#stateColor(paint, record), text, flash * 0.8);
+		const model = record.model ? record.model.id.replace(/^claude-/, "") : "";
+		const percent = record.context?.percent ?? undefined;
+		this.#motion.wake(now - record.since < 60_000 ? 1000 : 60_000);
+		const facts: Line = [
+			run(record.background ? `${record.background} in background  ` : "", works),
+			run(model, muted),
+			run(percent === undefined ? "" : ` ${Math.round(percent)}%`, faint),
+			run(`  ${ago(record.since, now).padStart(3)}`, faint),
+		];
+		const lead: Line = [mark("● ", state), run(record.state.padEnd(9), state, { bold: flash > 0.5 })];
+		const title = `${titleOf(record)}${this.#options.here === record.pid ? " (this one)" : ""}`;
+		const line = this.#row(paint, name, lead, title, record.detail ?? "", facts, width);
+		return appears === 1 ? line : line.map((one) => (one.fg ? { ...one, fg: mixed(ground, one.fg, appears) } : one));
+	}
+
+	/** A task no open session works on: with its progress, goal and branches. */
+	#taskLine(paint: Paint, task: Task, width: number, now: number): Line {
+		const { muted, faint } = paint.tones;
+		const [branch] = task.branches;
+		const facts: Line = [run(branch ? `${branch}  ` : "", faint), run(ago(task.worked, now).padStart(3), faint)];
+		const lead: Line = [mark("○ ", faint), run("task".padEnd(9), muted)];
+		return this.#row(paint, `t${task.project}|${task.id}`, lead, taskLabel(task), goal(task), facts, width);
+	}
+
+	/** What it asks for, below the list, while it asks. */
+	#asking(paint: Paint, width: number): string[] {
+		const input = this.#input;
+		if (!input) return [];
+		const { text, muted, asks } = paint.tones;
+		const strong = (what: string) => paint.fg(text, truncateToWidth(what, 40, "…"));
+		const label = (what: string) => paint.fg(muted, what);
+		const says =
+			input.kind === "message"
+				? `${label("Message to")} ${strong(titleOf(input.record))}`
+				: input.kind === "name"
+					? label("New task's name")
+					: input.kind === "goal"
+						? `${strong(input.name)}${label("'s goal, in one line")}`
+						: `${label("Start")} ${strong(input.target.kind === "task" ? input.target.task.name : input.target.name)} ${label("in")}`;
+		const prompt = `${paint.fg(asks, "❯")} ${says}  `;
+		return ["", prompt + (input.field.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "")];
 	}
 }

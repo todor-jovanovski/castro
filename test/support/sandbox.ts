@@ -13,6 +13,8 @@ import { throwawayFolder } from "./throwaway-folders.ts";
  * seconds on a loaded Intel runner.
  */
 export const STARTUP_MS = 60_000;
+/** What the message box shows at its edge once an agent is ready for what you type: how full its context is. */
+export const AGENT_READY = "% full";
 
 export interface RunResult {
 	status: number | null;
@@ -154,7 +156,7 @@ export class CastroSandbox {
 	}
 
 	/**
-	 * Starts castro in a terminal, as you would. A test types once Castro's footer shows "ctx", waiting up to STARTUP_MS:
+	 * Starts castro in a terminal, as you would. A test types once the screen shows AGENT_READY, waiting up to STARTUP_MS:
 	 * pi's own footer and the loaded resources show while startup goes on, when pi puts a message sent back into the
 	 * editor.
 	 */

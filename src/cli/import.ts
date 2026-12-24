@@ -11,7 +11,7 @@ import { discoverImports, forScope, importPaths } from "../setup/import/discover
 import { GROUP_TITLES, type ImportItem, type ImportPaths, type ImportPlan } from "../setup/import/model.ts";
 import { type Offer, recordOffers } from "../setup/import/offers.ts";
 import { piPackageInstaller } from "../setup/import/packages.ts";
-import { ask, chooseImports, useCastroTheme } from "../setup/import/terminal-ui.ts";
+import { ask, chooseImports } from "../setup/import/terminal-ui.ts";
 
 const bold = (text: string) => styleText("bold", text, { stream: process.stdout });
 
@@ -60,7 +60,6 @@ export async function runImport(args: readonly string[]): Promise<void> {
 			process.exitCode = 1;
 			return;
 		}
-		useCastroTheme(paths.castroAgentDir);
 		chosen = await chooseImports(plan);
 	}
 	await importChosen(plan, chosen, paths);
@@ -75,7 +74,6 @@ export async function offerImport(offer: Offer): Promise<void> {
 	recordOffers({ setup: offer === "setup", project: hasProjectItems || offer === "project" ? paths.cwd : undefined });
 	if (plan.items.length === 0) return;
 
-	useCastroTheme(paths.castroAgentDir);
 	const question =
 		offer === "setup"
 			? "Castro found your pi setup. Bring over what you choose from it, and from Claude Code's?"

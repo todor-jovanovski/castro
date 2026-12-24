@@ -347,6 +347,12 @@ function rejection(shown: string, reason: string): string {
 		: `The user rejected this edit, so ${shown} is unchanged.`;
 }
 
+/** What you said as you rejected an edit, off what the agent was told of it; undefined where you did not reject it. */
+export function rejectedWith(told: string): string | undefined {
+	const match = /^The user rejected this edit, so .* is unchanged\.(?: They said: ([\s\S]*))?$/.exec(told.trim());
+	return match ? (match[1] ?? "") : undefined;
+}
+
 /** A proposed edit you accepted, as it was made. */
 interface Accepted {
 	edit: ProposedEdit;

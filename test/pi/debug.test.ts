@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { editorServerPaths, readRecord } from "../../src/editor/server.ts";
 import { workspaceOf } from "../../src/editor/workspace.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { DEBUG_TOOLS } from "../support/search-tools.ts";
 import { seedTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
@@ -139,16 +139,16 @@ describe("the debug tool", () => {
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Debug it\r");
 			// The command starts once the editor server, which starts with the call, has js-debug running, which took over
 			// 26 s on CI's Intel Mac while the rest of the suite ran.
-			await agent.waitForScreen("moves the command to the background", 90_000);
+			await agent.waitForScreen("to the background", 90_000);
 			agent.write(MOVE_TO_BACKGROUND);
 			await agent.waitForScreen("Moved it.", 30_000);
 			// The probe's hit, after the call answered, and the command's end each reach the agent as a message.
-			await agent.waitForScreen(/◇ debug p1 hit/, 30_000);
-			await agent.waitForScreen("✓ bg1 exited with code 0", 30_000);
+			await agent.waitForScreen(/◇ Debugger {2}p1 hit/, 30_000);
+			await agent.waitForScreen("● bg1 exited with code 0", 30_000);
 			await agent.waitForScreen("Noted again.", 30_000);
 		} finally {
 			agent.dispose();

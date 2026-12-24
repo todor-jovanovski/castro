@@ -9,11 +9,38 @@ export interface TerminalOptions {
 	env: Record<string, string>;
 	cols?: number;
 	rows?: number;
+	/** The colors it reports to a program that asks, as the pictures of Castro's terminal UI need; none by default. */
+	colors?: ReportedColors;
+}
+
+/** A terminal's colors, as `#rrggbb`. */
+export interface ReportedColors {
+	foreground: string;
+	background: string;
+	ansi: string[];
 }
 
 export interface TerminalExit {
 	exitCode: number;
 	signal?: number;
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a query starts with Esc.
+const COLOR_QUERIES = /\x1b\](?:(10|11);\?|4;(\d+);\?)/g;
+
+/** The answers to the color queries in a program's output (OSC 4, 10 and 11), which the headless xterm.js leaves. */
+function colorReplies(data: string, colors: ReportedColors): string {
+	const reply = (query: string, color: string) => {
+		const [red, green, blue] = [1, 3, 5].map((at) => color.slice(at, at + 2));
+		return `\x1b]${query};rgb:${red}${red}/${green}${green}/${blue}${blue}\x1b\\`;
+	};
+	return [...data.matchAll(COLOR_QUERIES)]
+		.map(([, plain, index]) => {
+			if (plain) return reply(plain, plain === "10" ? colors.foreground : colors.background);
+			const color = colors.ansi[Number(index)];
+			return color ? reply(`4;${index}`, color) : "";
+		})
+		.join("");
 }
 
 /**
@@ -27,11 +54,12 @@ export class TerminalSession {
 	#running = true;
 	#output = "";
 
-	private constructor(pty: IPty, terminal: xterm.Terminal) {
+	private constructor(pty: IPty, terminal: xterm.Terminal, colors: ReportedColors | undefined) {
 		this.#pty = pty;
 		this.#terminal = terminal;
 		pty.onData((data) => {
 			this.#output += data;
+			if (colors) pty.write(colorReplies(data, colors));
 			terminal.write(data);
 		});
 		terminal.onData((data) => {
@@ -55,7 +83,12 @@ export class TerminalSession {
 			cwd: options.cwd,
 			env: { TERM: "xterm-256color", ...options.env },
 		});
-		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }));
+		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }), options.colors);
+	}
+
+	/** The terminal behind the screen, for its cells' colors. */
+	get xterm(): xterm.Terminal {
+		return this.#terminal;
 	}
 
 	/** Everything the program wrote, escape sequences included, such as the hyperlinks the screen does not show. */

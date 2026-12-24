@@ -1,6 +1,6 @@
 {
 	"name": "castro",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"private": true,
 	"description": "An agent-native development environment that lives entirely in the terminal",
 	"license": "MIT",
@@ -30,6 +30,7 @@
 		"test:nvim": "npm run build && vitest run --project nvim",
 		"test:e2e": "npm run build && vitest run --project e2e",
 		"test:reproduce": "node build/reproduce.ts",
+		"look": "npm run build && node test/look/look.ts",
 		"pin-node": "node build/pin-node.ts",
 		"install-build": "npm run build && node build/install-build.ts",
 		"pin-neovim": "node build/pin-neovim.ts",
