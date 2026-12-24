@@ -91,6 +91,20 @@ class Text {
 	}
 }
 
+/** Tells whether something is another object than it was, as a number that counts up. */
+class Changes {
+	#last: unknown;
+	#count = 0;
+
+	of(value: unknown): number {
+		if (value !== this.#last) {
+			this.#last = value;
+			this.#count++;
+		}
+		return this.#count;
+	}
+}
+
 /** What you said. It lies in a light of its own, which falls from the bar before it. */
 export class YouPart extends Part {
 	readonly #data: ReturnType<typeof dataOf.user>;
@@ -139,6 +153,7 @@ export class AssistantPart extends Part {
 	readonly #data: ReturnType<typeof dataOf.assistant>;
 	readonly #clock: ThoughtClock;
 	readonly #id = partId();
+	readonly #messages = new Changes();
 	readonly #texts = new Map<string, Text>();
 	/** The lines of a thought's paragraphs that are written, which the lantern shows the last of. */
 	readonly #written = new Map<string, { width: number; paint: View["paint"]; lines: Line[] }>();
@@ -161,11 +176,21 @@ export class AssistantPart extends Part {
 
 	protected key(): string {
 		const { lastMessage, isStreaming, hideThinkingBlock, thinkingVisibilityOverrides } = this.#data;
-		const sizes = (lastMessage?.content ?? []).map((content) =>
-			content.type === "text" ? content.text.length : content.type === "thinking" ? `t${content.thinking.length}` : "c",
-		);
-		const open = [...thinkingVisibilityOverrides].map(([at, hidden]) => `${at}${hidden ? "-" : "+"}`);
-		return [sizes, isStreaming, hideThinkingBlock, open, lastMessage?.stopReason, this.isStopTold].join("|");
+		// One that is over is another only as another object.
+		const said = isStreaming
+			? (lastMessage?.content ?? []).map((content) =>
+					content.type === "text"
+						? content.text.length
+						: content.type === "thinking"
+							? `t${content.thinking.length}`
+							: "c",
+				)
+			: this.#messages.of(lastMessage);
+		const open =
+			thinkingVisibilityOverrides.size === 0
+				? ""
+				: [...thinkingVisibilityOverrides].map(([at, hidden]) => `${at}${hidden ? "-" : "+"}`);
+		return `${said}|${isStreaming}|${hideThinkingBlock}|${open}|${lastMessage?.stopReason}|${this.isStopTold}`;
 	}
 
 	#text(name: string): Text {
@@ -345,24 +370,11 @@ function sizeOf(value: unknown): number {
 	return 1;
 }
 
-/** Tells whether something is another object than it was, as a number that counts up. */
-class Changes {
-	#last: unknown;
-	#count = 0;
-
-	of(value: unknown): number {
-		if (value !== this.#last) {
-			this.#last = value;
-			this.#count++;
-		}
-		return this.#count;
-	}
-}
-
 /** A thing the agent does: one line with a mark, whose light tells how it stands, and what belongs to it below. */
 export class StepPart extends Part {
 	readonly #tool: ReturnType<typeof dataOf.tool>;
 	readonly #id = partId();
+	readonly #given = new Changes();
 	readonly #results = new Changes();
 	#began: number | undefined;
 	#isLine = false;
@@ -400,9 +412,9 @@ export class StepPart extends Part {
 
 	protected key(): string {
 		const { args, result, isPartial, executionStarted, expanded, imageComponents } = this.#tool;
-		return [sizeOf(args), this.#results.of(result), isPartial, executionStarted, expanded, imageComponents.length].join(
-			"|",
-		);
+		// The arguments grow while the model writes them, and are one object from then on.
+		const given = isPartial ? sizeOf(args) : `=${this.#given.of(args)}`;
+		return `${given}|${this.#results.of(result)}|${isPartial}|${executionStarted}|${expanded}|${imageComponents.length}`;
 	}
 
 	/** The lines a change changed, as pi's result has them. */

@@ -93,7 +93,8 @@ export class Page {
 	readonly #foreign = new WeakMap<Component, Foreign>();
 	#placed: Placed[] = [];
 	#lines: string[] = [];
-	#tail: readonly Row[] = [];
+	/** Whether something was left of the landing under it. */
+	#hasTail = false;
 	#width = 0;
 
 	constructor(chat: ScreenPart, clock: ThoughtClock) {
@@ -219,21 +220,22 @@ export class Page {
 			hasAir = false;
 		}
 		const rest = tail(at + 1);
-		const isSame =
-			width === this.#width &&
-			rest.length === 0 &&
-			this.#tail.length === 0 &&
-			placed.length === this.#placed.length &&
-			placed.every((each, index) => {
-				const before = this.#placed[index];
-				return before?.lines === each.lines && before.air === each.air;
-			});
+		// What stands before the first part that changed stays as it is, as in a long session nearly all of it does.
+		const before = this.#placed;
+		let same = 0;
+		if (width === this.#width) {
+			const isAsBefore = (each: Placed | undefined, was: Placed | undefined) =>
+				each !== undefined && each.lines === was?.lines && each.air === was.air;
+			while (isAsBefore(placed[same], before[same])) same++;
+		}
+		const isSame = same === placed.length && same === before.length && rest.length === 0 && this.#hasTail === false;
 		this.#placed = placed;
 		this.#width = width;
 		if (isSame) return this.#lines;
-		this.#tail = rest;
-		const lines: string[] = [];
-		for (const each of placed) {
+		this.#hasTail = rest.length > 0;
+		const last = placed[same - 1];
+		const lines = last ? this.#lines.slice(0, last.at + last.lines.length) : [];
+		for (const each of placed.slice(same)) {
 			if (each.air) lines.push("");
 			for (const line of each.lines) lines.push(line);
 		}
