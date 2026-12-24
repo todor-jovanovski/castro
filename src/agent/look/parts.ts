@@ -246,7 +246,7 @@ export class AssistantPart extends Part {
 		const name = `thought:${this.#id}:${block.run}`;
 		const lit = Math.round(motion.glide(`lantern:${name}`, isLive ? LANTERN : 0, 260));
 		if (isLive) {
-			motion.keep();
+			motion.flow();
 			const last = notes.at(-1);
 			const title = last?.named && !isOpen ? last.title : "Thinking";
 			const flame = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * breath(now)));
@@ -430,7 +430,7 @@ export class StepPart extends Part {
 		const isRun = step.kind === "run";
 		const command = isRun ? commandOutput(tool.result, !isLive) : undefined;
 		if (isLive) {
-			motion.keep();
+			motion.flow();
 			if (tool.executionStarted) this.#began ??= now;
 		}
 		const act = () => tool.setExpanded(!tool.expanded);
@@ -721,7 +721,7 @@ export class ShellPart extends Part {
 		const isLive = status === "running";
 		if (isLive) {
 			this.#began ??= motion.now;
-			motion.keep();
+			motion.flow();
 		}
 		const bar = isLive
 			? ramp(tones.line, tones.works)(0.25 + 0.75 * breath(motion.now, 1400))

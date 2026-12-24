@@ -48,6 +48,8 @@ import { lasted } from "./thoughts.ts";
 
 /** What stands before the text you write. */
 const PROMPT = 2;
+/** What the edge of the box and the air of two labels in it take. */
+const AROUND_LABELS = 9;
 /** How long a session that starts to need you is told of. */
 const TOAST_MS = 9000;
 
@@ -258,7 +260,7 @@ export class Dock {
 		const rests = ramp(tones.line, isShell ? tones.done : tones.accent);
 		// The lamp is in the box: it goes around its edge while the agent works, and else burns in the corner where you write.
 		const since = motion.age("walk", isWorking);
-		if (isWorking) motion.keep();
+		if (isWorking) motion.flow();
 		const at = isWorking && !motion.still ? (since / 4200) % 1 : 0;
 		const reach = 0.075;
 		const strength = isWorking ? (motion.still ? 1 : Math.min(1, since / 500)) : look.lampInBox * 0.8;
@@ -289,11 +291,12 @@ export class Dock {
 		const below = [hints(tones, this.#hints(isWorking, status?.kind)), ...this.#below(drawn[1 + shown], tones)].filter(
 			(line) => width(line) > 0,
 		);
+		const beneath = below.flatMap((line, index) => (index > 0 ? [run("  "), ...line] : line));
 		return hollow(wide, {
 			left,
 			right: this.#plan(tones, wide),
-			below: below.flatMap((line, index) => (index > 0 ? [run("  "), ...line] : line)),
-			belowRight: this.#model(paint, wide),
+			below: beneath,
+			belowRight: this.#model(paint, wide - width(beneath) - AROUND_LABELS),
 			body,
 			edge,
 		});
@@ -337,7 +340,7 @@ export class Dock {
 	}
 
 	/** The model, whose account it runs on, how much it thinks, and how full its context is. */
-	#model({ tones }: Paint, wide: number): Line {
+	#model({ tones }: Paint, room: number): Line {
 		const { model, motion } = this.#look;
 		if (!model) return [];
 		const { id, account, routed, thinking, share, isExperimental } = model;
@@ -354,7 +357,7 @@ export class Dock {
 			line: [run(" · ", tones.muted), run(says, full === undefined ? tones.muted : fuel(tones, full))],
 			rank: 0,
 		});
-		const [kept] = fitting(pieces, [], Math.max(12, wide - 24), 0);
+		const [kept] = fitting(pieces, [], room, 0);
 		const line = kept.flatMap((piece) => piece.line);
 		// The first piece that is left needs nothing before it.
 		return kept.length === 1 ? line.slice(1) : line;

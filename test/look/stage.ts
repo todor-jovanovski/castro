@@ -53,6 +53,7 @@ const KEYS = {
 	"ctrl+t": "\x14",
 	"ctrl+l": "\x0c",
 	"ctrl+g": "\x07",
+	"ctrl+c": "\x03",
 	"page-down": "\x1b[6~",
 	"page-up": "\x1b[5~",
 } as const;

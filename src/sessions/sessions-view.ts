@@ -74,6 +74,8 @@ export interface SessionsViewOptions {
 
 const FLASH_MS = 1400;
 const APPEAR_MS = 500;
+/** From how much room on a row says what it does beside what it is. */
+const ROOM_FOR_BOTH = 40;
 
 /** What a row is, by which the selection stays on it as the list reorders. */
 function keyOf(row: OverviewRow): string | undefined {
@@ -406,10 +408,16 @@ export class SessionsView implements Component {
 		const { accent, text, soft, faint } = paint.tones;
 		const isHere = key === this.#selected;
 		const room = Math.max(10, width - 2 - widthOf(lead) - widthOf(facts) - 2);
-		const named = about ? truncateToWidth(what, Math.max(16, Math.floor(room * 0.5)), "…") : what;
+		// Both get what they need where there is room, or half of it each; with little, what it is goes alone.
+		const both = about && room >= ROOM_FOR_BOTH;
+		const named = truncateToWidth(
+			what,
+			both ? Math.max(Math.floor(room / 2), room - 2 - visibleWidth(about)) : room,
+			"…",
+		);
 		const line: Line = [isHere ? mark("❯ ", accent) : mark("  "), ...lead];
 		line.push(run(named, isHere ? text : soft, { bold: isHere }));
-		if (about) line.push(run(`  ${about}`, faint));
+		if (both) line.push(run(`  ${about}`, faint));
 		return spread(line, facts, width);
 	}
 

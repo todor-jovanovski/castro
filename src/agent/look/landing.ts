@@ -121,6 +121,7 @@ export class Landing {
 	/** When the first message was sent, as the room is left. */
 	#left: number | undefined;
 	#rows: Row[] = [];
+	#light: Light | undefined;
 
 	/** Forgets the room, as a new session has one of its own. */
 	reset(): void {
@@ -152,19 +153,19 @@ export class Landing {
 	}
 
 	/** What the room has under the word, as much of it as there is room for. */
-	#written({ paint, about }: LandingView, room: number): Written[] {
+	#written({ paint, about, width: wide }: LandingView, room: number): Written[] {
 		const { tones } = paint;
 		const { you, tasks, recent } = this.home;
 		const hour = new Date().getHours();
 		const time = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 		if (about) {
-			const wide = Math.max(...about.lines.map(([name]) => width([run(name)]))) + 3;
+			const names = Math.max(...about.lines.map(([name]) => width([run(name)]))) + 3;
 			return [
 				{ line: under([run(about.title, tones.text, { bold: true })]) },
 				{ line: [] },
 				...about.lines.map(
 					([name, says]): Written => ({
-						line: name || says ? under([run(name.padEnd(wide), tones.soft), run(says, tones.muted)]) : [],
+						line: name || says ? under([run(name.padEnd(names), tones.soft), run(says, tones.muted)]) : [],
 					}),
 				),
 			].slice(0, Math.max(1, room));
@@ -178,25 +179,23 @@ export class Landing {
 				]),
 			},
 		];
-		const wide = Math.min(NAME, Math.max(12, ...tasks.map((task) => task.name.length)) + 2);
+		const names = Math.min(NAME, Math.max(12, ...tasks.map((task) => task.name.length)) + 2);
 		const steps = Math.max(0, ...tasks.map((task) => squares(task.done, task.total).length)) + 2;
 		const listed = tasks.map((task, index): Written => {
 			const here = this.task === index;
-			const name = cut([run(task.name)], wide - 1)
+			const name = cut([run(task.name)], names - 1)
 				.map((one) => one.t)
 				.join("");
-			return {
-				task: index,
-				line: [
-					mark(" "),
-					mark(here ? "◆" : "◇", here ? tones.lamp : tones.faint),
-					mark(" "),
-					run(name.padEnd(wide), here ? tones.text : tones.soft, { bold: here }),
-					run(squares(task.done, task.total).padEnd(steps), tones.muted),
-					run(task.goal, here ? tones.soft : tones.muted),
-					run(`  ${task.when}`, tones.faint),
-				],
-			};
+			const line: Line = [
+				mark(" "),
+				mark(here ? "◆" : "◇", here ? tones.lamp : tones.faint),
+				mark(" "),
+				run(name.padEnd(names), here ? tones.text : tones.soft, { bold: here }),
+				run(squares(task.done, task.total).padEnd(steps), tones.muted),
+				run(task.goal, here ? tones.soft : tones.muted),
+			];
+			const when = run(`  ${task.when}`, tones.faint);
+			return { task: index, line: width([...line, when]) < wide ? [...line, when] : cut(line, wide - 1) };
 		});
 		const lately = recent.map(
 			(each): Written => ({ line: under([run(each.when.padEnd(11), tones.faint), run(each.did, tones.faint)]) }),
@@ -286,7 +285,13 @@ export class Landing {
 			wake(scene.columns, 0, view.width);
 		}
 		if (scene.isOpening || lamp.isMoving(goal)) motion.keep();
+		else lamp.place = goal;
 		return scene;
+	}
+
+	#lightOf(lamp: Place, word: Word, at: Place): Light {
+		if (!this.#light?.isOf(lamp, word, at)) this.#light = new Light(lamp, word, at);
+		return this.#light;
 	}
 
 	/** How much of the lamp is in the message box, from 0 to 1. */
@@ -326,7 +331,7 @@ export class Landing {
 
 		const rows: Row[] = [];
 		const reach = DOTS.reach + Math.max(0, view.width - 110) / 8;
-		const light = word ? new Light(place, word, { x: LEFT, y: top * 2 }) : undefined;
+		const light = word && this.#lightOf(place, word, { x: LEFT, y: top * 2 });
 		const lampAt = { column: Math.floor(place.x), line: Math.floor(place.y / 2) };
 		for (let line = from; line < Math.min(above, room.lines); line++) {
 			const joined = new Joined();

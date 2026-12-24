@@ -335,4 +335,58 @@ export const SCENES: Record<string, Scene> = {
 			await stage.shot("finish");
 		},
 	},
+	// pi's other mode, whose page is the terminal's own scrollback.
+	regular: {
+		replies: [...SLIDING, QUESTIONS],
+		settings: { "agent/settings.json": JSON.stringify({ tuiMode: "regular" }) },
+		play: async (stage) => {
+			await stage.wait(900);
+			await stage.shot("landing");
+			await stage.send("The limit counts calls by the clock. Let the minute slide.");
+			await stage.until("Editing", 20_000);
+			await stage.shot("working");
+			await stage.until("boundary with a test", 30_000);
+			await stage.wait(900);
+			await stage.shot("done");
+			await stage.send("Make it fair.");
+			await stage.until("Where should", 20_000);
+			await stage.wait(500);
+			await stage.shot("form");
+			await stage.press("escape");
+			await stage.wait(600);
+			await stage.send("/task");
+			await stage.wait(900);
+			await stage.shot("sheet");
+		},
+	},
+	resumed: {
+		size: [110, 46],
+		replies: [...SLIDING, { thinking: "They want it stopped.", text: "Long ".repeat(400) }],
+		play: async (stage) => {
+			await stage.send("The limit counts calls by the clock. Let the minute slide.");
+			await stage.until("boundary with a test", 30_000);
+			await stage.wait(600);
+			await stage.send("Tell me at length.");
+			await stage.until("Long Long", 20_000);
+			stage.type("and then the tides");
+			await stage.press("enter");
+			await stage.wait(300);
+			await stage.shot("queued");
+			await stage.press("escape");
+			await stage.wait(900);
+			await stage.shot("stopped");
+			await stage.press("ctrl+c");
+			await stage.send("/new");
+			await stage.wait(900);
+			await stage.send("/resume");
+			await stage.wait(1200);
+			await stage.shot("sessions");
+			await stage.press("enter");
+			await stage.wait(1200);
+			await stage.shot("again");
+			await stage.press("ctrl+t", "page-up", "page-up");
+			await stage.wait(600);
+			await stage.shot("thoughts");
+		},
+	},
 };

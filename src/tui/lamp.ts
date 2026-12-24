@@ -103,6 +103,8 @@ export class Light {
 	readonly #word: Word;
 	readonly #at: Place;
 	readonly #matter: Float32Array;
+	/** What was asked for already, as a lamp at rest lights a place the same in every frame. */
+	readonly #known = new Map<number, number>();
 
 	constructor(lamp: Place, word: Word, at: Place) {
 		this.#lamp = lamp;
@@ -111,8 +113,24 @@ export class Light {
 		this.#matter = MATTER.get(word) as Float32Array;
 	}
 
+	/** Whether it is the light of a lamp at a place, with the word where it is. */
+	isOf(lamp: Place, word: Word, at: Place): boolean {
+		const isSame = (one: Place, other: Place) => one.x === other.x && one.y === other.y;
+		return word === this.#word && isSame(lamp, this.#lamp) && isSame(at, this.#at);
+	}
+
 	/** How much of the light gets to a place, from 0 to 1: `reach` is how far it goes, `density` how dark shadows are. */
 	at(place: Place, reach: number, density: number): number {
+		const name = (place.y * 4096 + place.x) * 1024 + reach;
+		let falls = this.#known.get(name);
+		if (falls === undefined) {
+			falls = this.#falling(place, reach, density);
+			this.#known.set(name, falls);
+		}
+		return falls;
+	}
+
+	#falling(place: Place, reach: number, density: number): number {
 		const [dx, dy] = [this.#lamp.x - place.x, this.#lamp.y - place.y];
 		const far = Math.hypot(dx, dy);
 		const falls = Math.exp(-(far * far) / (reach * reach));

@@ -91,10 +91,10 @@ describe("a proposed edit", () => {
 		const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}.`).join("\n");
 		const { view, screen } = dialog(() => lines, 16);
 		expect(screen()).toContain("line 1.");
-		expect(screen()).toMatch(/↓ 35 more lines/);
+		expect(screen()).toMatch(/↓ 34 more lines/);
 		view.handleInput("G");
 		expect(screen()).toContain("line 40.");
-		expect(screen()).toMatch(/↑ 35 more lines/);
+		expect(screen()).toMatch(/↑ 34 more lines/);
 		view.handleInput(UP);
 		expect(screen()).toContain("line 40.");
 		view.handleMouse({ type: "wheel", wheelDelta: -3 } as Parameters<typeof view.handleMouse>[0]);

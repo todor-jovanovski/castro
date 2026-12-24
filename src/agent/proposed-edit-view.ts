@@ -214,15 +214,17 @@ export class ProposedEditView implements Component, Focusable {
 			this.#scroll = 0;
 			return lines.map((line) => row(line));
 		}
-		const shown = Math.max(1, room - 2);
-		this.#room = shown;
-		this.#scroll = Math.max(0, Math.min(this.#scroll, lines.length - shown));
+		this.#room = Math.max(1, room - 2);
+		this.#scroll = Math.max(0, Math.min(this.#scroll, lines.length - Math.max(1, room - 1)));
+		const above = this.#scroll > 0 ? 1 : 0;
+		const isAtEnd = this.#scroll + room - above >= lines.length;
+		const shown = lines.slice(this.#scroll, this.#scroll + Math.max(1, room - above - (isAtEnd ? 0 : 1)));
 		const more = (count: number, sign: string) =>
-			row(count > 0 ? [mark(`${sign} ${count} more ${count === 1 ? "line" : "lines"}`, tones.faint)] : []);
+			count > 0 ? [row([mark(`${sign} ${count} more ${count === 1 ? "line" : "lines"}`, tones.faint)])] : [];
 		return [
-			more(this.#scroll, "↑"),
-			...lines.slice(this.#scroll, this.#scroll + shown).map((line) => row(line)),
-			more(lines.length - shown - this.#scroll, "↓"),
+			...more(this.#scroll, "↑"),
+			...shown.map((line) => row(line)),
+			...more(lines.length - this.#scroll - shown.length, "↓"),
 		];
 	}
 

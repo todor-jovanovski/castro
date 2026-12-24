@@ -5,10 +5,24 @@ import { mixed } from "./tones.ts";
 
 const STEPS = 12;
 
+type Ramp = (share: number) => Color;
+/** The ramps from a color to others, as most are asked for in every frame. */
+const ramps = new WeakMap<Color, WeakMap<Color, Ramp>>();
+
 /** Colors between two, in steps, so letters beside each other often share one. */
-export function ramp(from: Color, to: Color): (share: number) => Color {
-	const colors = Array.from({ length: STEPS + 1 }, (_, step) => mixed(from, to, step / STEPS));
-	return (share) => colors[Math.round(Math.min(1, Math.max(0, share)) * STEPS)] as Color;
+export function ramp(from: Color, to: Color): Ramp {
+	let others = ramps.get(from);
+	if (!others) {
+		others = new WeakMap();
+		ramps.set(from, others);
+	}
+	let known = others.get(to);
+	if (!known) {
+		const colors = Array.from({ length: STEPS + 1 }, (_, step) => mixed(from, to, step / STEPS));
+		known = (share) => colors[Math.round(Math.min(1, Math.max(0, share)) * STEPS)] as Color;
+		others.set(to, known);
+	}
+	return known;
 }
 
 /** Text whose letters each take a color of their own, joined where they are the same. */

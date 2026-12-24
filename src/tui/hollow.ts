@@ -123,15 +123,13 @@ export class Sheet {
 		const fits = width(all) + (said ? width([raw(said)]) + LABEL : 0) + LABEL + EDGE <= wide;
 		const foot = fits ? [] : hintLines(tones, keys, inner);
 		const notes = said && !fits ? wrapTextWithAnsi(said, inner).slice(0, MOST_NOTES) : [];
-		const air = foot.length + notes.length > 0 ? 1 : 0;
-		const room = Math.max(1, most - 2 - foot.length - notes.length - air);
+		const room = Math.max(1, most - 2 - foot.length - notes.length);
 		const body = content(inner, room)
 			.slice(0, room)
 			.map((line): Row => {
 				const { text, go } = typeof line === "string" ? { text: line, go: undefined } : line;
 				return row([raw(text)], go);
 			});
-		if (air) body.push(row([]));
 		body.push(...notes.map((note) => row([raw(note)])), ...foot.map((line) => row(line)));
 		const color = edge ?? mixed(tones.line, tones.accent, 0.35);
 		this.#rows = hollow(wide, {

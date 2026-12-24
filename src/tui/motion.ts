@@ -2,6 +2,8 @@
 // changed, each under a name. What draws asks while it draws, and frames go on only while something it asked for still
 // moves, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
 const FRAME_MS = 33;
+/** The pace of what goes on and on, as the light around the message box while the agent works. */
+const FLOW_MS = 50;
 /** The pace of what only breathes. */
 const BREATH_MS = 120;
 /** The least between two frames where nobody is taken to look. */
@@ -57,6 +59,11 @@ export class Motion {
 	/** Asks for another frame, as long as something moves for some more ms. */
 	keep(ms = FRAME_MS): void {
 		if (ms > 0) this.#ask(Math.min(ms, FRAME_MS));
+	}
+
+	/** Asks for another frame at the pace of something that has no end of its own. */
+	flow(): void {
+		this.#ask(FLOW_MS);
 	}
 
 	/** Asks for another frame, but at the pace of something that only breathes, or at one of its own. */
