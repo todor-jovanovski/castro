@@ -2,7 +2,7 @@
 // wakes what is written on its way, goes along under the word Castro and is at home in its O. From there it goes where
 // you look: to the pointer, to a task you go to, and down into the box as soon as you write.
 import type { Color, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { cut, filled, Joined, type Line, mark, type Row, row, run, width } from "../../tui/ink.ts";
+import { cut, filled, Joined, type Line, mark, type Row, row, run, width, wrapped } from "../../tui/ink.ts";
 import { Lamp, Light, lit, middle, type Place, type Word, wayThrough, wordFor } from "../../tui/lamp.ts";
 import { inLight } from "../../tui/light.ts";
 import { breath, type Motion } from "../../tui/motion.ts";
@@ -163,10 +163,10 @@ export class Landing {
 			return [
 				{ line: under([run(about.title, tones.text, { bold: true })]) },
 				{ line: [] },
-				...about.lines.map(
-					([name, says]): Written => ({
-						line: name || says ? under([run(name.padEnd(names), tones.soft), run(says, tones.muted)]) : [],
-					}),
+				...about.lines.flatMap(([name, says]) =>
+					wrapped([run(says, tones.muted)], Math.max(10, wide - LEFT - names - 1)).map(
+						(line, at): Written => ({ line: under([run((at === 0 ? name : "").padEnd(names), tones.soft), ...line]) }),
+					),
 				),
 			].slice(0, Math.max(1, room));
 		}

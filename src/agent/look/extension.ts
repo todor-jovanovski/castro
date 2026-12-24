@@ -120,7 +120,7 @@ function aboutCastro(look: Look): About {
 	const { key, screen } = look;
 	const keys: [string, string][] = [
 		[key("app.interrupt"), "stops the agent"],
-		[`${key("app.clear")} twice`, "clears the box, and twice quits"],
+		[key("app.clear"), "clears the box, and twice quits"],
 		["/", "commands: /task, /sessions, /review, /usage and more"],
 		["! and !!", "a shell command, with !! kept from the agent"],
 		[key("app.message.followUp"), "sends a message for when the turn is over"],
@@ -132,6 +132,8 @@ function aboutCastro(look: Look): About {
 	];
 	const loaded = screen.loadedResourcesContainer.children.flatMap((child): [string, string][] => {
 		if (!("setExpanded" in child)) return [];
+		// Folded it is a list of names, and else of paths.
+		(child as { setExpanded(expanded: boolean): void }).setExpanded(false);
 		const [head = "", ...rest] = child.render(400).map((line) => stripTerminalSequences(line).trim());
 		return [[head.replace(/^\[|\]$/g, ""), rest.filter(Boolean).join(" ")]];
 	});

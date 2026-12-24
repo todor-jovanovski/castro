@@ -883,6 +883,29 @@ export class ToldPart extends Part {
 	}
 }
 
+/**
+ * What is wrong with something pi loaded: `[Skill warnings]`, as pi heads it, then each file, two spaces in and in the
+ * color of a warning or an error, with what pi says of it two more in.
+ */
+export function troubleRows(view: View, said: readonly string[]): Row[] {
+	const { tones } = view.paint;
+	const [head = "", ...rest] = said;
+	const heading = stripTerminalSequences(head)
+		.trim()
+		.replace(/^\[|\]$/g, "");
+	let isDetail = false;
+	return [
+		row(marked([run("●", tones.asks)], [run(heading, tones.soft)])),
+		...rest.map((line) => {
+			const text = stripTerminalSequences(line).trimEnd();
+			// What pi broke a line at goes on without the air the line began with.
+			if (text.startsWith("  ")) isDetail = text.startsWith("    ");
+			const shown = isDetail ? [run(text.trimStart(), tones.muted)] : trimmed(fromText(line.trimEnd()));
+			return row(under(linked(shown, view.link), isDetail ? 2 : 0));
+		}),
+	];
+}
+
 /** What a turn came to, kept in the session as it ends. */
 export interface TurnEnd {
 	ms: number;

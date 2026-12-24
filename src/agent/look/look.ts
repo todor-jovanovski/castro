@@ -31,7 +31,7 @@ import { type FootFacts, footRows } from "./foot.ts";
 import { type About, Landing, type LandingView } from "./landing.ts";
 import { Page, Told } from "./page.ts";
 import type { View } from "./part.ts";
-import { AssistantPart, StepPart } from "./parts.ts";
+import { AssistantPart, StepPart, troubleRows } from "./parts.ts";
 import { boxOf, noteTerminalColors, onPiScreen, type PiScreen, reportedColors, type ScreenPart } from "./pi-screen.ts";
 import { dressPiTheme, isSystemTheme, lookTheme, piTheme, tonesFor } from "./pi-theme.ts";
 import { selectionBegins, selectWords } from "./selection.ts";
@@ -322,11 +322,12 @@ export class Look {
 			this.isLanding ? this.landing.handleMouse(event, this.motion.now) : undefined;
 
 		// What was loaded shows on the landing when you ask for more; what is wrong with any of it, always.
-		draw(screen.loadedResourcesContainer, (width) =>
-			screen.loadedResourcesContainer.children
+		draw(screen.loadedResourcesContainer, (width) => {
+			const view = this.view(width);
+			return screen.loadedResourcesContainer.children
 				.filter((child) => !("setExpanded" in child) && "build" in child)
-				.flatMap((child) => ["", ...child.render(width - 2).map((line) => `  ${line}`)]),
-		);
+				.flatMap((child) => ["", ...this.#lines(troubleRows(view, child.render(width - 2)), width)]);
+		});
 
 		draw(screen.chatContainer, (width) => {
 			this.#dressRenderer();
