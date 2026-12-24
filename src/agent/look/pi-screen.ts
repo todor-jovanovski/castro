@@ -1,8 +1,8 @@
 // The parts of pi's interactive mode that Castro draws in place of (ADR-0028). pi stays as it is and goes on doing
 // everything but the drawing: Castro takes its interactive mode as it starts, gives the containers of its screen a
 // render and a mouse handler of Castro's, and reads pi's own components as what they hold. What it relies on is named
-// here, in one place, and test/pi/look.test.ts checks that pi still has it, so an upgrade of pi that changes any of it
-// fails there rather than on your screen.
+// here, in one place, and pi-screen.test.ts checks that pi still has it, so an upgrade of pi that changes any of it fails
+// there rather than on your screen.
 import {
 	type AssistantMessageComponent,
 	type BashExecutionComponent,

@@ -1,3 +1,7 @@
+// What stays below the page: messages that wait their turn, another session that starts to need you, and the hollow you
+// write into. The lamp is in it: it goes around the edge while the agent works, and else burns in the corner where you
+// write. A dialog takes the message box's place in the same hollow (dialogs.ts), so there is one place to look for what
+// takes your keys, whoever asks.
 import {
 	type Component,
 	Editor,
