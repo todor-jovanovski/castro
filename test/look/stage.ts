@@ -53,6 +53,8 @@ const KEYS = {
 	"ctrl+t": "\x14",
 	"ctrl+l": "\x0c",
 	"ctrl+g": "\x07",
+	"page-down": "\x1b[6~",
+	"page-up": "\x1b[5~",
 } as const;
 
 const PROJECT: Record<string, string> = {
@@ -174,6 +176,7 @@ export async function play(
 	scene: Scene,
 	theme: TerminalTheme,
 	painter: ScreenPainter,
+	size?: [number, number],
 ): Promise<string[]> {
 	mkdirSync(lookDir, { recursive: true });
 	const sandbox = new CastroSandbox(packageDir);
@@ -195,7 +198,7 @@ export async function play(
 	});
 	const script = join(sandbox.root, "look.json");
 	writeFileSync(script, JSON.stringify(scene.replies));
-	const [cols, rows] = scene.size ?? [110, 38];
+	const [cols, rows] = size ?? scene.size ?? [110, 38];
 	const terminal = TerminalSession.start(
 		process.execPath,
 		[
@@ -216,9 +219,10 @@ export async function play(
 			},
 		},
 	);
-	const stage = new Stage(terminal, painter, theme, theme.name === "dusk" ? name : `${name}-${theme.name}`);
+	const named = [name, ...(theme.name === "dusk" ? [] : [theme.name]), ...(size ? [cols] : [])];
+	const stage = new Stage(terminal, painter, theme, named.join("-"));
 	try {
-		await terminal.waitForScreen("ctx", STARTUP_MS);
+		await terminal.waitForScreen("% full", STARTUP_MS);
 		await scene.play(stage);
 	} catch (error) {
 		await stage.shot("failed");

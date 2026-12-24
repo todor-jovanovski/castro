@@ -64,12 +64,144 @@ All 4 tests pass. Want me to cover the boundary with a test of its own?`,
 	},
 ];
 
+const TASKS: LookReply[] = [
+	{
+		calls: [
+			[
+				"task",
+				{
+					action: "create",
+					name: "tide-tables",
+					goal: "Harbor serves the tides of each quay",
+					plan: "- [x] Read the almanac\n- [ ] Serve it\n- [ ] Cache it for a day",
+				},
+			],
+		],
+	},
+	{
+		calls: [
+			[
+				"task",
+				{
+					action: "create",
+					name: "sliding-limit",
+					goal: "A burst across the minute no longer gets through twice",
+					plan: "- [x] Find who counts\n- [x] Slide the window\n- [ ] Test the boundary",
+					line: "Made the limit's window slide",
+				},
+			],
+			["idea", { action: "add", title: "Say when the next slot is free", text: "Answer 429 with Retry-After" }],
+			["idea", { action: "add", title: "A page with every key's use", text: "One page, no login" }],
+			[
+				"lesson",
+				{
+					action: "propose",
+					title: "Run the tests with STEP=0 here, which skips their waits",
+					text: "test.js waits a quarter of a second for each test; STEP=0 turns that off.",
+					why: "The suite took two seconds each time for nothing.",
+				},
+			],
+		],
+	},
+	{ text: "Both tasks are written down, with two ideas for later." },
+];
+
+const QUESTIONS: LookReply = {
+	thinking: "Where the calls are kept decides how much of this has to change. That is not mine to choose.",
+	text: "Two things decide how this goes, and both are yours.",
+	calls: [
+		[
+			"ask",
+			{
+				questions: [
+					{
+						name: "Storage",
+						question: "Where should the calls be kept?",
+						options: [
+							{
+								label: "In memory",
+								about: "As now. A restart forgets them, and each server counts for itself.",
+								recommended: true,
+								sample: "```ts\nconst limits = new Map<string, Limit>();\n```",
+							},
+							{
+								label: "In Redis",
+								about: "Every server counts together. One more thing to run.",
+								sample:
+									"```ts\nawait redis.zadd(key, now, id);\nawait redis.zremrangebyscore(key, 0, now - WINDOW_MS);\n```",
+							},
+							{ label: "In a file", about: "Outlives a restart, but only one server may write it." },
+						],
+					},
+					{
+						name: "Answer",
+						question: "What does a refused call get?",
+						several: true,
+						options: [
+							{ label: "429 alone", about: "As now." },
+							{ label: "Retry-After", about: "When the oldest call leaves the window." },
+							{ label: "A body that says why" },
+						],
+					},
+				],
+			},
+		],
+	],
+};
+
+const FAILING: LookReply[] = [
+	{
+		text: "I'll look for the boundary's test first.",
+		calls: [
+			["bash", { command: "ls src/limits && cat src/limits/boundary.ts" }],
+			["read", { path: "src/missing.ts" }],
+			[
+				"bash",
+				{ command: "node -e \"console.log('checking'); console.error('error: no boundary test'); process.exit(3)\"" },
+			],
+			["edit", { path: "src/limit.ts", edits: [{ oldText: "not there", newText: "either" }] }],
+		],
+	},
+	{
+		calls: [
+			[
+				"write",
+				{
+					path: "src/boundary.ts",
+					content: Array.from({ length: 24 }, (_, at) => `export const at${at} = ${at};`).join("\n"),
+				},
+			],
+		],
+	},
+	{ error: "529 overloaded_error: Overloaded" },
+];
+
 export const SCENES: Record<string, Scene> = {
 	start: {
-		replies: [],
+		replies: TASKS,
 		play: async (stage) => {
+			await stage.wait(900);
+			await stage.shot("opening");
+			await stage.wait(1600);
+			await stage.shot("empty");
+			await stage.press("ctrl+o");
+			await stage.wait(700);
+			await stage.shot("about");
+			await stage.press("ctrl+o");
+			await stage.send("Write down what is open.");
+			await stage.until("with two ideas", 20_000);
 			await stage.wait(1500);
-			await stage.shot();
+			await stage.shot("tasks");
+			await stage.send("/new");
+			await stage.wait(3500);
+			await stage.shot("landing");
+			await stage.press("down");
+			await stage.wait(900);
+			await stage.shot("task");
+			await stage.press("escape");
+			stage.type("Let the");
+			await stage.wait(900);
+			await stage.shot("writing");
 		},
 	},
 	turn: {
@@ -85,6 +217,122 @@ export const SCENES: Record<string, Scene> = {
 			await stage.until("boundary with a test", 30_000);
 			await stage.wait(1200);
 			await stage.shot("done");
+			await stage.press("ctrl+t");
+			await stage.wait(600);
+			await stage.press("page-up");
+			await stage.wait(600);
+			await stage.shot("thoughts");
+			await stage.press("ctrl+t", "ctrl+o");
+			await stage.wait(600);
+			await stage.shot("open");
+		},
+	},
+	ask: {
+		replies: [QUESTIONS, { text: "In memory then, with Retry-After." }],
+		play: async (stage) => {
+			await stage.send("Make the limit fair.");
+			await stage.until("Where should", 20_000);
+			await stage.wait(900);
+			await stage.shot("form");
+			await stage.press("down");
+			await stage.wait(500);
+			await stage.shot("sample");
+			await stage.press("tab");
+			stage.type("one more server is fine");
+			await stage.wait(300);
+			await stage.shot("note");
+			await stage.press("enter", "enter");
+			await stage.wait(500);
+			await stage.press("space", "down", "space");
+			await stage.wait(500);
+			await stage.shot("several");
+			await stage.press("enter");
+			await stage.wait(500);
+			await stage.shot("review");
+			await stage.press("enter");
+			await stage.until("In memory then", 20_000);
+			await stage.wait(1500);
+			await stage.shot("answered");
+		},
+	},
+	propose: {
+		replies: [SLIDING[1] as LookReply, { text: "Left as it was." }],
+		play: async (stage) => {
+			stage.type("/ask on");
+			await stage.wait(500);
+			await stage.press("escape", "enter");
+			await stage.wait(400);
+			await stage.send("Let the minute slide.");
+			await stage.until("Accept it", 20_000);
+			await stage.wait(700);
+			await stage.shot("edit");
+			await stage.press("down", "down", "enter");
+			stage.type("keep the bucket");
+			await stage.wait(300);
+			await stage.shot("reject");
+			await stage.press("enter");
+			await stage.until("Left as it was", 20_000);
+			await stage.wait(1200);
+			await stage.shot("rejected");
+		},
+	},
+	failing: {
+		size: [110, 46],
+		replies: FAILING,
+		play: async (stage) => {
+			await stage.send("Where is the boundary tested?");
+			await stage.wait(6000);
+			await stage.shot();
+			await stage.send("!npm test");
+			await stage.until("passing", 20_000);
+			await stage.wait(1200);
+			await stage.shot();
+			await stage.send("!!ls nowhere");
+			await stage.wait(1200);
+			await stage.shot();
+		},
+	},
+	menus: {
+		replies: [],
+		play: async (stage) => {
+			stage.type("/");
+			await stage.wait(700);
+			await stage.shot("commands");
+			await stage.press("backspace");
+			stage.type("look at @src");
+			await stage.wait(900);
+			await stage.shot("files");
+			for (let at = 0; at < 12; at++) await stage.press("backspace");
+			for (const command of ["model", "settings", "hotkeys", "resume", "login"]) {
+				await stage.send(`/${command}`);
+				await stage.wait(1500);
+				await stage.shot(command);
+				await stage.press("escape");
+				await stage.wait(300);
+				if (command === "login") await stage.press("escape");
+			}
+		},
+	},
+	sheets: {
+		replies: [...TASKS, ...SLIDING],
+		play: async (stage) => {
+			await stage.send("Write down what is open.");
+			await stage.until("with two ideas", 20_000);
+			await stage.send("The limit counts calls by the clock. Let the minute slide.");
+			await stage.until("boundary with a test", 30_000);
+			await stage.wait(900);
+			for (const command of ["task", "idea", "lessons", "sessions", "usage", "review", "background", "history limit"]) {
+				await stage.send(`/${command}`);
+				await stage.wait(1300);
+				await stage.shot(command.split(" ")[0]);
+				await stage.press("escape");
+				await stage.wait(300);
+			}
+			await stage.send("/task finish");
+			await stage.wait(300);
+			await stage.press("enter");
+			await stage.wait(1500);
+			await stage.shot("finish");
 		},
 	},
 };
