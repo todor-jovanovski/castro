@@ -60,7 +60,8 @@ describe("the agent's terminal UI", () => {
 			expect(screen).not.toContain("Where do we start?");
 			expect(screen).toMatch(/^ ▌ What is here\?/m);
 			expect(screen).toMatch(/^ ◇ Thought for [\d.]+s {2}Looking around$/m);
-			expect(screen).toMatch(/^ ● \$ printf 'one\\ntwo\\n' {2}2 lines$/m);
+			// A command that took a second, as on a busy Mac, says so.
+			expect(screen).toMatch(/^ ● \$ printf 'one\\ntwo\\n' {2}2 lines(?: {2}[\d.]+s)?$/m);
 			expect(screen).toMatch(/^ ● Wrote notes\.md {2}\+1\n │ {2}\+ +1 {2}# Notes$/m);
 			expect(screen).toMatch(/^ ● Reading gone\.md {2}failed\n │ {2}ENOENT/m);
 			expect(screen).toMatch(/^ {3}It holds notes now\.$/m);
@@ -72,7 +73,7 @@ describe("the agent's terminal UI", () => {
 			agent.write(CTRL_T + CTRL_O);
 			await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);
 			agent.write(CTRL_O);
-			await agent.waitForScreen(/● \$ printf .* 2 lines\n\n/);
+			await agent.waitForScreen(/● \$ printf .* 2 lines(?: {2}[\d.]+s)?\n\n/);
 			// A click opens what it is on, and only that.
 			click(agent, "$ printf");
 			const clicked = await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);

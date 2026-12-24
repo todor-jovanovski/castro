@@ -180,12 +180,18 @@ describe("handoffs", () => {
 		const log = Array.from({ length: 4000 }, (_, i) => `Line ${i} of the build log, which goes on and on`).join("\n");
 		const agent = sandbox.startTerminal([...model.args, `Read this log:\n${log}`], { env: model.env });
 		try {
-			// The long message pushes the handoff's line off the screen, so the session files and the meter tell.
-			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
+			// The long message pushes the handoff's line off the screen, so the session files and the meter tell. The
+			// continued session's file is there before what goes into it.
+			const isHandoff = (entry: Entry) => entry.customType === "castro-handoff";
+			await eventually(
+				() => sessionFiles(sandbox).length === 2 && sessions(sandbox)[1]?.entries.some(isHandoff) === true,
+				"the continued session's handoff",
+				60_000,
+			);
 			await agent.waitForScreen(/ \d{1,2}% full/, 30_000);
 			const [, continued] = sessions(sandbox);
 			if (!continued) throw new Error("no continued session");
-			const handoff = continued.entries.find((entry) => entry.customType === "castro-handoff") as
+			const handoff = continued.entries.find(isHandoff) as
 				| (Entry & { details?: { reason: string; tokens?: number } })
 				| undefined;
 			expect(handoff?.details?.reason).toBe("threshold");
