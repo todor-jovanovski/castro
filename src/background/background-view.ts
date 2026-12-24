@@ -2,10 +2,20 @@
 // and the end of the selected one's output as it writes it, where s stops it. The agent shows it over its transcript
 // when you press Down in an empty message editor, or with /background.
 
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { keyHints } from "../tui/frame.ts";
-import { Frames, spinnerFrame } from "../tui/motion.ts";
-import type { Paint } from "../tui/palette.ts";
+import {
+	type Component,
+	decodePrintableKey,
+	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+	truncateToWidth,
+} from "@earendil-works/pi-tui";
+import { Sheet } from "../tui/hollow.ts";
+import { type Line, mark, run } from "../tui/ink.ts";
+import { ramp } from "../tui/light.ts";
+import { Motion } from "../tui/motion.ts";
+import { listRow, Notes, scrolled } from "../tui/overlay-parts.ts";
+import type { Paint } from "../tui/tones.ts";
 import type { BackgroundCommand } from "./commands.ts";
 import { duration, plainOutput } from "./describe.ts";
 
@@ -24,30 +34,30 @@ export interface BackgroundViewOptions {
 	paint: () => Paint;
 	requestRender: () => void;
 	close: () => void;
-	/** How many rows the view has. */
+	/** How many rows the view may take. */
 	height: () => number;
-	/** Whether to draw a frame around it, as over the agent's transcript. */
-	framed?: boolean;
 	now?: () => number;
 }
 
-const NOTE_MS = 3000;
 /** How many rows the output takes at least, so a command's first lines do not make the screen jump. */
 const MIN_OUTPUT_ROWS = 8;
 
 export class BackgroundView implements Component {
 	readonly #options: BackgroundViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
+	readonly #motion: Motion;
+	readonly #notes: Notes;
 	readonly #stopWatching: () => void;
 	#commands: BackgroundCommand[] = [];
 	#selected: string | undefined;
-	#note: { text: string; at: number } | undefined;
+	#scroll = 0;
 
 	constructor(options: BackgroundViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
+		this.#motion = new Motion(options.requestRender);
+		this.#notes = new Notes(this.#motion);
 		this.#refresh();
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
@@ -57,10 +67,14 @@ export class BackgroundView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
 
 	get selected(): BackgroundCommand | undefined {
 		return this.#commands.find((command) => command.id === this.#selected);
@@ -72,11 +86,6 @@ export class BackgroundView implements Component {
 			// The first running command, or else the latest one.
 			this.#selected = (this.#commands.find((command) => command.state === "running") ?? this.#commands[0])?.id;
 		}
-		// A running command's spinner turns, and its time counts up.
-		this.#frames.hold(
-			"running",
-			this.#commands.some((command) => command.state === "running"),
-		);
 	}
 
 	#move(step: number): void {
@@ -85,13 +94,8 @@ export class BackgroundView implements Component {
 		this.#selected = this.#commands[next]?.id;
 	}
 
-	#say(text: string): void {
-		const now = this.#now();
-		this.#note = { text, at: now };
-		this.#frames.until(now + NOTE_MS);
-	}
-
 	handleInput(data: string): void {
+		this.#motion.touch();
 		const typed = decodePrintableKey(data) ?? data;
 		const command = this.selected;
 		if (matchesKey(data, "escape") || typed === "q" || matchesKey(data, "ctrl+c")) {
@@ -101,11 +105,11 @@ export class BackgroundView implements Component {
 		if (matchesKey(data, "up") || typed === "k") this.#move(-1);
 		else if (matchesKey(data, "down") || typed === "j") this.#move(1);
 		else if (typed === "s" && command) {
-			if (command.state !== "running") this.#say(`${command.id} is not running`);
+			if (command.state !== "running") this.#notes.say(`${command.id} is not running`);
 			else {
-				this.#say(`Stopping ${command.id}…`);
+				this.#notes.say(`Stopping ${command.id}…`);
 				void this.#options.source.stop(command.id).then(() => {
-					this.#say(`Stopped ${command.id}`);
+					this.#notes.say(`Stopped ${command.id}`);
 					this.#options.requestRender();
 				});
 			}
@@ -115,106 +119,84 @@ export class BackgroundView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		if (!this.#options.framed) return this.#content(paint, width, this.#options.height());
-		const { highlightHigh } = paint.colors;
-		const inner = Math.max(10, width - 2);
-		const side = paint.fg(highlightHigh, "│");
-		const lines = this.#content(paint, inner, this.#options.height() - 2).map((line) => {
-			const pad = Math.max(0, inner - visibleWidth(line));
-			return `${side}${line}${" ".repeat(pad)}${side}`;
-		});
-		return [
-			paint.fg(highlightHigh, `╭${"─".repeat(inner)}╮`),
-			...lines,
-			paint.fg(highlightHigh, `╰${"─".repeat(inner)}╯`),
-		];
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const now = this.#now();
-		const { iris, subtle, muted, highlightMed, gold } = paint.colors;
+		const { soft, muted, faint, line } = paint.tones;
 		const running = this.#commands.filter((command) => command.state === "running").length;
-		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "background")}`;
-		const counted = paint.fg(subtle, `${running} running · ${this.#commands.length - running} ended`);
-		const header = [
-			`${title}${" ".repeat(Math.max(1, width - visibleWidth(title) - visibleWidth(counted) - 1))}${counted}`,
-			paint.fg(highlightMed, "─".repeat(width)),
-		];
-		const note = this.#note && now - this.#note.at < NOTE_MS ? this.#note.text : "";
-		const keys = keyHints(
+		return this.#sheet.draw(
 			paint,
 			width,
-			[
-				["↑↓", "select"],
-				["s", "stop"],
-				["q", "close"],
-			],
-			note ? paint.fg(gold, note) : "",
-		);
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), ...keys];
-		const room = Math.max(3, Math.max(6, rows) - header.length - footer.length);
-		if (this.#commands.length === 0) {
-			const empty = [
-				"",
-				`   ${paint.fg(subtle, "No commands run in the background.")}`,
-				`   ${paint.fg(muted, "The agent starts them with bash's run_in_background, and a key moves one there.")}`,
-			];
-			return [...header, ...empty, ...footer].map((line) => truncateToWidth(line, width, ""));
-		}
-		// The list takes up to a third of the room, and the selected command's output the rest.
-		const listRoom = Math.max(1, Math.min(this.#commands.length, Math.floor(room / 3)));
-		const index = Math.max(
-			0,
-			this.#commands.findIndex((command) => command.id === this.#selected),
-		);
-		const first = Math.min(Math.max(0, index - listRoom + 1), Math.max(0, this.#commands.length - listRoom));
-		const list = this.#commands.slice(first, first + listRoom).map((command) => this.#line(paint, command, width, now));
-		// As tall as the output needs, from a few lines up to the rows it has.
-		const outputRoom = Math.min(room - list.length - 1, Math.max(MIN_OUTPUT_ROWS, this.#outputLines().length));
-		const output = this.#output(paint, width, outputRoom);
-		return [...header, ...list, paint.fg(highlightMed, "╌".repeat(width)), ...output, ...footer].map((line) =>
-			truncateToWidth(line, width, ""),
+			{
+				title: "In the background",
+				right: paint.fg(muted, `${running} running · ${this.#commands.length - running} ended`),
+				keys: [
+					["↑↓", "choose"],
+					["s", "stop it"],
+					["esc", "close"],
+				],
+				said: this.#notes.text(paint),
+				most: this.#options.height(),
+			},
+			(inner, room) => {
+				if (this.#commands.length === 0)
+					return [
+						"",
+						paint.fg(soft, "No commands run in the background."),
+						paint.fg(faint, "The agent starts them with bash's run_in_background, and a key moves one there."),
+						"",
+					];
+				// The list takes up to a third of the room, and the output of the one you are on the rest.
+				const listRoom = Math.max(1, Math.min(this.#commands.length, Math.floor(room / 3)));
+				const at = this.#commands.findIndex((command) => command.id === this.#selected);
+				const shown = scrolled(this.#commands, at, listRoom, this.#scroll);
+				this.#scroll = shown.scroll;
+				const list = shown.rows.map((command) => ({
+					text: this.#line(paint, command, inner),
+					go: () => {
+						this.#selected = command.id;
+					},
+				}));
+				const output = this.#outputLines();
+				// As tall as the output needs, from a few lines up to the rows it has.
+				const outputRoom = Math.max(1, Math.min(room - list.length - 3, Math.max(MIN_OUTPUT_ROWS, output.length)));
+				const body = output
+					.slice(-outputRoom)
+					.map((each) => `  ${paint.fg(muted, truncateToWidth(each, inner - 2, "…"))}`);
+				if (body.length === 0) body.push(`  ${paint.fg(faint, "No output yet.")}`);
+				while (body.length < outputRoom) body.push("");
+				return ["", ...list, paint.fg(line, "─".repeat(inner)), ...body, ""];
+			},
 		);
 	}
 
-	#line(paint: Paint, command: BackgroundCommand, width: number, now: number): string {
-		const { iris, foam, love, subtle, muted, text } = paint.colors;
-		const selected = command.id === this.#selected;
-		const mark = selected ? paint.fg(iris, "▌") : " ";
-		const [glyph, color, state] =
-			command.state === "running"
-				? [spinnerFrame(now), iris, "running"]
-				: command.state === "exited"
-					? command.exitCode === 0
-						? ["✓", foam, "exited 0"]
-						: ["✗", love, `exited ${command.exitCode}`]
-					: command.state === "stopped"
-						? ["■", subtle, "stopped"]
-						: ["✗", love, "failed"];
-		const took = duration((command.ended ?? now) - command.started);
-		const right = `${paint.fg(muted, command.moved ? "moved · " : "")}${paint.fg(subtle, took)}`;
-		const lead = ` ${mark} ${paint.fg(color, glyph)} ${paint.fg(selected ? text : subtle, command.id.padEnd(4))} ${paint.fg(color, state.padEnd(9))} `;
-		const room = Math.max(8, width - visibleWidth(lead) - visibleWidth(right) - 2);
-		const shown = paint.fg(selected ? text : subtle, truncateToWidth(`$ ${command.command}`, room, "…"));
-		const left = `${lead}${shown}`;
-		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
+	#line(paint: Paint, command: BackgroundCommand, width: number): string {
+		const { tones } = paint;
+		const isHere = command.id === this.#selected;
+		const isRunning = command.state === "running";
+		// A running command's light breathes, and its time counts up.
+		if (isRunning) this.#motion.wake(1000);
+		const [ink, state] = isRunning
+			? [ramp(tones.line, tones.works)(0.25 + 0.75 * this.#motion.breath(1400)), "running"]
+			: command.state === "exited"
+				? command.exitCode === 0
+					? [tones.done, "exited 0"]
+					: [tones.failed, `exited ${command.exitCode}`]
+				: command.state === "stopped"
+					? [tones.line, "stopped"]
+					: [tones.failed, "failed"];
+		const says: Line = [
+			mark("● ", ink),
+			run(command.id.padEnd(5), isHere ? tones.text : tones.soft, { bold: isHere }),
+			run(state.padEnd(10), command.state === "failed" || (command.exitCode ?? 0) !== 0 ? tones.failed : tones.muted),
+			run(`$ ${command.command.split("\n")[0]}`, isHere ? tones.text : tones.soft),
+		];
+		const took = duration((command.ended ?? this.#now()) - command.started);
+		return listRow(paint, width, isHere, says, paint.fg(tones.faint, `${command.moved ? "moved · " : ""}${took}`));
 	}
 
-	/** The selected command's output, as lines of plain text. */
+	/** The output of the command you are on, as lines of plain text. */
 	#outputLines(): string[] {
 		const command = this.selected;
 		if (!command) return [];
 		const output = plainOutput(this.#options.source.tail(command.id)).replace(/\n+$/, "");
 		return output ? output.split("\n") : [];
-	}
-
-	#output(paint: Paint, width: number, room: number): string[] {
-		const { muted, subtle } = paint.colors;
-		if (!this.selected || room <= 0) return [];
-		const shown = this.#outputLines().slice(-room);
-		const body = shown.map((line) => `   ${paint.fg(subtle, truncateToWidth(line, Math.max(1, width - 4), "…"))}`);
-		if (body.length === 0) body.push(`   ${paint.fg(muted, "No output yet.")}`);
-		while (body.length < room) body.push("");
-		return body;
 	}
 }

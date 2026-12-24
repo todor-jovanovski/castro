@@ -24,6 +24,11 @@ export interface HistorySettings {
 	deleteSessionsAfterMonths?: number;
 }
 
+export interface LookSettings {
+	/** Whether things move: the lamp, what works, and what opens. Without it everything is where it goes at once. */
+	motion: boolean;
+}
+
 /** One folder's account list, by the folder as the file writes it, such as "~/projects/work". */
 export interface FolderAccountList {
 	folder: string;
@@ -40,12 +45,14 @@ export interface AccountListSettings {
 export interface Settings {
 	handoff: HandoffSettings;
 	history: HistorySettings;
+	look: LookSettings;
 	accounts: AccountListSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
 	handoff: { automatic: true, threshold: 300_000, idleThreshold: 100_000 },
 	history: { indexMonths: 12 },
+	look: { motion: true },
 	accounts: { folders: [] },
 };
 
@@ -91,6 +98,11 @@ export function settingsTemplate(): string {
 		"# How many months session files are kept, by when each was last active. Unset, Castro never deletes them; set, it",
 		"# deletes older ones with their handoffs, but never an open session's.",
 		"# delete-sessions-after-months = 24",
+		"",
+		"[look]",
+		"# Whether things move in the agent: the lamp, what works, and what opens. Without it nothing moves by itself, which",
+		"# also suits a slow connection.",
+		`# motion = ${DEFAULT_SETTINGS.look.motion}`,
 		"",
 		`[${ACCOUNTS_TABLE}]`,
 		...ACCOUNTS_COMMENTS,
@@ -144,9 +156,10 @@ export function parseSettings(text: string): ReadSettings {
 	const problems: string[] = [];
 	const handoff = { ...DEFAULT_SETTINGS.handoff };
 	const history: HistorySettings = { ...DEFAULT_SETTINGS.history };
+	const look = { ...DEFAULT_SETTINGS.look };
 	const accounts: AccountListSettings = { folders: [] };
 	for (const [name, value] of Object.entries(document)) {
-		if (name !== "handoff" && name !== "history" && name !== ACCOUNTS_TABLE) {
+		if (name !== "handoff" && name !== "history" && name !== "look" && name !== ACCOUNTS_TABLE) {
 			problems.push(`${name} is not a setting Castro knows; it keeps its default`);
 			continue;
 		}
@@ -160,11 +173,16 @@ export function parseSettings(text: string): ReadSettings {
 				if (problem) problems.push(`${name}.${tomlKey(key)} ${problem}; it is left out`);
 				continue;
 			}
-			const problem = name === "handoff" ? readHandoff(handoff, key, setting) : readHistory(history, key, setting);
+			const problem =
+				name === "handoff"
+					? readHandoff(handoff, key, setting)
+					: name === "look"
+						? readLook(look, key, setting)
+						: readHistory(history, key, setting);
 			if (problem) problems.push(`${name}.${key} ${problem}; it keeps its default`);
 		}
 	}
-	return { settings: { handoff, history, accounts }, problems };
+	return { settings: { handoff, history, look, accounts }, problems };
 }
 
 /** A key as TOML writes it: bare when it can be, quoted otherwise. */
@@ -175,6 +193,14 @@ export function tomlKey(key: string): string {
 function wholeNumber(setting: unknown): number | undefined {
 	const value = typeof setting === "bigint" ? Number(setting) : setting;
 	return typeof value === "number" && Number.isInteger(value) ? value : undefined;
+}
+
+/** Reads one of the look's settings; says what is wrong with it, if anything. */
+function readLook(look: LookSettings, key: string, setting: unknown): string | undefined {
+	if (key !== "motion") return "is not a setting Castro knows";
+	if (typeof setting !== "boolean") return "should be true or false";
+	look.motion = setting;
+	return undefined;
 }
 
 /** Reads one of the handoff's settings; says what is wrong with it, if anything. */

@@ -45,7 +45,7 @@ describe("the location line", () => {
 	it("names what has no lines, such as a picture, by its path alone", () => {
 		const picture = { path: `${cwd}/logo.png`, errors: 0 };
 		expect(describeLocation(picture, cwd, home)).toBe("logo.png");
-		expect(statusText({ attached: true, location: picture }, false, cwd, home)).toBe("editor: logo.png");
+		expect(statusText({ attached: true, location: picture }, false, cwd, home)).toBe("logo.png");
 	});
 
 	it("says there is nothing to share while unfocused, with no editor, or with no file open", () => {
@@ -76,11 +76,11 @@ describe("the location line", () => {
 
 describe("the status line", () => {
 	it("shows the location your next message would carry, or that you are unfocused", () => {
-		expect(statusText({ attached: true, location: at }, false, cwd, home)).toBe("editor: src/editor/rpc.ts:120");
+		expect(statusText({ attached: true, location: at }, false, cwd, home)).toBe("src/editor/rpc.ts:120");
 		expect(
 			statusText({ attached: true, location: { ...at, selection: { from: 118, to: 130 } } }, false, cwd, home),
-		).toBe("editor: src/editor/rpc.ts:118-130");
-		expect(statusText({ attached: true, location: at }, true, cwd, home)).toBe("editor: unfocused");
+		).toBe("src/editor/rpc.ts:118-130");
+		expect(statusText({ attached: true, location: at }, true, cwd, home)).toBe("unfocused");
 		expect(statusText({ attached: false }, false, cwd, home)).toBeUndefined();
 		expect(statusText(undefined, false, cwd, home)).toBeUndefined();
 	});

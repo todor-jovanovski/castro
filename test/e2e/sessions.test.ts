@@ -31,7 +31,7 @@ describe("the orchestrator", () => {
 		const client = herdr.attachClient({ cols: 140, rows: 40 });
 		try {
 			await invoke(herdr, "sessions");
-			await client.waitForScreen("castro sessions", 30_000);
+			await client.waitForScreen("╭─ Sessions ─", 30_000);
 			await client.waitForScreen(/api\s+\S*api/);
 			await client.waitForScreen("1 open");
 
@@ -42,7 +42,7 @@ describe("the orchestrator", () => {
 			await waitFor("The agent's pane focused", async () =>
 				(await panes(herdr, api.workspace)).find((pane) => pane.focused)?.pane_id === agent.pane_id ? true : undefined,
 			);
-			await waitFor("The popup closed", async () => (client.screen().includes("castro sessions") ? undefined : true));
+			await waitFor("The popup closed", async () => (client.screen().includes("╭─ Sessions ─") ? undefined : true));
 		} finally {
 			client.dispose();
 		}

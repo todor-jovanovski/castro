@@ -1,10 +1,10 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { Paint, palette } from "../tui/palette.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 import { LessonView } from "./lesson-view.ts";
 import type { Lesson } from "./lessons.ts";
 
-const paint = new Paint(palette("dark"), "truecolor");
+const paint = new Paint(tonesOf({}), "truecolor");
 
 function lesson(id: string, status: Lesson["status"], extra: Partial<Lesson> = {}): Lesson {
 	return {
@@ -80,14 +80,14 @@ describe("/lessons", () => {
 			lesson("gone", "retired"),
 		]);
 		const shown = screen();
-		expect(shown).toMatch(/lessons +castro · 1 to review · 1 lesson, about \d+ of 1,500 tokens/);
-		expect(shown.indexOf("│ to review ")).toBeLessThan(shown.indexOf("Title of kept"));
+		expect(shown).toMatch(/Lessons ─+ castro · 1 to review · 1 lesson, about \d+ of 1,500 tokens/);
+		expect(shown.indexOf("│ To review ")).toBeLessThan(shown.indexOf("Title of kept"));
 		expect(shown).toMatch(/Title of waiting +castro · login · 1m ago/);
 		expect(shown).toContain("Text of waiting");
 		expect(shown).toContain("Why: Why waiting");
 		expect(shown).toContain("Replaces: Title of kept");
 		expect(shown).not.toContain("Title of gone");
-		expect(shown).toContain("enter accept · e edit · r reject · s every project");
+		expect(shown).toContain("↵ accept  e edit  r reject  s every project");
 		component.dispose();
 	});
 
@@ -100,10 +100,10 @@ describe("/lessons", () => {
 		const shown = screen();
 		expect(shown).toMatch(/Title of everywhere +every project · 1m ago/);
 		const at = (text: string) => shown.indexOf(text);
-		expect(at("│ for every project ")).toBeGreaterThan(at("Title of everywhere"));
-		expect(at("Title of tip")).toBeGreaterThan(at("│ for every project "));
-		expect(at("│ for castro ")).toBeGreaterThan(at("Title of tip"));
-		expect(at("Title of local")).toBeGreaterThan(at("│ for castro "));
+		expect(at("│ For every project ")).toBeGreaterThan(at("Title of everywhere"));
+		expect(at("Title of tip")).toBeGreaterThan(at("│ For every project "));
+		expect(at("│ For castro ")).toBeGreaterThan(at("Title of tip"));
+		expect(at("Title of local")).toBeGreaterThan(at("│ For castro "));
 		expect(shown).toContain("s this project only");
 		await press("s");
 		await press("j");
@@ -151,7 +151,7 @@ describe("/lessons", () => {
 	it("shows the retired lessons, from which o restores one", async () => {
 		const { press, calls, screen } = view([lesson("kept", "accepted"), lesson("gone", "retired")]);
 		await press("a");
-		expect(screen()).toContain("retired lessons");
+		expect(screen()).toContain("Retired lessons");
 		expect(screen()).toContain("Title of gone");
 		expect(screen()).not.toContain("Title of kept");
 		await press("o");

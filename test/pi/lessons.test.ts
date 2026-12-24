@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { acceptedLessons, generalLessonsDir, listLessons } from "../../src/tasks/lessons.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
@@ -49,12 +49,12 @@ describe("lessons", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Learn\r");
 			await agent.waitForScreen("Proposed a lesson and a preference.", 30_000);
 			await agent.waitForScreen("✎ 2 to review", 10_000);
 			agent.write("/lessons\r");
-			await agent.waitForScreen("castro lessons", 10_000);
+			await agent.waitForScreen("╭─ Lessons", 10_000);
 			await agent.waitForScreen(rules, 10_000);
 			await agent.waitForScreen("+ - Fetch before branching.", 10_000);
 			agent.write("\r");
@@ -67,7 +67,7 @@ describe("lessons", () => {
 			agent.write("q");
 			// Closed, and reviewed, so the footer counts none.
 			const deadline = Date.now() + 10_000;
-			while (/castro lessons|✎ \d+ to review/.test(agent.screen())) {
+			while (/╭─ Lessons|✎ \d+ to review/.test(agent.screen())) {
 				if (Date.now() > deadline)
 					throw new Error(`/lessons is still open, or the footer counts proposals:\n${agent.screen()}`);
 				await new Promise((resolve) => setTimeout(resolve, 100));
@@ -112,7 +112,7 @@ describe("lessons", () => {
 		try {
 			await agent.waitForScreen("Created the task login for this session", 30_000);
 			agent.write("Ship it\r");
-			await agent.waitForScreen("castro finish login", 30_000);
+			await agent.waitForScreen("╭─ Finish login", 30_000);
 			await agent.waitForScreen("Lessons it proposed", 10_000);
 			await agent.waitForScreen(/The login form posts twice on Enter +‹ later ›/, 10_000);
 			agent.write(" ");

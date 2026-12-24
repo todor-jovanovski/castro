@@ -15,7 +15,7 @@ import { linkFor } from "./editor.ts";
 import type { RevertedInReview } from "./editor-link.ts";
 import { LOCATION_PREFIX, trailingLocationLine } from "./location-line.ts";
 import { reviewInWorkspaceEditor } from "./open-in-editor.ts";
-import { OVERLAY, overlayHeight, paintOf, showOwnOverlay } from "./own-overlays.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 import { type ReviewRow, type ReviewTarget, ReviewView } from "./review-view.ts";
 import { taskSession } from "./task-session.ts";
 import { undoTurn } from "./undo-turn.ts";
@@ -83,14 +83,14 @@ export async function reviewList(): Promise<ReviewList> {
 	const shownLast = open ? undefined : last?.end;
 	const earlier = (task ? theTask : mine).filter((turn) => turn.files > 0 && turn.end !== shownLast).reverse();
 	const bySession = Map.groupBy(earlier, (turn) => turn.session);
-	if (earlier.length > 0) rows.push({ kind: "heading", text: "earlier turns" });
+	if (earlier.length > 0) rows.push({ kind: "heading", text: "Earlier turns" });
 	for (const [id, turns] of bySession) {
 		if (bySession.size > 1) {
 			const first = turns.at(-1);
 			const when = first
 				? new Date(first.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
 				: "";
-			rows.push({ kind: "heading", text: id === session ? "this session" : `session of ${when}` });
+			rows.push({ kind: "heading", text: id === session ? "This session" : `Session of ${when}` });
 		}
 		for (const turn of turns) rows.push({ kind: "target", target: { kind: "turn", turn } });
 	}
@@ -176,16 +176,19 @@ export async function showReview(ctx: ExtensionContext): Promise<void> {
 	const chosen = await showOwnOverlay(() =>
 		ctx.ui.custom<{ open: ReviewTarget } | { undo: TurnRecord } | undefined>(
 			(tui, _theme, _keybindings, done) =>
-				new ReviewView({
-					rows: list.rows,
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					height: () => overlayHeight(tui.terminal.rows, 10),
-					open: (target) => done({ open: target }),
-					undo: (turn) => done({ undo: turn }),
-					close: () => done(undefined),
-				}),
-			OVERLAY,
+				rising(
+					tui,
+					new ReviewView({
+						rows: list.rows,
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						height: () => sheetHeight(tui.terminal.rows, 10),
+						open: (target) => done({ open: target }),
+						undo: (turn) => done({ undo: turn }),
+						close: () => done(undefined),
+					}),
+				),
+			SHEET,
 		),
 	);
 	try {

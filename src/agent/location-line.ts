@@ -32,7 +32,7 @@ export const LOCATION_PREFIX = "Editor: ";
 /** The lines that say there is no location to share, which only follow a location. */
 const NO_LOCATION = new Set(["closed", "not shared", "no file open"].map((what) => `${LOCATION_PREFIX}${what}`));
 
-/** A path as the location line and the status line write it: relative to the session's folder, or under ~. */
+/** A path as the location line and the foot write it: relative to the session's folder, or under ~. */
 export function displayPath(path: string, cwd: string, home: string = homedir()): string {
 	const inside = relative(cwd, path);
 	if (inside && !inside.startsWith(`..${sep}`) && inside !== ".." && !isAbsolute(inside)) return inside;
@@ -88,17 +88,17 @@ export function trailingLocationLine(text: string): string | undefined {
 	return line.includes("\n") ? undefined : line;
 }
 
-/** What the status line says: the location your next message would carry, or that you are unfocused. */
+/** What the foot says: the location your next message would carry, or that you are unfocused. */
 export function statusText(
 	state: EditorState | undefined,
 	unfocused: boolean,
 	cwd: string,
 	home?: string,
 ): string | undefined {
-	if (unfocused) return "editor: unfocused";
+	if (unfocused) return "unfocused";
 	const location = state?.attached ? state.location : undefined;
 	if (!location) return undefined;
 	const { line, selection } = location;
 	const lines = selection && selection.from !== selection.to ? `${selection.from}-${selection.to}` : line;
-	return `editor: ${displayPath(location.path, cwd, home)}${lines ? `:${lines}` : ""}`;
+	return `${displayPath(location.path, cwd, home)}${lines ? `:${lines}` : ""}`;
 }

@@ -6,8 +6,9 @@ import type { CastroSandbox } from "../support/sandbox.ts";
 
 export const TEST_EXTENSION = fileURLToPath(new URL("./test-extension.ts", import.meta.url));
 
-/** One reply of the scripted model: text, tool calls, or both, or an error with the response it came in. */
+/** One reply of the scripted model: thinking, text and tool calls, or an error with the response it came in. */
 export interface ScriptStep {
+	thinking?: string;
 	text?: string;
 	toolCalls?: { name: string; arguments: JsonObject }[];
 	error?: { message: string; status?: number; headers?: Record<string, string> };

@@ -1,22 +1,27 @@
-// The /model picker (docs/phase-3-plan.md step 2), in place of pi's model selector and in its look: a row for each model
-// under each account the folder's list names, with the account's provider and kind, and a subscription's limit window
-// closest to running out, or that it reached a limit. It searches as pi's does, Tab switches to the session's scoped
-// models where there are any, Enter chooses and pi's save key makes the model the default too. It refreshes the model
-// catalogs as it opens, as pi's does, and the limit windows show as agents learn them. The limit prompt (step 3) opens
-// it headed by the limit the session's account hit, on the first row that can carry the turn on.
-import { DynamicBorder, type ExtensionUIContext, keyHint } from "@earendil-works/pi-coding-agent";
+// The /model picker (docs/phase-3-plan.md step 2), in place of pi's model selector: a row for each model under each
+// account the folder's list names, with the account's provider and kind, and a subscription's limit window closest to
+// running out, or that it reached a limit. It searches as pi's does, Tab switches to the session's scoped models where
+// there are any, Enter chooses and pi's save key makes the model the default too. It refreshes the model catalogs as it
+// opens, as pi's does, and the limit windows show as agents learn them. The limit prompt (step 3) opens it headed by
+// the limit the session's account hit, on the first row that can carry the turn on.
 import {
 	type Component,
 	type Focusable,
 	getSelectPageIndex,
-	Input,
+	type Input,
 	type KeybindingsManager,
-	truncateToWidth,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { joinedLines } from "../../tui/frame.ts";
-import { resetText } from "../../tui/meters.ts";
+import { type KeyHint, Sheet, type SheetLine } from "../../tui/hollow.ts";
+import { cut, filled, type Line, mark, run, spread, toText, width as widthOf } from "../../tui/ink.ts";
+import { keySign } from "../../tui/key-signs.ts";
+import { Motion } from "../../tui/motion.ts";
+import { fieldOf, scrolled } from "../../tui/overlay-parts.ts";
+import { fuel, mixed, type Paint } from "../../tui/tones.ts";
+import { meterLines } from "../../tui/usage-meters.ts";
 import {
 	isLimited,
 	type LimitWindow,
@@ -27,18 +32,22 @@ import {
 import type { Model } from "../routed-model.ts";
 import { type ModelRow, searchRows } from "./model-rows.ts";
 
-type Theme = ExtensionUIContext["theme"];
-
-const MAX_VISIBLE = 10;
+/** The most models that show at once, and the least. */
+const MOST_ROWS = 14;
+const LEAST_ROWS = 4;
+/** The most cells a model and an account take. */
 const MODEL_COLUMN = 48;
 const ACCOUNT_COLUMN = 28;
+const GAP = 3;
 
 export type PickedModel = { row: ModelRow<Model>; asDefault: boolean };
 
 export interface ModelPickerOptions {
-	theme: Theme;
+	paint: () => Paint;
 	keybindings: KeybindingsManager;
 	requestRender: () => void;
+	/** The most rows it takes. */
+	height: () => number;
 	/** The rows as they are now, which a refresh of the catalogs changes. */
 	rows: () => ModelRow<Model>[];
 	/** Whether a row is among the session's scoped models, or undefined while the session has none. */
@@ -61,7 +70,7 @@ export interface ModelPickerOptions {
 	watchLimits: (changed: () => void) => () => void;
 	/** Refreshes the model catalogs, resolving with what went wrong, if anything. */
 	refresh: (signal: AbortSignal) => Promise<string | undefined>;
-	/** What the list holds, as the line above the search says it. */
+	/** What the list holds, as the line below it says. */
 	hint: string;
 	search?: string;
 	done: (picked: PickedModel | undefined) => void;
@@ -88,27 +97,39 @@ function distinctName(model: Model): string | undefined {
 		: name;
 }
 
+/** An account's service and kind, as Anthropic subscription. */
+function serviceText({ account }: ModelRow<Model>): string {
+	return `${account.service}${account.kind ? ` ${account.kind}` : ""}`;
+}
+
 export class ModelPicker implements Component, Focusable {
+	/** It draws a frame of its own, so none is drawn around it. */
+	readonly hasFrame = true;
 	readonly #options: ModelPickerOptions;
-	readonly #search = new Input();
-	readonly #border = new DynamicBorder();
+	readonly #search: Input;
+	readonly #sheet = new Sheet();
+	readonly #motion: Motion;
 	readonly #abort = new AbortController();
 	readonly #stopWatching: () => void;
 	readonly #now: () => number;
 	#all: ModelRow<Model>[] = [];
 	#shown: ModelRow<Model>[] = [];
 	#selected = 0;
+	#scroll = 0;
+	/** How many models showed last, which a page goes by. */
+	#room = MOST_ROWS;
 	#scope: "all" | "scoped";
-	#status: { text: string; kind: "muted" | "success" | "error" } | undefined = {
-		text: "Refreshing model catalogs…",
-		kind: "muted",
-	};
+	/** Whether the catalogs are being refreshed, and then what went wrong with that. */
+	#isRefreshing = true;
+	#problem: string | undefined;
 	#closed = false;
 	#focused = false;
 
 	constructor(options: ModelPickerOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
+		this.#search = fieldOf(options.paint, "type to search");
+		this.#motion = new Motion(options.requestRender);
 		this.#scope = options.scoped && !options.showAll ? "scoped" : "all";
 		if (options.search) this.#search.setValue(options.search);
 		this.#load(options.initial ?? options.current);
@@ -130,10 +151,13 @@ export class ModelPicker implements Component, Focusable {
 		this.#closed = true;
 		this.#abort.abort();
 		this.#stopWatching();
+		this.#motion.dispose();
 	}
 
-	invalidate(): void {
-		this.#border.invalidate();
+	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
 	}
 
 	/** Takes the rows as they are now, keeping a model selected where it is still listed. */
@@ -164,7 +188,8 @@ export class ModelPicker implements Component, Focusable {
 			clearTimeout(timeout);
 		}
 		if (this.#closed) return;
-		this.#status = problem ? { text: problem, kind: "error" } : { text: "Model catalogs refreshed.", kind: "success" };
+		this.#isRefreshing = false;
+		this.#problem = problem;
 		this.#load(this.#shown[this.#selected]?.model);
 		this.#options.requestRender();
 	}
@@ -177,7 +202,7 @@ export class ModelPicker implements Component, Focusable {
 	handleInput(data: string): void {
 		const keys = this.#options.keybindings;
 		const count = this.#shown.length;
-		const page = getSelectPageIndex(keys, data, this.#selected, count, MAX_VISIBLE);
+		const page = getSelectPageIndex(keys, data, this.#selected, count, this.#room);
 		if (keys.matches(data, "tui.input.tab")) {
 			if (!this.#options.scoped) return;
 			this.#scope = this.#scope === "all" ? "scoped" : "all";
@@ -218,118 +243,143 @@ export class ModelPicker implements Component, Focusable {
 		return this.#options.spent?.(row) === true || isLimited(this.#options.limits(row.model.provider), this.#now());
 	}
 
-	#windowText(window: LimitWindow, withReset: boolean): string {
-		const { theme } = this.#options;
-		const used = Math.round(window.used);
-		const color = used >= 90 ? "error" : used >= 70 ? "warning" : "muted";
-		const reset =
-			withReset && window.resetsAt !== undefined ? ` resets ${resetText(window.resetsAt, this.#now())}` : "";
-		return `${theme.fg(color, `${window.label} ${used}%`)}${theme.fg("dim", reset)}`;
+	/** What stands at a row's right: that it reached a limit, or how full its tightest window is, and what the row is. */
+	#facts({ tones }: Paint, row: ModelRow<Model>): Line {
+		const tightest = row.account.kind === "subscription" ? this.#tightest(row.model.provider) : undefined;
+		const tags = [
+			...(same(row, this.#options.current) ? ["this session's"] : []),
+			...(this.#options.isDefault(row) ? ["default"] : []),
+		];
+		return [
+			run(tags.join(", "), tones.accent),
+			...(this.#spent(row)
+				? [run("  limit reached", tones.failed)]
+				: tightest
+					? [
+							run(`  ${tightest.label} `, tones.muted),
+							run(`${Math.round(tightest.used)}%`.padStart(4), fuel(tones, tightest.used / 100)),
+						]
+					: []),
+		];
 	}
 
-	/** The account's provider and kind, and for a subscription, its window closest to running out. */
-	#accountText(row: ModelRow<Model>): string {
-		const { theme } = this.#options;
-		const { account } = row;
-		const kind = account.kind ? ` ${account.kind}` : "";
-		const parts = [theme.fg("muted", `${account.service}${kind}`)];
-		const tightest = account.kind === "subscription" ? this.#tightest(row.model.provider) : undefined;
-		if (this.#spent(row)) parts.push(theme.fg("error", "limit reached"));
-		else if (tightest) parts.push(this.#windowText(tightest, false));
-		if (this.#options.isDefault(row)) parts.push(theme.fg("muted", "default"));
-		return parts.join(theme.fg("muted", " · "));
-	}
-
-	#rowLine(row: ModelRow<Model>, selected: boolean, widths: { model: number; account: number }): string {
-		const { theme } = this.#options;
-		const cursor = selected ? theme.fg("accent", "→ ") : "  ";
-		const current = same(row, this.#options.current) ? theme.fg("accent", "✓ ") : "  ";
+	#line(paint: Paint, row: ModelRow<Model>, index: number, columns: number[], width: number): SheetLine {
+		const { tones, mode } = paint;
+		const isHere = index === this.#selected;
+		const [model = 0, account = 0, service = 0] = columns;
 		const name = distinctName(row.model);
-		const model = truncateToWidth(
-			`${selected ? theme.fg("accent", row.model.id) : row.model.id}${name ? theme.fg("muted", ` (${name})`) : ""}`,
-			widths.model,
-			"…",
-		);
-		const account = truncateToWidth(theme.fg("text", row.account.name), widths.account, "…");
-		const pad = (text: string, width: number) => text + " ".repeat(Math.max(0, width - visibleWidth(text)));
-		return `${cursor}${current}${pad(model, widths.model)}  ${pad(account, widths.account)}  ${this.#accountText(row)}`;
+		const what: Line = [run(row.model.id, isHere ? tones.text : tones.soft, { bold: isHere })];
+		if (name) what.push(run(`  ${name}`, tones.faint));
+		const line: Line = [
+			isHere ? mark("❯ ", tones.accent) : mark("  "),
+			...filled(cut(what, model), model + GAP),
+			...filled(cut([run(row.account.name, tones.soft)], account), account + GAP),
+			...(service > 0 ? [run(serviceText(row), tones.faint)] : []),
+		];
+		const go = () => {
+			this.#selected = index;
+		};
+		return { text: toText(spread(line, this.#facts(paint, row), width), mode), go };
+	}
+
+	/** How wide the models, their accounts and the accounts' services are, the last without room where there is none. */
+	#columns(paint: Paint, width: number): number[] {
+		const widest = (of: (row: ModelRow<Model>) => number) => Math.max(0, ...this.#shown.map(of));
+		const model = widest((row) => {
+			const name = distinctName(row.model);
+			return visibleWidth(row.model.id) + (name ? visibleWidth(name) + 2 : 0);
+		});
+		const columns = [
+			Math.min(model, MODEL_COLUMN, Math.max(8, Math.floor(width * 0.5))),
+			Math.min(
+				widest((row) => visibleWidth(row.account.name)),
+				ACCOUNT_COLUMN,
+			),
+		];
+		const service = widest((row) => visibleWidth(serviceText(row)));
+		const facts = widest((row) => widthOf(this.#facts(paint, row)));
+		const taken = columns.reduce((sum, each) => sum + each + GAP, 2);
+		return taken + service + 2 + facts <= width ? [...columns, service] : columns;
 	}
 
 	/** What the selected row is: the model's name, its account, and a subscription's every window. */
-	#detail(row: ModelRow<Model>): string[] {
-		const { theme } = this.#options;
+	#detail(paint: Paint, row: ModelRow<Model>, width: number): string[] {
+		const { tones, mode } = paint;
 		const { account, model } = row;
-		const what = `${model.name || model.id} · ${account.name}${account.kind ? `, ${account.service} ${account.kind}` : ""}`;
-		const lines = [theme.fg("muted", `  ${what}`)];
-		if (account.kind !== "subscription") return lines;
+		const what: Line = [
+			run(model.name || model.id, tones.soft),
+			run(`  ${account.name}${account.kind ? `, ${serviceText(row)}` : ""}`, tones.muted),
+		];
+		if (account.kind !== "subscription") return [toText(cut(what, width), mode)];
 		const limits = this.#options.limits(model.provider);
+		if (limits?.plan) what.push(run(`, ${limits.plan}`, tones.muted));
+		const first = toText(cut(what, width), mode);
 		const now = this.#now();
-		const windows = (limits?.windows ?? []).map((window) => windowAt(window, now));
-		const plan = limits?.plan ? theme.fg("muted", `${limits.plan}: `) : "";
-		lines.push(
-			windows.length > 0
-				? `  ${plan}${windows.map((window) => this.#windowText(window, true)).join(theme.fg("muted", " · "))}`
-				: theme.fg("dim", "  No limit windows known yet"),
-		);
-		return lines;
+		if (!limits || limits.windows.length === 0) return [first, paint.fg(tones.faint, "No limit windows known yet")];
+		const options = { barWidth: 10, resets: true, scope: model.provider };
+		const meters = meterLines(paint, this.#motion, limits.windows, now, options);
+		const joined = meters.join("   ");
+		return [first, ...(visibleWidth(joined) <= width ? [joined] : meters)];
+	}
+
+	/** What stands at the lower edge while the catalogs are refreshed. */
+	#refreshing({ tones, mode }: Paint): string {
+		if (!this.#isRefreshing) return "";
+		const light = mixed(tones.line, tones.works, 0.4 + 0.6 * this.#motion.breath());
+		return toText([run("Refreshing the catalogs", light)], mode);
 	}
 
 	render(width: number): string[] {
-		const { theme, hint, title } = this.#options;
-		const lines: string[] = [...this.#border.render(width), ""];
-		if (title) {
-			lines.push(...wrapTextWithAnsi(title, Math.max(10, width - 2)).map((line) => theme.fg("error", line)), "");
-		}
-		if (this.#options.scoped) {
-			const scope = (name: "all" | "scoped") => theme.fg(this.#scope === name ? "accent" : "muted", name);
-			lines.push(`${theme.fg("muted", "Scope: ")}${scope("all")}${theme.fg("muted", " | ")}${scope("scoped")}`);
-			lines.push(`${keyHint("tui.input.tab", "scope")}${theme.fg("muted", " (all/scoped)")}`);
-		}
-		lines.push(theme.fg("warning", hint), "");
-		lines.push(...this.#search.render(width), "");
-
-		const count = this.#shown.length;
-		const start = Math.max(0, Math.min(this.#selected - Math.floor(MAX_VISIBLE / 2), count - MAX_VISIBLE));
-		const end = Math.min(start + MAX_VISIBLE, count);
-		const modelWidth = Math.min(
-			MODEL_COLUMN,
-			Math.max(
-				8,
-				...this.#shown.map((row) => {
-					const name = distinctName(row.model);
-					return visibleWidth(row.model.id) + (name ? name.length + 3 : 0);
-				}),
-			),
-		);
-		const accountWidth = Math.min(
-			ACCOUNT_COLUMN,
-			Math.max(4, ...this.#shown.map((row) => visibleWidth(row.account.name))),
-		);
-		for (let index = start; index < end; index++) {
-			const row = this.#shown[index];
-			if (row) lines.push(this.#rowLine(row, index === this.#selected, { model: modelWidth, account: accountWidth }));
-		}
-		if (start > 0 || end < count) lines.push(theme.fg("muted", `  (${this.#selected + 1}/${count})`));
-		const selected = this.#shown[this.#selected];
-		if (count === 0) lines.push(theme.fg("muted", "  No matching models"));
-		else if (selected) lines.push("", ...this.#detail(selected));
-		const status = this.#status;
-		if (status) {
-			lines.push(
-				"",
-				...wrapTextWithAnsi(status.text, Math.max(10, width - 2)).map((line) => theme.fg(status.kind, `  ${line}`)),
-			);
-		}
-		const keys = [
-			keyHint("tui.select.confirm", "to select"),
-			keyHint("app.models.save", "to set as default"),
-			keyHint("tui.select.cancel", this.#options.cancel ?? "to cancel"),
+		const paint = this.#options.paint();
+		const { tones, mode } = paint;
+		const { title, hint, scoped, cancel, keybindings } = this.#options;
+		const scope = (name: "all" | "scoped") => run(name, this.#scope === name ? tones.accent : tones.faint);
+		const [save] = keybindings.getKeys("app.models.save");
+		const keys: KeyHint[] = [
+			["↵", "use it"],
+			...(save ? ([[keySign(save), "by default too"]] as const) : []),
+			...(scoped ? ([["⇥", this.#scope === "all" ? "the scoped ones" : "all of them"]] as const) : []),
+			["esc", cancel ?? "leave it"],
 		];
-		lines.push(
-			"",
-			...joinedLines(keys, theme.fg("muted", " · "), width, { lead: "  " }),
-			...this.#border.render(width),
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: "Model",
+				right: scoped ? toText([scope("all"), run("  "), scope("scoped")], mode) : "",
+				keys,
+				said: this.#refreshing(paint),
+				most: this.#options.height(),
+				...(title ? { edge: tones.asks } : {}),
+			},
+			(inner, room) => {
+				const wrapped = (text: string) => wrapTextWithAnsi(text, inner);
+				const above = [
+					"",
+					...(title ? [...wrapped(paint.bold(tones.text, title)), ""] : []),
+					`${paint.fg(tones.accent, "❯")} ${this.#search.render(Math.max(4, inner - 2))[0] ?? ""}`,
+					"",
+				];
+				const selected = this.#shown[this.#selected];
+				const below = [
+					...(selected ? ["", ...this.#detail(paint, selected, inner)] : []),
+					"",
+					...(this.#problem ? wrapped(paint.fg(tones.failed, this.#problem)) : []),
+					...wrapped(paint.fg(tones.faint, hint)),
+					"",
+				];
+				const least = Math.min(LEAST_ROWS, Math.max(1, this.#shown.length));
+				this.#room = Math.max(least, Math.min(MOST_ROWS, room - above.length - below.length));
+				const columns = this.#columns(paint, inner);
+				const lines = this.#shown.map((row, index) => () => this.#line(paint, row, index, columns, inner));
+				const shown = scrolled(lines, this.#selected, this.#room, this.#scroll);
+				this.#scroll = shown.scroll;
+				const list = shown.rows.map((line) => line());
+				if (list.length === 0) list.push(paint.fg(tones.soft, "No model matches."));
+				const hidden = this.#shown.length - shown.rows.length;
+				if (hidden > 0) below.unshift(paint.fg(tones.faint, `  ${this.#selected + 1} of ${this.#shown.length}`));
+				return [...above, ...list, ...below];
+			},
 		);
-		return lines.map((line) => truncateToWidth(line, width, ""));
 	}
 }

@@ -1,6 +1,6 @@
 // castro sessions: the orchestrator, full screen in any terminal, or in a herdr popup from its global shortcut; with
 // --list, one line per open session.
-import { getTerminalColorMode, ProcessTerminal, type TerminalColors, TuiAltScreen } from "@earendil-works/pi-tui";
+import { getTerminalColorMode, ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
 import { log } from "../log.ts";
 import { goToSession, outsideHerdr, sessionActions } from "../sessions/actions.ts";
 import { confirmOpenSessions, openSessions } from "../sessions/open-sessions.ts";
@@ -8,10 +8,14 @@ import { listLines } from "../sessions/overview.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";
 import { fileSessionsSource } from "../sessions/source.ts";
 import { projectTasks } from "../sessions/task-start.ts";
+import { readSettings } from "../settings.ts";
 import { PROCESS_TITLE, recordRunningVersion } from "../setup/running.ts";
-import { Paint, palette } from "../tui/palette.ts";
+import { standStill } from "../tui/motion.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 
 const USAGE = "Usage: castro sessions [--list]";
+/** How long the terminal has to say what its colors are, before it is taken to be dark. */
+const COLORS_MS = 200;
 
 export async function runSessions(args: string[]): Promise<void> {
 	if (args.includes("--help") || args.includes("-h")) {
@@ -35,22 +39,17 @@ export async function runSessions(args: string[]): Promise<void> {
 	await showSessions();
 }
 
-function appearanceOf(colors: TerminalColors): "dark" | "light" {
-	const background = colors.background;
-	if (!background) return "dark";
-	const luminance = (0.2126 * background.r + 0.7152 * background.g + 0.0722 * background.b) / 255;
-	return luminance > 0.5 ? "light" : "dark";
-}
-
 /** The orchestrator, full screen, until you quit it or go to a session. */
 async function showSessions(): Promise<void> {
 	// It may stay open for long, as in a tab of its own, so an update keeps its version meanwhile.
 	process.title = PROCESS_TITLE;
 	recordRunningVersion();
+	if (!readSettings().settings.look.motion) standStill();
 	const terminal = new ProcessTerminal();
 	const tui = new TuiAltScreen(terminal, false);
-	let paint = new Paint(palette("dark"), getTerminalColorMode());
+	let paint = new Paint(tonesOf({}), getTerminalColorMode());
 	let printed: string | undefined;
+	let isClosed = false;
 	let finish: () => void = () => {};
 	const finished = new Promise<void>((resolve) => {
 		finish = resolve;
@@ -78,19 +77,27 @@ async function showSessions(): Promise<void> {
 		requestRender: () => tui.requestRender(),
 		close: () => finish(),
 		height: () => terminal.rows,
+		fills: true,
 	});
-	tui.setLayoutRoot(view);
 	tui.setFocus(view);
 	tui.start();
-	void tui.queryTerminalColors({ timeoutMs: 150 }).then(
-		(colors) => {
-			paint = new Paint(palette(appearanceOf(colors)), getTerminalColorMode());
+	// Drawn once the terminal's colors are known, so it does not change color as it opens.
+	void tui
+		.queryTerminalColors({ timeoutMs: COLORS_MS })
+		.then(
+			(colors) => {
+				paint = new Paint(tonesOf(colors), getTerminalColorMode());
+			},
+			() => undefined,
+		)
+		.then(() => {
+			if (isClosed) return;
+			tui.setLayoutRoot(view);
 			tui.requestRender(true);
-		},
-		() => undefined,
-	);
+		});
 	log("sessions", "opened the orchestrator");
 	await finished;
+	isClosed = true;
 	view.dispose();
 	// Back to the screen as it was, rather than the orchestrator's last frame left in your scrollback.
 	tui.stop({ preserveScreen: true });

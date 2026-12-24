@@ -1,6 +1,5 @@
-// The agent's terminal UI, which pi hands extensions only in the factories of the components they show. Castro takes it
-// from its footer's factory, which pi calls at once as a session starts in its interactive mode, for what needs to know
-// which component your keys go to.
+// The agent's terminal UI, which the look takes from pi's interactive mode as that starts, for what needs to know which
+// component your keys go to.
 import { type Component, Editor, type TUI } from "@earendil-works/pi-tui";
 
 let current: TUI | undefined;

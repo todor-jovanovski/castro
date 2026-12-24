@@ -95,7 +95,7 @@ async function ask(runtime: AccountsRuntime, ctx: ExtensionContext, hit: Hit): P
 				title: `${hit.text}. Pick a model to carry the work on with.`,
 				initial: firstRow(runtime, ctx, hit),
 				showAll: true,
-				cancel: "to leave the session stopped",
+				cancel: "leave the session stopped",
 				spent: (row) => isSpent(row, hit),
 				asking: hit.text,
 			}),

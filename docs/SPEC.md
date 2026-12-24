@@ -191,9 +191,9 @@ Memory loads once at session start and does not change mid-session, so the provi
 - A lesson is general unless it holds only in its project: general ones load in every project, from `~/.castro/lessons`, and a project's own only in that project, for what its docs cannot hold, as in a repository whose docs are not yours to change.
   The index names both alike, so no two lessons share a name.
 - Lessons and preferences are only proposed by the agent, since they live outside the repository, where no pull request reviews them.
-  A proposal never interrupts the run: it waits for your review, the agent says so in one line, and the footer counts the proposals to review, general and the project's.
+  A proposal never interrupts the run: it waits for your review, the agent says so in one line, and the foot counts the proposals to review, general and the project's.
 - `/lessons` reviews them, each with its title, its text and why it was proposed: Enter accepts, e edits it in the editor, r rejects, without asking again, and s moves a lesson between every project and this one.
-  It lists the proposals waiting first, each saying its scope, then the accepted lessons for every project, then this project's, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its header says how much of the index's budget the lessons take.
+  It lists the proposals waiting first, each saying its scope, then the accepted lessons for every project, then this project's, with the selected one's text, why, the lessons a merge replaces and a preference's diff below, and its edge says how much of the index's budget the lessons take.
   A proposal and the lesson it becomes are one file, whose status says which it is, so editing works alike before and after accepting.
   Rejecting deletes a proposal, since a record of it would only help if every session loaded it; retiring a lesson keeps its file, never loaded, and `/lessons` shows the retired ones, from which one is restored.
   What holds in every project is a preference rather than a lesson, proposed as a diff to the `CLAUDE.md` or `AGENTS.md` it belongs in, through the same review.
@@ -238,7 +238,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 - The agent creates a task on its own as soon as a session's work has a goal and an end, such as a feature, a bugfix or an investigation, and says so in one line, since a question would hold its run while you are in another pane; research stays without a task until it turns into work.
   You create one yourself with `/task new` or `castro --task <name>`.
 - Each task has a short name you can type, such as `restart-command`, and a one-line goal.
-- Wherever a session's title shows, in the footer, as its herdr pane's title, which herdr's sidebar shows, and in the orchestrator, its task's name and the plan's progress show in its place, such as `restart-command 2/5`; a session without a task keeps its title.
+- Wherever a session's title shows, at the message box's edge, as its herdr pane's title, which herdr's sidebar shows, and in the orchestrator, its task's name and the plan's progress show in its place, such as `restart-command 2/5`; a session without a task keeps its title.
 - `/task` lists the project's open tasks, the current one first, then by when they were last worked on, with stale ones marked, each with its goal, progress, branches and the open sessions on it.
   Enter makes one the session's task, n creates one with its name and goal, r renames, f finishes with the finishing dialog, e opens its task state in the editor, d deletes one that should not exist after one confirmation, and a shows the finished ones, from which o reopens one; `/task new <name>` and `/task finish` work directly.
 
@@ -263,7 +263,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 - When the context grows past the handoff threshold, Castro hands off as the run ends, never during it, and carries on in a continued session in the same pane ([ADR-0005](adr/0005-handoffs-renew-context-compaction-is-a-safety-net.md)).
 - The threshold is tuned for quality rather than capacity: 300k tokens by default, a setting, since 100k would hand heavy work off every few runs, and lowered to three quarters of the window of a model that cannot hold it with room to spare; automatic handoffs can be switched off.
-  The footer's context meter measures against it, so you see a handoff coming.
+  How full the message box says the context is, is measured against it, so you see a handoff coming.
 - Handing off is one turn you see as "Handing off…", in which the agent updates the task state and answers with the handoff: what it was doing, where things stand, what comes next and what to watch out for.
   An answer rather than a tool, since a tool's definition would sit in every session's cached system prompt for a call made once a session, and could not be there for that turn alone without breaking the prompt cache; a turn that ends without an answer, or fails, hands off nothing, and the session goes on.
   That turn reads the context from the prompt cache, so it costs little, and Castro adds what it reads from the session's entries without a model: files changed, commits and pull requests, and commands run with how each ended.
@@ -288,7 +288,7 @@ Memory loads once at session start and does not change mid-session, so the provi
 
 Frozen sessions come in Phase 6, since handoffs already keep contexts lean and coming back to an idle session cheap.
 
-- `/freeze` freezes the current session, and again unfreezes it; the status line shows a frozen session.
+- `/freeze` freezes the current session, and again unfreezes it; the foot shows a frozen session.
 - Everything in it stays as it was, so coming back is as if it never went idle: the agent, its open session and herdr pane, its background commands, its workspace's editor server, and its prompt cache.
 - A frozen session never hands off on its own, and compacts only to survive an overflow, so its context stays whole.
 - Its workspace's editor server never stops for being idle.
@@ -298,7 +298,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   Castro adds the beta, asks for the 1-hour cache and reads the answer through pi's extension events, and touches with the login pi keeps, as it asks the usage endpoint, so it patches nothing in pi.
   A short experiment first settles whether Anthropic takes the beta and the touch from Castro, how long touching keeps a cache, and whether touches count against the limit windows.
 - Elsewhere, pi stops warming after 30 idle minutes whatever an extension decides, so warming beyond that needs a change in pi that lets an extension lift the limit for a session, which Castro proposes upstream rather than patching pi, an issue drafted for you to file then if it is still needed.
-  Until then, a frozen session there stays warm for about 90 minutes, 30 of warming, then the 1-hour cache, and the footer shows the warmth left.
+  Until then, a frozen session there stays warm for about 90 minutes, 30 of warming, then the 1-hour cache, and the foot shows the warmth left.
 
 ## Agent and editor
 
@@ -315,7 +315,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   Steering and queued messages carry it too, and messages an extension sends never do.
 - One key in the agent toggles unfocused, which leaves the location line out for prompts unrelated to the editor; the next message after you turn unfocused says `Editor: not shared` once.
   Each session is unfocused or not on its own, and keeps it in the session, so it survives a herdr restart and `/reload`, and a continued session keeps it too.
-  The status line shows the location the next message would carry, or that you are unfocused, and nothing while no editor is attached.
+  The foot shows the location the next message would carry, or that you are unfocused, and nothing while no editor is attached.
 - The agent fetches code through tools when the location line makes it relevant.
 - Through the editor server, the agent has language-server tools, definitions, usages, implementations, symbols, rename and diagnostics, and its `debug` tool, which "Running and debugging" describes.
   - `definition` and `usages` take a file, a line and the symbol's name as written there, with which occurrence when the name appears more than once on the line, since models know the line and the name but miscount columns; a name that is not on the line gets an answer saying so.
@@ -340,9 +340,8 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   Castro makes every file link itself and gives it a `castro:` address that no app claims, so a plain click on one does nothing, rather than opening the file in another app, and pi stays in its fullscreen mode.
   - In the agent's text, its thinking and your messages, references in prose and in inline code become links: `path`, `path:line`, `path:line:column`, `path:line-line`, `path#L12` and the compiler style `path(12,5)`, relative to the session's folder, absolute or under `~`.
     Only paths that exist do, so a file the agent is about to create, or a word that merely looks like a path, is never a dead link; fenced code blocks stay plain, since Markdown holds no links there, and `file://` links become `castro:` ones.
-  - The paths in tool headers, with the line a read starts at, or the first line an edit changed once that is known: `read`, `edit`, `write`, `ls`, `grep` and `find`.
+  - The paths a step names, with the line a read starts at, or the first line an edit changed once that is known: `read`, `edit`, `write`, `ls`, `grep` and `find`.
   - References in tool output: the results of Castro's own tools, `grep`'s lines and `bash`'s output, such as compiler errors and stack traces, so a click on a build error opens it at its line, as Rider's console does.
-    Castro adds them to the lines pi's own renderers draw, rather than drawing those itself.
   The links only change what is displayed: the session and the model's context keep the plain text.
 - When you ask the agent to show you something, it can open a file or highlight lines in your editor.
   While it works on its own, it never moves your cursor or changes what you are looking at.
@@ -371,10 +370,10 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 - Review shows what a turn, a session or the whole task changed, in diffview, and any hunk, file or whole turn can be reverted to its checkpoint; your next message tells the agent what you reverted.
   In Casterm it is a pane beside the agent with every file in one scroll, where you revert a change, the lines you selected or a file, and can put back what you reverted.
 - "Ask before editing" is a per-session switch that turns every edit into a proposed edit you accept, adjust in the editor or reject.
-  A dialog in the agent shows its diff; one key opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
-  In Casterm it opens beside the agent as one text, where the lines the edit takes away stand between the others, and closing it there without an answer leaves the dialog asking.
-  You answer it in the dialog or in the editor, in Casterm with its buttons and keys, and in Neovim with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
-  The status line shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
+  A form in the agent shows its diff and asks whether you take it; one of its answers opens it in the editor's diffview beside your file, where what you leave is what you accept, and the agent is told how you changed it, or what you said when you rejected it.
+  In Casterm it opens beside the agent as one text, where the lines the edit takes away stand between the others, and closing it there without an answer leaves the form asking.
+  You answer it in the form or in the editor, in Casterm with its buttons and keys, and in Neovim with the editor actions to accept and reject it, Ctrl+Option+Y and Ctrl+Option+Shift+Y, or `:CastroAccept` and `:CastroReject`; saving it there only keeps your change, since you may save out of habit before you are done.
+  The foot shows the switch, the session keeps it, as does its continued session, and while it is on the agent changes files only with its edit and write tools.
 
 ## Running and debugging
 
@@ -449,7 +448,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 - Its end reaches the session that started it as a message, with how it ended, its last 20 lines and its log, which starts a turn when the agent is idle and steers the run it works on otherwise; one you stopped is told without starting a turn, one its timeout stopped as one that ended, one the agent stopped or waits on is not told again, and another session the agent replaced it with only gets a notification.
 - The background tool lists the agent's background commands, with the process of each that runs, gives what one wrote since the agent last read it, at most pi's 50 KB of its end with the log for the rest, waits until one ends, 10 minutes at most by default and as long as the agent's call is not stopped, and stops one.
 - Stopping a background command sends its process group SIGTERM, and SIGKILL 3 seconds later to what is left, stopping the group first so a shell's next command cannot start meanwhile.
-- The footer counts the background commands that run, beside the model, and Down in the empty message editor, or `/background`, shows them over the transcript: each with how it stands and for how long, and the end of the selected one's output as plain text as it writes it, where s stops it.
+- The foot counts the background commands that run, and Down in the empty message editor, or `/background`, shows them over the transcript: each with how it stands and for how long, and the end of the selected one's output as plain text as it writes it, where s stops it.
 - The open session stays in its state while only background commands run, idle as a rule, and its record counts them, which the orchestrator shows on its row and `castro sessions --list` on its line.
 
 ## Several agents
@@ -471,7 +470,7 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   - Idle: no run, with the start of the last answer, or "stopped" after a stopped run.
   - Failed: the last run ended in an error, with the error.
   A session's title is the name you gave it, or else its first prompt, without its location line; in herdr the agent also reports it as the pane's title, display only, so herdr's sidebar shows it.
-  Castro's own overlays, such as `/sessions`, ask nothing of you, so they leave the state and herdr's alone.
+  Castro's own sheets, such as `/sessions`, ask nothing of you, so they leave the state and herdr's alone.
 - The orchestrator lists every open session by workspace, the workspaces in the order of their most pressing session, and in each, those waiting for you first: questions, the longest waiting first, then failed and idle sessions, the latest first, then those working.
   Each row shows the state, the title, the detail, the model and context use, and how long it has been in its state; the limit windows of every provider sit at the top.
   - Enter goes to the session: in herdr it focuses the session's pane in every client of its herdr session, which moves to its workspace and tab, wherever the pane moved, and closes the orchestrator.
@@ -489,12 +488,38 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 
 ## Terminal UI
 
-- Castro's own parts of the terminal UI draw in Rosé Pine, the editor's colorscheme, in its main variant on a dark terminal and its dawn variant on a light one; pi's transcript keeps pi's theme, which by default takes the terminal's own colors.
-- The agent has Castro's header, unless pi's `quietStartup` is on: Castro's wordmark, with its version, pi's, and pi's keys for the commonest actions, and the rest on pi's expand key.
-- The agent has Castro's footer: the session's folder, git branch and title, how many other open sessions wait for your answer, how many of its commands run in the background, and its model and thinking level, with its account, or else its provider where several have models, the model a virtual model routed the last request to, and pi's xp flag when its experimental features are on; then the meters the spec's "Usage" section describes; then what extensions put in the status line, such as the location line's.
-  It drops parts as the terminal narrows, the spend first, then the reset times and the bars, and the working indicator is a spinner in Castro's colors.
-- Changes move rather than jump: the meters glide to each new number and fill from empty as they first appear, the wordmark is crossed by a band of light once at startup, another session that starts waiting, or another command in the background, fades into the footer, and in the orchestrator a session's state flashes as it changes, a new session fades in, the selection brightens as it moves, a working session's spinner turns and a waiting session's mark breathes.
-  Frames run only while something moves, at about 30 a second, or 12 for a spinner, and stop once it settles, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
+Castro draws the whole of the agent's screen itself, over an unforked pi ([ADR-0028](adr/0028-castro-draws-the-agents-screen-over-an-unforked-pi.md)), in one look, Lamplight: there is one light, and it is where you should look.
+
+- The colors are the terminal's own, which it reports: its text and background with three inks between them, and its blue for what works, yellow for what asks, green for what is done, red for what failed and magenta for what is yours.
+  A color that would be hard to read on the background moves away from it until it is not, and a theme you chose in pi by name is used instead of the terminal's.
+- The landing is a session's first page, until something is said in it: the word Castro in the dark, lit by one lamp that comes out of the message box and is at home in the O; a greeting; the project's open tasks with their plans and goals; and its latest sessions.
+  The lamp goes to the pointer, to the task you go to with ↑ and ↓, which Enter carries on with, and into the message box as you write.
+  pi's expand key shows Castro's keys there, its version and pi's, and what was loaded; pi's `quietStartup` leaves the landing out.
+- The page is the conversation.
+  What you say lies in a light of its own behind a bar, and so do your answers to the agent's questions and the commands you run.
+  - A thought leans, and hangs on a thread: its last three lines while it is thought, then one line with how long it took and what it was about; opened, it is whole, with how long each of its notes took.
+  - A step is one line, what the agent did, to what, and what came of it, with a mark that breathes while it goes on, flashes as it ends and goes dark; steps that only looked around stand close together.
+    It shows its last lines while it runs, and why it failed when it does, and the rest once you open it.
+  - A change shows its lines under the step, beside what was there before where both fit whole, and always from 160 columns; lines stand beside the ones they became, the words that changed in them are lit, and a line that changed is never cut.
+  - A turn ends in a thin rule that says how long it worked, without the time it waited for you, and how many steps, files and lines it came to.
+  - A click opens or closes a thought or a step, as do pi's keys for all of them, and a selection takes the words alone, without the marks and line numbers beside them, on the side of a change it began on.
+- The message box has what goes on at its edges: what the agent does and for how long, with a light that goes around the box meanwhile; the session's task with its plan, or its title; the keys that matter now; and the model, its account, the model a virtual model routed the last request to, the thinking level, pi's xp flag, and how full the context is.
+  Messages that wait their turn stand above it, and so does another session that starts waiting for you, for a few seconds, where a click goes to it.
+- The foot below it says where you are, the project, its branch, that the session asks before editing and your place in the editor, and what needs you elsewhere: the sessions waiting for you, the commands in the background, the lessons to review, the limit windows the spec's "Usage" section describes, or what the session cost, and with room for it, how many tokens the context holds and the session took, in pi's signs.
+  It drops parts as the terminal narrows, what matters least first, and what extensions say of themselves has a line of its own.
+- Whatever takes your keys takes the message box's place, in the same frame: the form of the agent's questions, a proposed edit, pi's dialogs and extensions', and the model picker; what asks you something has a yellow edge.
+  Castro's lists, such as `/task`, open as a sheet over the message box, which nothing on the page moves for.
+  Answers are numbered with a mark before the one you are on, and a digit picks one, which is also how Casterm reads them to have you answer from elsewhere.
+- What changes moves rather than jumps, and nothing moves without a reason: frames are drawn only while something moves, at about 30 a second, 20 for what goes on as long as the agent works, and 9 in a pane that does not have the keyboard; the lamp, and a question that waits for you, breathe for half a minute after the last thing you did, and then a still screen costs nothing.
+  Keys never wait for a motion, `motion = false` under `[look]` in `~/.castro/config.toml` turns it off, and pi's regular mode, whose page is the terminal's scrollback, moves only what is below the page.
+
+### Questions
+
+- The agent asks what is yours to decide with its `ask` tool, up to four questions at once, each with two to eight answers that say what they mean or cost, the one it would take marked, and a sample of what an answer would look like where that helps.
+- The form shows in the message box's place: ↑ and ↓ or a digit choose, Enter picks, Tab adds a note to an answer, and any letter starts an answer in your own words, which the form always takes.
+  Where several answers may be picked, space or their digits tick them; several questions end in a page with your answers before they are sent, and Esc goes back a question, or from the first stops the turn.
+- The session waits on you meanwhile, for the orchestrator and the environment, with the questions as what it asks.
+- Outside Castro's own terminal UI, each question is a dialog of the client's, and where nobody can answer, the agent is told to take what it would recommend and say so.
 
 ## Providers and accounts
 
@@ -525,8 +550,10 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
 
 - Castro tracks two kinds of numbers: limit windows for subscription accounts, and tokens and cost for API-key accounts.
   Limit windows come from the limit information providers return with each response, and from their usage endpoints where they exist; spend is recorded from every request.
-- The status line shows the current account and the limit window closest to running out, with its reset time, and how full the context is against the handoff threshold.
-  Until the rest of usage comes in Phase 6, it shows the 5-hour and weekly windows, or else the monthly ones, of the session's account, or under a virtual model the account of the model that answered last, when it is a subscription login, each as a bar with the share used and when it resets, and the time already gone in the window drawn lighter behind the bar, so a bar past it says you use the window faster than it lasts; then the context, with pi's (auto) when its auto-compaction is on, the session's tokens, its cache reads and writes and the latest prompt's cache hit rate, and its cost.
+- The message box shows the current account and how full the context is against the handoff threshold, and the foot its limit windows, with when the next one begins anew.
+  Until the rest of usage comes in Phase 6, those are the 5-hour and weekly windows, or else the monthly ones, of the session's account, or under a virtual model the account of the model that answered last, when it is a subscription login: each a bar with the share used, and the time already gone in the window drawn lighter behind it, so a bar past it says you use the window faster than it lasts.
+  A session on an API key has what it cost there instead, and with room for it, both say how many tokens the context holds and the session took, with its cache reads and writes and the latest prompt's cache hit rate.
+  The message box adds pi's (auto) to how full the context is while its auto-compaction is what would renew it.
 - Agents read the limit windows from the headers of every response: Anthropic's `anthropic-ratelimit-unified-5h-*` and `-7d-*` on a subscription login, and Codex's `x-codex-primary-*` and `x-codex-secondary-*` where its responses still carry them.
   They also ask the usage endpoint of the provider the session's model is on, when what all agents learned is more than 5 minutes old: as an agent starts, after each run and every 5 minutes, so the numbers are there before the first message and follow what you use elsewhere.
   The usage endpoints are those the providers' own tools read without spending any of the subscription, each asked with the login pi keeps and a user agent that names Castro:

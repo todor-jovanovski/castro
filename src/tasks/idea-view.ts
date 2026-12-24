@@ -1,12 +1,18 @@
 // /idea in the agent (the spec's "Ideas"): the project's open ideas, then the general ones. Enter takes one up, drafting
 // its text into the message editor; n adds one, e opens one in the editor, x marks one done and d deletes one after one
 // confirmation. a shows those taken up or done, from which o opens one again.
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
-import { ago } from "../tui/meters.ts";
-import { Frames } from "../tui/motion.ts";
-import { Asker, Notes, scrolled } from "../tui/overlay-parts.ts";
-import type { Paint } from "../tui/palette.ts";
+import {
+	type Component,
+	decodePrintableKey,
+	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
+import { Motion } from "../tui/motion.ts";
+import { Asker, listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
+import type { Paint } from "../tui/tones.ts";
 import type { Idea } from "./ideas.ts";
 import type { ActionDone } from "./task-view.ts";
 
@@ -41,8 +47,9 @@ type Row = { kind: "heading"; text: string } | { kind: "idea"; idea: Idea };
 
 export class IdeaView implements Component {
 	readonly #options: IdeaViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
+	readonly #motion: Motion;
 	readonly #notes: Notes;
 	readonly #asker = new Asker();
 	readonly #stopWatching: () => void;
@@ -56,8 +63,8 @@ export class IdeaView implements Component {
 	constructor(options: IdeaViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
-		this.#notes = new Notes(this.#frames, this.#now);
+		this.#motion = new Motion(options.requestRender);
+		this.#notes = new Notes(this.#motion);
 		this.#refresh();
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
@@ -67,10 +74,14 @@ export class IdeaView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
 
 	#refresh(): void {
 		const all = this.#options.source.ideas();
@@ -82,7 +93,7 @@ export class IdeaView implements Component {
 				? [{ kind: "heading" as const, text: this.#options.project ?? "" }]
 				: []),
 			...own.map((idea) => ({ kind: "idea" as const, idea })),
-			...(general.length > 0 ? [{ kind: "heading" as const, text: "general" }] : []),
+			...(general.length > 0 ? [{ kind: "heading" as const, text: "For every project" }] : []),
 			...general.map((idea) => ({ kind: "idea" as const, idea })),
 		];
 		const ordered = this.#ordered();
@@ -157,78 +168,80 @@ export class IdeaView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		return framed(paint, width, (inner) => this.#content(paint, inner, this.#options.height() - 2));
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const now = this.#now();
-		const { subtle, muted, highlightMed, iris } = paint.colors;
-		const count = this.#options.source.ideas().filter((idea) => idea.status === "open").length;
-		const header = overlayHeader(
-			paint,
-			width,
-			this.#closed ? "ideas taken up or done" : "ideas",
-			paint.fg(subtle, `${this.#options.project ? `${this.#options.project} · ` : ""}${count} open`),
-		);
-		const keys = this.#closed
-			? keyHints(paint, width, [
+		const { project, source, height } = this.#options;
+		const open = source.ideas().filter((idea) => idea.status === "open").length;
+		const keys: KeyHint[] = this.#closed
+			? [
 					["o", "open again"],
 					["e", "edit"],
 					["x", "done"],
 					["d", "delete"],
 					["a", "open ones"],
-					["q", "close"],
-				])
-			: keyHints(paint, width, [
-					["enter", "take up"],
+					["esc", "close"],
+				]
+			: [
+					["↵", "take up"],
 					["n", "new"],
 					["e", "edit"],
 					["x", "done"],
 					["d", "delete"],
 					["a", "taken up or done"],
-					["q", "close"],
-				]);
-		const footer = [
-			paint.fg(highlightMed, "─".repeat(width)),
-			...(this.#asker.render(paint, width) ?? [...this.#notes.render(paint, width), ...keys]),
-		];
-		const room = Math.max(2, rows - header.length - footer.length);
-		let body: string[];
-		if (this.#rows.length === 0) {
-			body = [
-				"",
-				`   ${paint.fg(subtle, this.#closed ? "No ideas taken up or done." : "No open ideas.")}`,
-				`   ${paint.fg(muted, this.#closed ? "" : "n adds one, as /idea <text> and castro idea <text> do.")}`,
-			];
-		} else {
-			const lines = this.#rows.map((row) =>
-				row.kind === "heading"
-					? { text: ` ${paint.style(row.text, { fg: iris, bold: true })}` }
-					: { id: row.idea.id, text: this.#line(paint, row.idea, width, now) },
-			);
-			const selected = lines.findIndex((line) => "id" in line && line.id === this.#selected);
-			const shown = scrolled(lines, selected, room, this.#scroll);
-			this.#scroll = shown.scroll;
-			body = shown.rows.map((line) => line.text);
-		}
-		while (body.length < room) body.push("");
-		return [...header, ...body.slice(0, room), ...footer].map((line) => truncateToWidth(line, width, ""));
+					["esc", "close"],
+				];
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: this.#closed ? "Ideas taken up or done" : "Ideas",
+				right: paint.fg(paint.tones.muted, `${project ? `${project} · ` : ""}${open} open`),
+				keys: this.#asker.keys ?? keys,
+				said: this.#notes.text(paint),
+				most: height(),
+			},
+			(inner, room) => {
+				const asks = this.#asker.lines(paint, inner);
+				return ["", ...this.#list(paint, inner, Math.max(2, room - 2 - asks.length)), ...asks, ""];
+			},
+		);
+	}
+
+	#list(paint: Paint, width: number, room: number): SheetLine[] {
+		const { soft, faint, muted } = paint.tones;
+		if (this.#rows.length === 0)
+			return this.#closed
+				? [paint.fg(soft, "No ideas taken up or done.")]
+				: [paint.fg(soft, "No open ideas."), paint.fg(faint, "n adds one, as /idea <text> and castro idea <text> do.")];
+		const now = this.#now();
+		const lines = this.#rows.map((row) =>
+			row.kind === "heading"
+				? { text: paint.fg(muted, row.text) }
+				: {
+						id: row.idea.id,
+						text: this.#line(paint, row.idea, width, now),
+						go: () => {
+							this.#selected = row.idea.id;
+						},
+					},
+		);
+		const selected = lines.findIndex((line) => "id" in line && line.id === this.#selected);
+		const shown = scrolled(lines, selected, room, this.#scroll);
+		this.#scroll = shown.scroll;
+		return shown.rows;
 	}
 
 	#line(paint: Paint, idea: Idea, width: number, now: number): string {
-		const { iris, text, subtle, muted, foam } = paint.colors;
-		const selected = idea.id === this.#selected;
-		const mark = selected ? paint.fg(iris, "▌") : " ";
+		const { muted, faint } = paint.tones;
 		const status =
 			idea.status === "open"
 				? ""
 				: `${idea.status === "taken" ? "taken up" : "done"}${idea.tasks.length > 0 ? ` by ${idea.tasks.join(", ")}` : ""}`;
-		const right = `${status ? `${paint.fg(foam, status)}  ` : ""}${paint.fg(muted, `${ago(idea.added, now)} ago`)}`;
-		const lead = ` ${mark} `;
-		const room = Math.max(10, width - visibleWidth(lead) - visibleWidth(right) - 2);
 		const title = idea.title || idea.text.split("\n")[0] || "";
-		const shown = paint.style(truncateToWidth(title, room, "…"), { fg: selected ? text : subtle, bold: selected });
-		const left = `${lead}${shown}`;
-		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
+		return listRow(
+			paint,
+			width,
+			idea.id === this.#selected,
+			named(paint, title, idea.id === this.#selected),
+			`${status ? `${paint.fg(muted, status)}  ` : ""}${paint.fg(faint, `${ago(idea.added, now)} ago`)}`,
+		);
 	}
 }

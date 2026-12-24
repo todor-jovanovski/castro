@@ -9,7 +9,7 @@
 // one from inside a run, without the run's signal, as a package's tool may.
 //   CASTRO_TEST_RESULTS  the JSON Lines file probes record to
 import { appendFileSync, readFileSync } from "node:fs";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getNativeClipboard } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -50,6 +50,7 @@ export default function castroTestExtension(pi: ExtensionAPI): void {
 					return fauxAssistantMessage([], { stopReason: "error", errorMessage: message });
 				}
 				return fauxAssistantMessage([
+					...(step.thinking === undefined ? [] : [fauxThinking(step.thinking)]),
 					...(step.text === undefined ? [] : [fauxText(step.text)]),
 					...(step.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.arguments)),
 				]);

@@ -8,7 +8,6 @@
 // build (docs/phase-4-plan.md's steps 3 and 6).
 import { relative, resolve } from "node:path";
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { BackgroundCommand } from "../background/commands.ts";
 import { sourceMapping } from "../browser/web-root.ts";
@@ -40,6 +39,7 @@ import {
 import type { EditorLink } from "./editor-link.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
+import { Noted } from "./look/noted.ts";
 import { shellSettings } from "./package-environment.ts";
 import { runsHere } from "./runs-place.ts";
 import { openProjectBrowser, projectBrowserFolder, workspaceFor } from "./ui.ts";
@@ -633,32 +633,18 @@ async function attachBrowser(params: DebugParams, ctx: ExtensionContext, ask: As
 	return `${attachmentText(answer.attachment)}${marks}. Its pages' scripts map to ${shown(mapping.webRoot)} through their source maps; it stays attached as the browser is shown or hidden, until you detach.${others}`;
 }
 
-/** A message of the debugger's in the transcript: one line, with what it recorded when you expand tool output. */
-class DebugMessage implements Component {
-	readonly #lines: (width: number) => string[];
-
-	constructor(lines: (width: number) => string[]) {
-		this.#lines = lines;
-	}
-
-	invalidate(): void {}
-
-	render(width: number): string[] {
-		return this.#lines(width).map((line) => truncateToWidth(line, width, "…"));
-	}
-}
-
 let listening = false;
 
 export function debugInterface(pi: ExtensionAPI, link: (ctx: ExtensionContext) => EditorLink): void {
 	pi.registerTool(debugTool(link, { settings: () => shellSettings(pi), environment: callersEnvironment }));
-	pi.registerMessageRenderer<{ summary: string }>(DEBUG_MESSAGE, (message, options, theme) => {
-		const content = typeof message.content === "string" ? message.content : "";
-		return new DebugMessage(() => {
-			const pad = " ".repeat(options.outputPad);
-			const head = `${pad}${theme.fg("accent", "◇ debug")} ${theme.fg("muted", message.details?.summary ?? "")}`;
-			if (!options.expanded) return [head];
-			return [head, ...content.split("\n").map((line) => theme.fg("dim", `${pad}  ${line}`))];
+	pi.registerMessageRenderer<{ summary: string }>(DEBUG_MESSAGE, (message, options) => {
+		const text = typeof message.content === "string" ? message.content : "";
+		return new Noted({
+			name: "Debugger",
+			says: message.details?.summary,
+			text,
+			isPlain: true,
+			isOpen: options.expanded,
 		});
 	});
 	pi.on("session_start", (_event, ctx) => {

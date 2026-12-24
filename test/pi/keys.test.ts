@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
 import { keysPaths } from "../../src/keymap/places.ts";
-import type { CastroSandbox } from "../support/sandbox.ts";
+import { AGENT_READY, type CastroSandbox } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -33,7 +33,7 @@ describe("the question about Castro's places", () => {
 		try {
 			await first.waitForScreen("Castro's keys need");
 			first.write("\r");
-			await first.waitForScreen("esc interrupt", 20_000);
+			await first.waitForScreen(AGENT_READY, 20_000);
 			first.write("\x04");
 			await first.waitForExit();
 		} finally {
@@ -46,7 +46,7 @@ describe("the question about Castro's places", () => {
 
 		const second = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			expect(await second.waitForScreen("esc interrupt", 20_000)).not.toContain("Castro's keys need");
+			expect(await second.waitForScreen(AGENT_READY, 20_000)).not.toContain("Castro's keys need");
 			second.write("\x04");
 			await second.waitForExit();
 		} finally {
@@ -61,7 +61,7 @@ describe("the question about Castro's places", () => {
 		try {
 			await first.waitForScreen("Castro's keys need");
 			first.write("\x1b[B\r");
-			await first.waitForScreen("esc interrupt", 20_000);
+			await first.waitForScreen(AGENT_READY, 20_000);
 			first.write("\x04");
 			await first.waitForExit();
 		} finally {

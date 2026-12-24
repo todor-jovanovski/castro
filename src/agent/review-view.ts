@@ -2,12 +2,18 @@
 // turn, selected, then the session, the task, and the earlier turns, newest first, each by the first line of what
 // started it, its time and how many files it changed, under their session's heading when the task spans several.
 // Enter opens one in the editor's diffview; u undoes a whole turn, once you confirm.
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	decodePrintableKey,
+	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
 import type { TurnRecord } from "../checkpoints/checkpoints.ts";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
-import { ago } from "../tui/meters.ts";
-import { scrolled } from "../tui/overlay-parts.ts";
-import type { Paint } from "../tui/palette.ts";
+import { type KeyHint, Sheet } from "../tui/hollow.ts";
+import { listRow, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
+import type { Paint } from "../tui/tones.ts";
 
 /** What a review can show. */
 export type ReviewTarget =
@@ -42,6 +48,7 @@ const plural = (count: number, what: string) => `${count} ${what}${count === 1 ?
 
 export class ReviewView implements Component {
 	readonly #options: ReviewViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
 	readonly #targets: ReviewTarget[];
 	#selected = 0;
@@ -54,6 +61,10 @@ export class ReviewView implements Component {
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
 
 	get selected(): ReviewTarget | undefined {
 		return this.#targets[this.#selected];
@@ -76,49 +87,34 @@ export class ReviewView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		return framed(paint, width, (inner) => this.#content(paint, inner, this.#options.height() - 2));
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const { iris, highlightMed } = paint.colors;
-		const header = overlayHeader(paint, width, "review");
 		const target = this.selected;
-		const keys: [string, string][] = [["enter", "review in the editor"]];
+		const keys: KeyHint[] = [["↵", "review in the editor"]];
 		if (target && undoable(target)) keys.push(["u", "undo the turn"]);
-		keys.push(["q", "close"]);
-		const footer = [paint.fg(highlightMed, "─".repeat(width)), ...keyHints(paint, width, keys)];
-		const room = Math.max(1, rows - header.length - footer.length);
-		const selected = target;
-		const lines = this.#options.rows.map((row) =>
-			row.kind === "heading"
-				? { text: ` ${paint.style(row.text, { fg: iris, bold: true })}`, selected: false }
-				: { text: this.#line(paint, row.target, width, row.target === selected), selected: row.target === selected },
-		);
-		const shown = scrolled(
-			lines,
-			lines.findIndex((line) => line.selected),
-			room,
-			this.#scroll,
-		);
-		this.#scroll = shown.scroll;
-		const list = shown.rows.map((line) => line.text);
-		while (list.length < room) list.push("");
-		return [...header, ...list, ...footer].map((line) => truncateToWidth(line, width, ""));
+		keys.push(["esc", "close"]);
+		return this.#sheet.draw(paint, width, { title: "Review", keys, most: this.#options.height() }, (inner, room) => {
+			const lines = this.#options.rows.map((row) =>
+				row.kind === "heading"
+					? { text: paint.fg(paint.tones.muted, row.text), isHere: false }
+					: {
+							text: this.#line(paint, row.target, inner, row.target === target),
+							isHere: row.target === target,
+							go: () => {
+								this.#selected = this.#targets.indexOf(row.target);
+							},
+						},
+			);
+			const here = lines.findIndex((line) => line.isHere);
+			const shown = scrolled(lines, here, Math.max(1, room - 2), this.#scroll);
+			this.#scroll = shown.scroll;
+			return ["", ...shown.rows, ""];
+		});
 	}
 
-	#line(paint: Paint, target: ReviewTarget, width: number, selected: boolean): string {
-		const { iris, text, subtle, muted, gold } = paint.colors;
-		const now = this.#now();
-		const [label, facts] = describe(target, now);
-		const mark = selected ? paint.fg(iris, "▌") : " ";
-		const right = facts
-			.map((fact) => (fact === "under way" ? paint.fg(gold, fact) : paint.fg(muted, fact)))
-			.join(paint.fg(muted, " · "));
-		const lead = ` ${mark} `;
-		const room = Math.max(10, width - visibleWidth(lead) - visibleWidth(right) - 2);
-		const shown = paint.style(truncateToWidth(label, room, "…"), { fg: selected ? text : subtle, bold: selected });
-		const left = `${lead}${shown}`;
-		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
+	#line(paint: Paint, target: ReviewTarget, width: number, isHere: boolean): string {
+		const { faint, asks } = paint.tones;
+		const [label, facts] = describe(target, this.#now());
+		const said = facts.map((fact) => paint.fg(fact === "under way" ? asks : faint, fact));
+		return listRow(paint, width, isHere, named(paint, label, isHere), said.join(paint.fg(faint, " · ")));
 	}
 }
 
@@ -127,14 +123,14 @@ function describe(target: ReviewTarget, now: number): [string, string[]] {
 	switch (target.kind) {
 		case "last":
 			return [
-				`last turn: ${target.title}`,
+				`Last turn: ${target.title}`,
 				target.running ? ["under way"] : [plural(target.turn?.files ?? 0, "file"), `${ago(target.time, now)} ago`],
 			];
 		case "session":
-			return ["this session", [plural(target.turns, "turn"), `started ${ago(target.time, now)} ago`]];
+			return ["This session", [plural(target.turns, "turn"), `started ${ago(target.time, now)} ago`]];
 		case "task":
 			return [
-				`task ${target.name}`,
+				`Task ${target.name}`,
 				[
 					plural(target.turns, "turn"),
 					...(target.sessions > 1 ? [`in ${target.sessions} sessions`] : []),

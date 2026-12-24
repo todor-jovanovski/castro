@@ -3,12 +3,20 @@
 // the plan where the provider tells it. It asks the providers as it opens, and r asks again. It is one pi-tui
 // component, which the agent shows over its transcript.
 
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { keyHints } from "../tui/frame.ts";
-import { ago, resetText } from "../tui/meters.ts";
-import { Frames, spinnerFrame } from "../tui/motion.ts";
-import type { Paint } from "../tui/palette.ts";
-import { LimitMeters } from "../tui/usage-meters.ts";
+import {
+	type Component,
+	decodePrintableKey,
+	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { Sheet } from "../tui/hollow.ts";
+import { type Line, run } from "../tui/ink.ts";
+import { Motion } from "../tui/motion.ts";
+import { twoEnds } from "../tui/overlay-parts.ts";
+import { ago, resetText } from "../tui/times.ts";
+import { mixed, type Paint } from "../tui/tones.ts";
+import { meterLines } from "../tui/usage-meters.ts";
 import { isLimited, type ProviderLimits } from "./limit-windows.ts";
 
 /** One subscription you are logged in to, with what is known of its limit windows. */
@@ -40,10 +48,8 @@ export interface UsageViewOptions {
 	paint: () => Paint;
 	requestRender: () => void;
 	close: () => void;
-	/** How many rows the view has. */
+	/** How many rows the view may take. */
 	height: () => number;
-	/** Whether to draw a frame around it, as over the agent's transcript. */
-	framed?: boolean;
 	now?: () => number;
 }
 
@@ -65,9 +71,9 @@ export function usageLines(entries: readonly UsageEntry[], now: number): string[
 
 export class UsageView implements Component {
 	readonly #options: UsageViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
-	readonly #meters: LimitMeters;
+	readonly #motion: Motion;
 	readonly #stopWatching: () => void;
 	#entries: UsageEntry[] = [];
 	#scroll = 0;
@@ -75,8 +81,7 @@ export class UsageView implements Component {
 	constructor(options: UsageViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
-		this.#meters = new LimitMeters(this.#frames);
+		this.#motion = new Motion(options.requestRender);
 		this.#refresh();
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
@@ -87,17 +92,17 @@ export class UsageView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
 
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
+
 	#refresh(): void {
 		this.#entries = this.#options.source.entries();
-		this.#frames.hold(
-			"spinner",
-			this.#entries.some((entry) => entry.refreshing),
-		);
 	}
 
 	handleInput(data: string): void {
@@ -119,53 +124,33 @@ export class UsageView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		if (!this.#options.framed) return this.#content(paint, width, this.#options.height());
-		const { highlightHigh } = paint.colors;
-		const inner = Math.max(10, width - 2);
-		const side = paint.fg(highlightHigh, "│");
-		const lines = this.#content(paint, inner, this.#options.height() - 2).map((line) => {
-			const pad = Math.max(0, inner - visibleWidth(line));
-			return `${side}${line}${" ".repeat(pad)}${side}`;
-		});
-		return [
-			paint.fg(highlightHigh, `╭${"─".repeat(inner)}╮`),
-			...lines,
-			paint.fg(highlightHigh, `╰${"─".repeat(inner)}╯`),
-		];
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const now = this.#now();
-		const { iris, subtle, highlightMed } = paint.colors;
 		const count = this.#entries.length;
-		const title = ` ${paint.style("◆", { fg: iris })} ${paint.style("castro", { fg: iris, bold: true })} ${paint.fg(subtle, "usage")}`;
-		const counted = paint.fg(subtle, `${count} subscription${count === 1 ? "" : "s"}`);
-		const header = [
-			`${title}${" ".repeat(Math.max(1, width - visibleWidth(title) - visibleWidth(counted) - 1))}${counted}`,
-			paint.fg(highlightMed, "─".repeat(width)),
-		];
-		const footer = [
-			paint.fg(highlightMed, "─".repeat(width)),
-			...keyHints(paint, width, [
-				["r", "ask again"],
-				["q", "close"],
-			]),
-		];
-		const body = [...this.#body(paint, width, now), ""];
-		// As tall as it needs, up to the rows it has.
-		const room = Math.max(1, Math.min(body.length, Math.max(4, rows) - header.length - footer.length));
-		this.#scroll = Math.max(0, Math.min(this.#scroll, Math.max(0, body.length - room)));
-		const shown = body.slice(this.#scroll, this.#scroll + room);
-		return [...header, ...shown, ...footer].map((line) => truncateToWidth(line, width, ""));
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: "Usage",
+				right: paint.fg(paint.tones.muted, `${count} subscription${count === 1 ? "" : "s"}`),
+				keys: [
+					["r", "ask again"],
+					["esc", "close"],
+				],
+				most: this.#options.height(),
+			},
+			(inner, room) => {
+				const body = this.#body(paint, inner, this.#now());
+				this.#scroll = Math.max(0, Math.min(this.#scroll, body.length + 2 - room));
+				return ["", ...body, ""].slice(this.#scroll, this.#scroll + room);
+			},
+		);
 	}
 
 	#body(paint: Paint, width: number, now: number): string[] {
-		const { subtle, muted, text, love, foam, gold } = paint.colors;
+		const { text, soft, muted, faint, line, works, asks, failed } = paint.tones;
 		if (this.#entries.length === 0) {
 			return [
-				"",
-				`   ${paint.fg(subtle, "You are logged in to no subscription.")}`,
-				`   ${paint.fg(muted, "Log in with /login, and its limit windows show here.")}`,
+				paint.fg(soft, "You are logged in to no subscription."),
+				paint.fg(faint, "Log in with /login, and its limit windows show here."),
 			];
 		}
 		const labelWidth = Math.max(
@@ -176,31 +161,25 @@ export class UsageView implements Component {
 		const barWidth = Math.max(8, Math.min(MAX_BAR, width - labelWidth - 4 - 5 - 13));
 		const lines: string[] = [];
 		for (const entry of this.#entries) {
-			lines.push("");
-			const name = paint.style(entry.name, { fg: text, bold: true });
-			const service = entry.service ? paint.fg(subtle, ` · ${entry.service}`) : "";
-			const plan = entry.limits?.plan ? paint.fg(subtle, ` · ${entry.limits.plan}`) : "";
-			const limited = isLimited(entry.limits, now) ? paint.fg(love, " · limit reached") : "";
-			const status = entry.refreshing
-				? paint.fg(foam, `${spinnerFrame(now)} asking`)
-				: entry.limits?.updated
-					? paint.fg(muted, `${ago(entry.limits.updated, now)} ago`)
-					: "";
-			const here = entry.current ? `${paint.fg(gold, "this session")}${status ? paint.fg(muted, " · ") : ""}` : "";
-			const left = ` ${name}${service}${plan}${limited}`;
-			const right = `${here}${status}`;
-			lines.push(`${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`);
+			if (lines.length > 0) lines.push("");
+			const left: Line = [
+				run(entry.name, text, { bold: true }),
+				run([entry.service, entry.limits?.plan].map((each) => (each ? ` · ${each}` : "")).join(""), muted),
+				run(isLimited(entry.limits, now) ? "  limit reached" : "", failed),
+			];
+			const right: Line = [
+				run(entry.current ? "this session's  " : "", asks),
+				entry.refreshing
+					? run("asking", mixed(line, works, 0.4 + 0.6 * this.#motion.breath()))
+					: run(entry.limits?.updated ? `${ago(entry.limits.updated, now)} ago` : "", faint),
+			];
+			lines.push(twoEnds(paint, left, right, width));
 			const windows = entry.limits?.windows ?? [];
-			for (const meter of this.#meters.render(paint, windows, now, {
-				barWidth,
-				resets: true,
-				scope: entry.provider,
-				labelWidth,
-			})) {
-				lines.push(`   ${meter}`);
-			}
-			if (entry.note) lines.push(`   ${paint.fg(entry.note.error ? love : muted, entry.note.text)}`);
-			else if (windows.length === 0 && !entry.refreshing) lines.push(`   ${paint.fg(muted, "No numbers yet.")}`);
+			lines.push(
+				...meterLines(paint, this.#motion, windows, now, { barWidth, resets: true, scope: entry.provider, labelWidth }),
+			);
+			if (entry.note) lines.push(paint.fg(entry.note.error ? failed : faint, entry.note.text));
+			else if (windows.length === 0 && !entry.refreshing) lines.push(paint.fg(faint, "No numbers yet."));
 		}
 		return lines;
 	}

@@ -5,11 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { goToSession, sessionActions } from "../sessions/actions.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";
 import { fileSessionsSource } from "../sessions/source.ts";
-import { Paint, palette } from "../tui/palette.ts";
-import { showOwnOverlay } from "./own-overlays.ts";
-
-/** How much of the terminal's height the orchestrator takes over the transcript. */
-const HEIGHT_SHARE = 0.8;
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 
 export function sessionsCommand(pi: ExtensionAPI): void {
 	pi.registerCommand("sessions", {
@@ -22,28 +18,30 @@ export function sessionsCommand(pi: ExtensionAPI): void {
 			}
 			await showOwnOverlay(() =>
 				ctx.ui.custom<void>(
-					(tui, theme, _keybindings, done) =>
-						new SessionsView({
-							source: fileSessionsSource(),
-							actions: sessionActions(
-								async (record) => {
-									if (record.pid === process.pid) return { close: true };
-									const went = await goToSession(record);
-									return { close: went.there, said: went.said };
-								},
-								(started) => {
-									ctx.ui.notify(started.said, "info");
-									return { close: true };
-								},
-							),
-							paint: () => new Paint(palette(theme.appearance), theme.getColorMode()),
-							requestRender: () => tui.requestRender(),
-							close: () => done(),
-							height: () => Math.max(8, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
-							here: process.pid,
-							framed: true,
-						}),
-					{ overlay: true, overlayOptions: { width: "90%", maxHeight: `${HEIGHT_SHARE * 100}%`, anchor: "center" } },
+					(tui, _theme, _keybindings, done) =>
+						rising(
+							tui,
+							new SessionsView({
+								source: fileSessionsSource(),
+								actions: sessionActions(
+									async (record) => {
+										if (record.pid === process.pid) return { close: true };
+										const went = await goToSession(record);
+										return { close: went.there, said: went.said };
+									},
+									(started) => {
+										ctx.ui.notify(started.said, "info");
+										return { close: true };
+									},
+								),
+								paint: sheetPaint,
+								requestRender: () => tui.requestRender(),
+								close: () => done(),
+								height: () => sheetHeight(tui.terminal.rows, 12),
+								here: process.pid,
+							}),
+						),
+					SHEET,
 				),
 			);
 		},

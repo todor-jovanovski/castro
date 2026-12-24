@@ -112,14 +112,14 @@ function listLine(row: OverviewRow): string {
 	if (row.kind === "workspace") return `${row.label}  ${row.workspace}`;
 	if (row.kind === "project") return row.path ? `${row.label}  ${row.path}` : row.label;
 	if (row.kind === "task")
-		return [`  ${"task".padEnd(8)}`, taskLabel(row.task), goal(row.task) ? `— ${goal(row.task)}` : ""]
+		return [`  ${"task".padEnd(8)}`, taskLabel(row.task), goal(row.task) ? `- ${goal(row.task)}` : ""]
 			.filter(Boolean)
 			.join("  ");
 	const { record } = row;
 	return [
 		`  ${record.state.padEnd(8)}`,
 		titleOf(record),
-		record.detail ? `— ${record.detail}` : "",
+		record.detail ? `- ${record.detail}` : "",
 		record.background ? `[${record.background} in background]` : "",
 		record.herdr
 			? `(herdr pane ${record.herdr.pane})`

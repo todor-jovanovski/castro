@@ -5,15 +5,17 @@
 // it aside takes what you chose so far, and the dialog opens again with it in the continued session.
 import {
 	type Component,
-	Input,
+	type Input,
 	matchesKey,
-	truncateToWidth,
-	visibleWidth,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
-import { Frames, spinnerFrame } from "../tui/motion.ts";
-import type { Paint } from "../tui/palette.ts";
+import { type KeyHint, Sheet } from "../tui/hollow.ts";
+import { cut, type Line, mark, raw, run, spread, toText } from "../tui/ink.ts";
+import { Motion } from "../tui/motion.ts";
+import { fieldOf } from "../tui/overlay-parts.ts";
+import { mixed, type Paint } from "../tui/tones.ts";
 import type { DeleteChoice, FinishingPlan } from "./finishing.ts";
 import type { Idea } from "./ideas.ts";
 import type { Lesson } from "./lessons.ts";
@@ -81,8 +83,9 @@ type Item =
 
 export class FinishView implements Component {
 	readonly #options: FinishViewOptions;
-	readonly #frames: Frames;
-	readonly #outcome = new Input({ prompt: "", placeholder: "what came of it, as Merged as #30" });
+	readonly #sheet = new Sheet();
+	readonly #motion: Motion;
+	readonly #outcome: Input;
 	readonly #fates = new Map<string, IdeaFate>();
 	readonly #lessonFates = new Map<string, LessonFate>();
 	readonly #ticked = new Set<DeleteChoice>();
@@ -93,8 +96,8 @@ export class FinishView implements Component {
 
 	constructor(options: FinishViewOptions) {
 		this.#options = options;
-		this.#frames = new Frames(options.requestRender);
-		this.#frames.hold("loading", true);
+		this.#motion = new Motion(options.requestRender);
+		this.#outcome = fieldOf(options.paint, "in a few words, as Merged as #30");
 		const { restore } = options;
 		for (const idea of options.ideas) this.#fates.set(idea.id, restore?.fates.get(idea.id) ?? "done");
 		for (const lesson of options.lessons) {
@@ -121,13 +124,12 @@ export class FinishView implements Component {
 			.finally(() => {
 				// What was selected in a plan made earlier may be past the end of this one.
 				this.#selected = Math.min(this.#selected, Math.max(0, this.#items().length - 1));
-				this.#frames.hold("loading", false);
 				options.requestRender();
 			});
 	}
 
 	dispose(): void {
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	/** What you chose so far, to open the dialog again with. */
@@ -142,6 +144,17 @@ export class FinishView implements Component {
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// A click on what you are on changes it, so a second one does no more.
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key), "");
+	}
+
+	#goTo(item: number): void {
+		if (item === this.#selected && this.#items()[item]?.kind !== "outcome") this.handleInput(" ");
+		this.#selected = item;
+		this.#outcome.focused = this.#items()[item]?.kind === "outcome";
+	}
 
 	#items(): Item[] {
 		return [
@@ -185,106 +198,113 @@ export class FinishView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		return framed(paint, width, (inner) => this.#content(paint, inner));
+		const { tones } = paint;
+		const items = this.#items();
+		const keys: KeyHint[] = [
+			["↵", "finish"],
+			["↑↓", "choose"],
+		];
+		if (items.some((item) => item.kind !== "outcome")) keys.push(["space", "change"]);
+		keys.push(["esc", this.#options.finished ? "skip" : "leave it open"]);
+		return this.#sheet.draw(
+			paint,
+			width,
+			{ title: `Finish ${this.#options.task}`, keys, most: this.#options.height(), edge: tones.asks },
+			(inner, room) => {
+				const body = this.#body(paint, inner);
+				// The body scrolls, keeping what you are on in view.
+				const first = body.findIndex((each) => each.item === this.#selected);
+				const last = body.findLastIndex((each) => each.item === this.#selected);
+				const lines = Math.max(1, room - 2);
+				if (first !== -1 && first < this.#scroll) this.#scroll = first;
+				if (last !== -1 && last >= this.#scroll + lines) this.#scroll = Math.min(first, last - lines + 1);
+				this.#scroll = Math.max(0, Math.min(this.#scroll, body.length - lines));
+				const below = body.length - lines - this.#scroll;
+				const more = (count: number, sign: string) => (count > 0 ? paint.fg(tones.faint, `${sign} ${count} more`) : "");
+				const shown = body.slice(this.#scroll, this.#scroll + lines).map(({ line, item }) => ({
+					text: toText(line, paint.mode),
+					go: item === undefined ? undefined : () => this.#goTo(item),
+				}));
+				return [more(this.#scroll, "↑"), ...shown, more(below, "↓")];
+			},
+		);
 	}
 
-	#content(paint: Paint, width: number): string[] {
-		const { iris, text, subtle, muted, highlightMed, love, gold, foam } = paint.colors;
+	/** Each line, with the item it belongs to: its own lines, and its section's heading if it comes first. */
+	#body(paint: Paint, width: number): { line: Line; item?: number }[] {
+		const { text, soft, muted, faint, accent, asks, done, failed, works, line: hair } = paint.tones;
 		const items = this.#items();
-		// Each line of the body, with the item it belongs to: its own lines, and its section's heading if it comes first.
-		const body: { text: string; item?: number }[] = [];
-		const mark = (index: number) => (index === this.#selected ? paint.fg(iris, "▌") : " ");
-		const line = (content: string, item?: number) => body.push({ text: content, item });
+		const body: { line: Line; item?: number }[] = [];
 		let index = 0;
+		const add = (line: Line, item?: number) => body.push({ line: cut(line, width), item });
 		const section = (title: string, hasItems: boolean) => {
 			const item = hasItems ? index : undefined;
-			line("", item);
-			line(` ${paint.style(title, { fg: iris, bold: true })}`, item);
+			if (body.length > 0) add([], item);
+			add([run(title, muted)], item);
 		};
-		const choiceRow = (lead: string, title: string, choice: string, item: number) => {
-			const room = Math.max(10, width - visibleWidth(lead) - visibleWidth(choice) - 3);
-			const left = `${lead}${paint.fg(text, truncateToWidth(title, room, "…"))}`;
-			line(`${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(choice) - 1))}${choice}`, item);
+		const chooser = (item: number) => (item === this.#selected ? mark("❯ ", accent) : mark("  "));
+		const choiceRow = (title: string, choice: Line, item: number) => {
+			const isHere = item === this.#selected;
+			add(spread([chooser(item), run(title, isHere ? text : soft, { bold: isHere })], choice, width), item);
 		};
+		const turning = (fate: string, ink: typeof text): Line => [run("‹ ", faint), run(fate, ink), run(" ›", faint)];
 		if (this.#options.askOutcome) {
-			section("Outcome", true);
-			const field = this.#outcome.render(Math.max(10, width - 6))[0] ?? "";
-			line(` ${mark(index)}  ${field}`, index++);
+			section("What came of it", true);
+			add([chooser(index), raw(this.#outcome.render(Math.max(10, width - 4))[0] ?? "")], index++);
 		}
 		if (this.#options.ideas.length > 0) {
 			section("Ideas it took up", true);
 			for (const idea of this.#options.ideas) {
 				const fate = this.#fates.get(idea.id) ?? "done";
-				const choice = `${paint.fg(muted, "‹")} ${paint.fg(fate === "delete" ? love : foam, FATE_TEXT[fate])} ${paint.fg(muted, "›")}`;
-				choiceRow(` ${mark(index)}  `, idea.title || idea.text, choice, index++);
+				choiceRow(idea.title || idea.text, turning(FATE_TEXT[fate], fate === "delete" ? failed : done), index++);
 			}
 		}
 		if (this.#options.lessons.length > 0) {
 			section("Lessons it proposed", true);
 			for (const lesson of this.#options.lessons) {
 				const fate = this.#lessonFates.get(lesson.id) ?? "later";
-				const color = fate === "reject" ? love : fate === "accept" ? foam : subtle;
-				const choice = `${paint.fg(muted, "‹")} ${paint.fg(color, fate)} ${paint.fg(muted, "›")}`;
 				const item = index++;
 				const kind = lesson.kind === "preference" ? "preference: " : "";
-				choiceRow(` ${mark(item)}  `, `${kind}${lesson.title}`, choice, item);
+				choiceRow(
+					`${kind}${lesson.title}`,
+					turning(fate, fate === "reject" ? failed : fate === "accept" ? done : muted),
+					item,
+				);
 				const content = lesson.text || lesson.change?.new || "";
 				if (item !== this.#selected || !content) continue;
-				const wrapped = content.split("\n").flatMap((each) => wrapTextWithAnsi(each, Math.max(10, width - 8)));
+				const wrapped = content.split("\n").flatMap((each) => wrapTextWithAnsi(each, Math.max(10, width - 6)));
 				const shown = wrapped.slice(0, LESSON_LINES);
 				if (wrapped.length > LESSON_LINES) shown[LESSON_LINES - 1] = `${shown[LESSON_LINES - 1] ?? ""} …`;
-				for (const each of shown) line(`      ${paint.fg(muted, each)}`, item);
+				for (const each of shown) add([mark("  │ ", hair), run(each, muted)], item);
 			}
 		}
 		section("Delete", (this.#plan?.choices.length ?? 0) > 0);
-		if (this.#planError) line(`    ${paint.fg(love, `Could not tell what deleting would lose: ${this.#planError}`)}`);
-		else if (!this.#plan)
-			line(`    ${paint.fg(iris, spinnerFrame(Date.now()))} ${paint.fg(subtle, "Checking what deleting would lose…")}`);
-		else if (this.#plan.choices.length === 0)
-			line(`    ${paint.fg(muted, "No local branches or worktrees of its own.")}`);
+		if (this.#planError) add([mark("  "), run(`Could not tell what deleting would lose: ${this.#planError}`, failed)]);
+		else if (!this.#plan) {
+			const light = mixed(hair, works, 0.3 + 0.7 * this.#motion.breath());
+			add([mark("  "), mark("● ", light), run("Checking what deleting would lose", muted)]);
+		} else if (this.#plan.choices.length === 0)
+			add([mark("  "), run("No local branches or worktrees of its own.", faint)]);
 		else
 			for (const choice of this.#plan.choices) {
-				const box = this.#ticked.has(choice) ? paint.fg(foam, "[x]") : paint.fg(muted, "[ ]");
-				const what = `${choice.kind === "branch" ? "branch" : "worktree"} ${choice.target}`;
-				const why = choice.loss
-					? paint.fg(gold, ` - ${choice.loss}`)
-					: choice.note
-						? paint.fg(muted, ` - ${choice.note}`)
-						: "";
-				line(` ${mark(index)}  ${box} ${paint.fg(text, what)}${why}`, index++);
+				const isHere = index === this.#selected;
+				const isTicked = this.#ticked.has(choice);
+				const why = choice.loss ?? choice.note;
+				add(
+					[
+						chooser(index),
+						mark(isTicked ? "● " : "○ ", isTicked ? done : faint),
+						run(`${choice.kind === "branch" ? "branch" : "worktree"} ${choice.target}`, isHere ? text : soft, {
+							bold: isHere,
+						}),
+						...(why ? [run(`  ${why}`, choice.loss ? asks : faint)] : []),
+					],
+					index++,
+				);
 			}
-		line("");
 		// What follows the last item, such as a section with none of its own, shows with it, so moving down reaches it.
 		const lastTagged = body.findLastIndex((each) => each.item !== undefined);
 		for (const each of body.slice(lastTagged + 1)) each.item = items.length > 0 ? items.length - 1 : undefined;
-		const keys: [string, string][] = [
-			["enter", "finish"],
-			["↑↓", "move"],
-		];
-		if (items.some((item) => item.kind !== "outcome")) keys.push(["space", "change"]);
-		keys.push(["esc", this.#options.finished ? "skip" : "cancel"]);
-		// The body scrolls between the header and the keys, which always show, keeping the selected item in view.
-		const [title = ""] = overlayHeader(paint, width, `finish ${this.#options.task}`);
-		const hints = keyHints(paint, width, keys);
-		// The frame, the title and the two rules besides the keys.
-		const room = Math.max(3, this.#options.height() - 2 - 3 - hints.length);
-		const first = body.findIndex((each) => each.item === this.#selected);
-		const last = body.findLastIndex((each) => each.item === this.#selected);
-		if (first !== -1 && first < this.#scroll) this.#scroll = first;
-		if (last !== -1 && last >= this.#scroll + room) this.#scroll = Math.min(first, last - room + 1);
-		this.#scroll = Math.max(0, Math.min(this.#scroll, body.length - room));
-		const above = this.#scroll;
-		const below = Math.max(0, body.length - room - above);
-		const rule = (more: string) => {
-			const note = more ? ` ${more} ` : "";
-			return `${paint.fg(highlightMed, "─".repeat(Math.max(0, width - visibleWidth(note) - 2)))}${paint.fg(muted, note)}${paint.fg(highlightMed, "──")}`;
-		};
-		return [
-			title,
-			rule(above > 0 ? `↑ ${above} more` : ""),
-			...body.slice(above, above + room).map((each) => each.text),
-			rule(below > 0 ? `↓ ${below} more` : ""),
-			...hints,
-		].map((each) => truncateToWidth(each, width, ""));
+		return body;
 	}
 }

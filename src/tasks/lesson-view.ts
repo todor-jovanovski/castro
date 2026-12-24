@@ -9,15 +9,17 @@ import {
 	type Component,
 	decodePrintableKey,
 	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 	truncateToWidth,
-	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
-import { ago } from "../tui/meters.ts";
-import { Frames } from "../tui/motion.ts";
-import { Notes, scrolled } from "../tui/overlay-parts.ts";
-import type { Paint } from "../tui/palette.ts";
+import { type KeyHint, Sheet } from "../tui/hollow.ts";
+import { mark } from "../tui/ink.ts";
+import { Motion } from "../tui/motion.ts";
+import { listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
+import type { Paint } from "../tui/tones.ts";
 import { INDEX_TOKEN_CAP, indexTokens, type Lesson, type PreferenceChange, type PreviewLine } from "./lessons.ts";
 import type { ActionDone } from "./task-view.ts";
 
@@ -62,8 +64,9 @@ const DETAIL_SHARE = 0.45;
 
 export class LessonView implements Component {
 	readonly #options: LessonViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
+	readonly #motion: Motion;
 	readonly #notes: Notes;
 	readonly #stopWatching: () => void;
 	readonly #marked = new Set<string>();
@@ -78,8 +81,8 @@ export class LessonView implements Component {
 	constructor(options: LessonViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
-		this.#notes = new Notes(this.#frames, this.#now);
+		this.#motion = new Motion(options.requestRender);
+		this.#notes = new Notes(this.#motion);
 		this.#refresh();
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
@@ -89,10 +92,15 @@ export class LessonView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		// A second click opens the lesson, as Enter would accept one.
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key), "e");
+	}
 
 	#refresh(): void {
 		this.#all = this.#options.source.lessons();
@@ -105,13 +113,13 @@ export class LessonView implements Component {
 		else {
 			const accepted = of("accepted");
 			this.#rows = [
-				...section("to review", of("proposed")),
+				...section("To review", of("proposed")),
 				...section(
-					"for every project",
+					"For every project",
 					accepted.filter((lesson) => lesson.scope === "general"),
 				),
 				...section(
-					`for ${this.#options.project}`,
+					`For ${this.#options.project}`,
 					accepted.filter((lesson) => lesson.scope === "project"),
 				),
 			];
@@ -210,115 +218,95 @@ export class LessonView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		return framed(paint, width, (inner) => this.#content(paint, inner, this.#options.height() - 2));
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const now = this.#now();
-		const { subtle, muted, highlightMed, iris, gold } = paint.colors;
+		const { muted, asks } = paint.tones;
 		const waiting = this.#all.filter((lesson) => lesson.status === "proposed").length;
 		const accepted = this.#all.filter((lesson) => lesson.status === "accepted" && lesson.kind === "lesson").length;
 		const tokens = indexTokens(this.#all);
 		const budget = `${accepted} ${accepted === 1 ? "lesson" : "lessons"}, about ${tokens.toLocaleString("en-US")} of ${INDEX_TOKEN_CAP.toLocaleString("en-US")} tokens`;
-		const right = [
-			paint.fg(subtle, `${this.#options.project} · ${waiting} to review · `),
-			tokens > INDEX_TOKEN_CAP ? paint.fg(gold, `${budget}: merge or retire some`) : paint.fg(subtle, budget),
-		].join("");
-		const header = overlayHeader(paint, width, this.#retired ? "retired lessons" : "lessons", right);
-		const footer = [
-			paint.fg(highlightMed, "─".repeat(width)),
-			...this.#notes.render(paint, width),
-			...this.#keys(paint, width),
-		];
-		const room = Math.max(4, rows - header.length - footer.length);
-		const detailRoom = Math.max(3, Math.floor(room * DETAIL_SHARE));
-		const listRoom = Math.max(1, room - detailRoom - 1);
-		let list: string[];
-		if (this.#rows.length === 0) {
-			list = [
-				"",
-				`   ${paint.fg(subtle, this.#retired ? "No retired lessons." : "No lessons, and no proposals waiting.")}`,
-				`   ${paint.fg(muted, this.#retired ? "" : "The agent proposes one now and then: a tip that keeps it from repeating a mistake.")}`,
-			];
-		} else {
-			const lines = this.#rows.map((row) =>
-				row.kind === "heading"
-					? { text: ` ${paint.style(row.text, { fg: iris, bold: true })}` }
-					: { id: row.lesson.id, text: this.#line(paint, row.lesson, width, now) },
-			);
-			const selected = lines.findIndex((line) => "id" in line && line.id === this.#selected);
-			const shown = scrolled(lines, selected, listRoom, this.#scroll);
-			this.#scroll = shown.scroll;
-			list = shown.rows.map((line) => line.text);
-		}
-		while (list.length < listRoom) list.push("");
-		const detail = this.#detail(paint, width, detailRoom);
-		while (detail.length < detailRoom) detail.push("");
-		return [...header, ...list.slice(0, listRoom), paint.fg(highlightMed, "─".repeat(width)), ...detail, ...footer].map(
-			(line) => truncateToWidth(line, width, ""),
+		const isOver = tokens > INDEX_TOKEN_CAP;
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: this.#retired ? "Retired lessons" : "Lessons",
+				right: `${paint.fg(muted, `${this.#options.project} · ${waiting} to review · `)}${paint.fg(isOver ? asks : muted, `${budget}${isOver ? ": merge or retire some" : ""}`)}`,
+				keys: this.#keys(),
+				said: this.#notes.text(paint),
+				most: this.#options.height(),
+			},
+			(inner, room) => {
+				if (this.#rows.length === 0) return ["", ...this.#none(paint), ""];
+				const detail = this.#detail(paint, inner, Math.max(3, Math.floor(room * DETAIL_SHARE)));
+				const listRoom = Math.max(1, Math.min(this.#rows.length, room - detail.length - 3));
+				const now = this.#now();
+				const lines = this.#rows.map((row) =>
+					row.kind === "heading"
+						? { text: paint.fg(muted, row.text) }
+						: {
+								id: row.lesson.id,
+								text: this.#line(paint, row.lesson, inner, now),
+								go: () => {
+									this.#selected = row.lesson.id;
+								},
+							},
+				);
+				const selected = lines.findIndex((line) => "id" in line && line.id === this.#selected);
+				const shown = scrolled(lines, selected, listRoom, this.#scroll);
+				this.#scroll = shown.scroll;
+				const rule = paint.fg(paint.tones.line, "─".repeat(inner));
+				return ["", ...shown.rows, rule, ...detail, ""];
+			},
 		);
 	}
 
-	#keys(paint: Paint, width: number): string[] {
+	#none(paint: Paint): string[] {
+		const { soft, faint } = paint.tones;
+		if (this.#retired) return [paint.fg(soft, "No retired lessons.")];
+		return [
+			paint.fg(soft, "No lessons, and no proposals waiting."),
+			paint.fg(faint, "The agent proposes one now and then: a tip that keeps it from repeating a mistake."),
+		];
+	}
+
+	#keys(): KeyHint[] {
 		const lesson = this.selected;
-		if (this.#retired)
-			return keyHints(paint, width, [
-				...(lesson ? ([["o", "restore"]] as const) : []),
-				...(lesson ? ([["e", "edit"]] as const) : []),
-				["a", "lessons"],
-				["q", "close"],
-			]);
-		const move: [string, string][] =
+		const move: KeyHint[] =
 			lesson?.kind === "lesson" ? [["s", lesson.scope === "general" ? "this project only" : "every project"]] : [];
-		if (lesson?.status === "proposed")
-			return keyHints(paint, width, [
-				["enter", "accept"],
-				["e", "edit"],
-				["r", "reject"],
-				...move,
-				["a", "retired"],
-				["q", "close"],
-			]);
-		if (lesson)
-			return keyHints(paint, width, [
-				["e", "edit"],
-				["x", "retire"],
-				...move,
-				["space", "mark"],
-				...(this.#marked.size >= 2 ? ([["m", `merge ${this.#marked.size}`]] as const) : []),
-				["a", "retired"],
-				["q", "close"],
-			]);
-		return keyHints(paint, width, [
-			["a", "retired"],
-			["q", "close"],
-		]);
+		const rest: KeyHint[] = [
+			["a", this.#retired ? "lessons" : "retired"],
+			["esc", "close"],
+		];
+		if (!lesson) return rest;
+		if (this.#retired) return [["o", "restore"], ["e", "edit"], ...rest];
+		if (lesson.status === "proposed") return [["↵", "accept"], ["e", "edit"], ["r", "reject"], ...move, ...rest];
+		return [
+			["e", "edit"],
+			["x", "retire"],
+			...move,
+			["space", "mark"],
+			...(this.#marked.size >= 2 ? ([["m", `merge ${this.#marked.size}`]] as const) : []),
+			...rest,
+		];
 	}
 
 	#line(paint: Paint, lesson: Lesson, width: number, now: number): string {
-		const { iris, text, subtle, muted, foam, rose } = paint.colors;
-		const selected = lesson.id === this.#selected;
-		const mark = selected ? paint.fg(iris, "▌") : " ";
-		const dot = this.#marked.has(lesson.id) ? paint.fg(foam, "●") : " ";
+		const { muted, faint, done, accent } = paint.tones;
+		const isHere = lesson.id === this.#selected;
 		const task = lesson.task ? this.#options.source.taskName(lesson.task) : undefined;
 		// Accepted lessons show under their scope's heading; the others say theirs.
 		const scope =
 			lesson.status === "accepted" || lesson.kind === "preference"
 				? ""
-				: paint.fg(subtle, lesson.scope === "general" ? "every project" : this.#options.project);
+				: paint.fg(muted, lesson.scope === "general" ? "every project" : this.#options.project);
 		const facts = [
-			lesson.kind === "preference" ? paint.fg(rose, "preference") : "",
+			lesson.kind === "preference" ? paint.fg(accent, "preference") : "",
 			scope,
-			lesson.status === "proposed" && task ? paint.fg(subtle, task) : "",
-			paint.fg(muted, `${ago(lesson.accepted ?? lesson.added, now)} ago`),
+			lesson.status === "proposed" && task ? paint.fg(muted, task) : "",
+			paint.fg(faint, `${ago(lesson.accepted ?? lesson.added, now)} ago`),
 		].filter(Boolean);
-		const right = facts.join(paint.fg(muted, " · "));
-		const lead = ` ${mark}${dot} `;
-		const room = Math.max(10, width - visibleWidth(lead) - visibleWidth(right) - 2);
 		const title = lesson.title || lesson.text.split("\n")[0] || "";
-		const shown = paint.style(truncateToWidth(title, room, "…"), { fg: selected ? text : subtle, bold: selected });
-		const left = `${lead}${shown}`;
-		return `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
+		const dot = this.#marked.has(lesson.id) ? [mark("● ", done)] : [];
+		return listRow(paint, width, isHere, [...dot, ...named(paint, title, isHere)], facts.join(paint.fg(faint, " · ")));
 	}
 
 	#preview(lesson: Lesson, change: PreferenceChange): { lines: PreviewLine[]; problem?: string } {
@@ -334,30 +322,31 @@ export class LessonView implements Component {
 	#detail(paint: Paint, width: number, rows: number): string[] {
 		const lesson = this.selected;
 		if (!lesson) return [];
-		const { text, subtle, muted, love, foam, pine } = paint.colors;
-		const inner = Math.max(10, width - 4);
+		const { text, soft, muted, faint, failed, done, link } = paint.tones;
 		const wrapped = (content: string, color: Color) =>
-			content.split("\n").flatMap((line) => wrapTextWithAnsi(line, inner).map((part) => `  ${paint.fg(color, part)}`));
+			content
+				.split("\n")
+				.flatMap((line) => wrapTextWithAnsi(line, Math.min(width, 100)).map((part) => paint.fg(color, part)));
 		const lines: string[] = [];
 		const change = lesson.change;
 		if (change) {
-			lines.push(`  ${paint.fg(pine, this.#options.source.shortPath(change.file))}`);
+			lines.push(paint.fg(link, this.#options.source.shortPath(change.file)));
 			const preview = lesson.status === "proposed" ? this.#preview(lesson, change) : undefined;
-			if (preview?.problem) lines.push(...wrapped(`${preview.problem}; e edits the change, r rejects it`, love));
+			if (preview?.problem) lines.push(...wrapped(`${preview.problem}; e edits the change, r rejects it`, failed));
 			for (const line of preview?.lines ?? []) {
 				const [sign, color]: [string, Color] =
-					line.kind === "removed" ? ["-", love] : line.kind === "added" ? ["+", foam] : [" ", muted];
-				lines.push(`  ${paint.fg(color, `${sign} ${truncateToWidth(line.text, inner - 2, "…")}`)}`);
+					line.kind === "removed" ? ["−", failed] : line.kind === "added" ? ["+", done] : [" ", faint];
+				lines.push(paint.fg(color, `${sign} ${truncateToWidth(line.text, width - 2, "…")}`));
 			}
 		}
 		if (lesson.text) lines.push(...wrapped(lesson.text, text));
-		if (lesson.why) lines.push("", ...wrapped(`Why: ${lesson.why}`, subtle));
+		if (lesson.why) lines.push("", ...wrapped(`Why: ${lesson.why}`, soft));
 		if (lesson.replaces.length > 0) {
 			const titles = lesson.replaces.map((id) => this.#all.find((each) => each.id === id)?.title ?? id);
 			lines.push("", ...wrapped(`Replaces: ${titles.join("; ")}`, muted));
 		}
 		if (lines[0] === "") lines.shift();
 		if (lines.length <= rows) return lines;
-		return [...lines.slice(0, rows - 1), `  ${paint.fg(muted, "… e opens the whole of it")}`];
+		return [...lines.slice(0, rows - 1), paint.fg(faint, "… e opens the whole of it")];
 	}
 }

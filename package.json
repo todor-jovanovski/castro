@@ -29,6 +29,7 @@
 		"test:nvim": "npm run build && vitest run --project nvim",
 		"test:e2e": "npm run build && vitest run --project e2e",
 		"test:reproduce": "node build/reproduce.ts",
+		"look": "npm run build && node test/look/look.ts",
 		"pin-node": "node build/pin-node.ts",
 		"install-build": "npm run build && node build/install-build.ts",
 		"pin-neovim": "node build/pin-neovim.ts",

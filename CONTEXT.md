@@ -310,3 +310,45 @@ _Avoid_: deployment, launch
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
 _Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)
+
+### Terminal UI
+
+**Look**:
+How Castro's terminal UI is drawn, named Lamplight: one light, which is where you should look, in the terminal's own colors.
+_Avoid_: theme (pi's themes are another), skin
+
+**Landing**:
+A session's first page, before anything is said in it, with the word Castro, the project's open tasks and its latest sessions.
+_Avoid_: header, splash, welcome screen
+
+**Page**:
+The conversation as the terminal UI shows it, which scrolls above the message box.
+_Avoid_: transcript (what pi keeps in the session file), chat
+
+**Step**:
+One call of a tool as the page shows it: a line with what the agent did, to what and what came of it.
+_Avoid_: tool row, tool block
+
+**Note**:
+A paragraph of a thought, with the title the model gave it, whose time the page shows once the thought is opened.
+_Avoid_: thinking block, summary
+
+**Message box**:
+The frame you write into, with what the agent does, the task, the keys and the model at its edges.
+_Avoid_: editor (that is Castro's editor), prompt, input
+
+**Foot**:
+The line below the message box that says where you are and what needs you elsewhere.
+_Avoid_: footer, status line
+
+**Form**:
+What takes the message box's place to ask you something: the agent's questions, or a proposed edit.
+_Avoid_: dialog (pi's own), popup
+
+**Sheet**:
+A list of Castro's, such as `/task` or `/sessions`, which opens over the message box and asks nothing of you.
+_Avoid_: overlay, popup, panel
+
+**Mark**:
+A sign drawn beside words, such as a step's dot or a change's line number, which a selection leaves out.
+_Avoid_: icon, bullet
