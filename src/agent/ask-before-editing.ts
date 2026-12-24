@@ -1,9 +1,9 @@
 // Ask before editing (docs/phase-3-plan.md step 6, the spec's "Edits and review"): a switch of each session, /ask or its
-// key in the agent, shown in the status line and kept in the session, as unfocused is, and off in every new session.
-// While it is on, each edit and write of the agent's is a proposed edit: a dialog shows its diff, and you accept it,
-// reject it with what you say to the agent, or open it in the editor and change it there, where what you leave is what
-// you accept, in the dialog or in the editor itself. The orchestrator and the environment show the session waiting on you
-// meanwhile, with the file as the question, and the system prompt has the agent change files only with edit and write.
+// key in the agent, shown in the foot and kept in the session, as unfocused is, and off in every new session. While it is
+// on, each edit and write of the agent's is a proposed edit: a form shows what it changes, and you accept it, reject it
+// with what you say to the agent, or open it in the editor and change it there, where what you leave is what you accept,
+// in the form or in the editor itself. The orchestrator and the environment show the session waiting on you meanwhile,
+// with the file as the question, and the system prompt has the agent change files only with edit and write.
 import {
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -25,7 +25,7 @@ import { ASK_STATUS } from "./statuses.ts";
 
 /** The session entries that keep whether the session asks before editing. */
 const ASK_ENTRY = "castro-ask";
-/** How often the dialog reads the proposed edit again while it is open in the editor, where you change it. */
+/** How often the form reads the proposed edit again while it is open in the editor, where you change it. */
 const REREAD_MS = 500;
 
 /** The rule that has the model change files only with edit and write while it asks, in the system prompt. */
@@ -35,7 +35,7 @@ export const ASK_GUIDELINE =
 /** Whether the session asks before editing. */
 let asking = false;
 
-/** What a proposed edit's dialog asks. */
+/** What a proposed edit's form asks. */
 function questionOf(edit: Pick<ProposedEdit, "tool" | "before" | "shown">): string {
 	const verb = !edit.before ? "Create" : edit.tool === "write" ? "Write" : "Edit";
 	return `${verb} ${edit.shown}?`;
@@ -49,7 +49,7 @@ function changeOf(before: string, after: string): DiffLine[] {
 /** What a call fails with when it is stopped, as pi's tools fail. */
 const aborted = () => new Error("Operation aborted");
 
-/** Asks you about a proposed edit in its dialog, until you answer it or the call stops. */
+/** Asks you about a proposed edit in its form, until you answer it or the call stops. */
 async function propose(
 	ctx: ExtensionContext,
 	link: EditorLink | undefined,

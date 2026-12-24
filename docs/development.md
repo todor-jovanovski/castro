@@ -19,7 +19,8 @@ What working on Castro itself teaches that its code and its errors do not say.
   They need Chrome, which draws them, and use Casterm's font where its checkout is beside this one.
 - The look relies on parts of pi that its types keep to themselves, named in `src/agent/look/pi-screen.ts` ([ADR-0028](adr/0028-castro-draws-the-agents-screen-over-an-unforked-pi.md)); when `pi-screen.test.ts` fails after an upgrade of pi, read what changed there before mending the test.
 - A part of the page is drawn again only when its `key` changes or something in it asked for another frame, so what a part shows has to be in its key.
-- `Motion.keep`, `flow` and `breathe` ask for one more frame each, so whatever moves asks again as it is drawn, and nothing has to be stopped.
+- `Motion.keep`, `flow`, `breath` and `wake` ask for one more frame each, so whatever moves asks again as it is drawn, and nothing has to be stopped.
+  What goes on and on, `flow` and `breath`, rests half a minute after the last `touch`, unless the motion's `rests` is off, as the look's is while the agent works.
 
 ## Phones
 

@@ -5,7 +5,8 @@ import { getCapabilities } from "@earendil-works/pi-tui";
 import { type LinkWriter, linkerFor, linkMarkdown, type PathResolver } from "./links.ts";
 
 /**
- * Writes a castro: link into Markdown as an OSC 8 hyperlink, in the color of links when there is a theme. It ends with BEL rather than Esc \, whose backslash Markdown would take for an escape before punctuation.
+ * Writes a castro: link into Markdown as an OSC 8 hyperlink, in the color of links when there is a theme. It ends with
+ * BEL rather than Esc \, whose backslash Markdown would take for an escape before punctuation.
  */
 export function hyperlinkWriter(theme: ExtensionUIContext["theme"] | undefined): LinkWriter {
 	return (text, url) => {

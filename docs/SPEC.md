@@ -510,7 +510,7 @@ Castro draws the whole of the agent's screen itself, over an unforked pi ([ADR-0
 - Whatever takes your keys takes the message box's place, in the same frame: the form of the agent's questions, a proposed edit, pi's dialogs and extensions', and the model picker; what asks you something has a yellow edge.
   Castro's lists, such as `/task`, open as a sheet over the message box, which nothing on the page moves for.
   Answers are numbered with a mark before the one you are on, and a digit picks one, which is also how Casterm reads them to have you answer from elsewhere.
-- What changes moves rather than jumps, and nothing moves without a reason: frames are drawn only while something moves, at about 30 a second, 20 for what goes on as long as the agent works, and 9 in a pane that does not have the keyboard; the lamp breathes for half a minute after the last thing you did, and then a still screen costs nothing.
+- What changes moves rather than jumps, and nothing moves without a reason: frames are drawn only while something moves, at about 30 a second, 20 for what goes on as long as the agent works, and 9 in a pane that does not have the keyboard; the lamp, and a question that waits for you, breathe for half a minute after the last thing you did, and then a still screen costs nothing.
   Keys never wait for a motion, `motion = false` under `[look]` in `~/.castro/config.toml` turns it off, and pi's regular mode, whose page is the terminal's scrollback, moves only what is below the page.
 
 ### Questions
