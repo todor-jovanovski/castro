@@ -36,6 +36,17 @@ describe("findReferences", () => {
 		]);
 	});
 
+	it("reads folders and files whose names begin with a dot", () => {
+		const text =
+			"In ~/.castro/logs/castro.log, .github/workflows/ci.yml:12, ./.build/a.png and src/.env, not .... or a...";
+		expect(findReferences(text).map(({ path, line }) => [path, line])).toEqual([
+			["~/.castro/logs/castro.log", undefined],
+			[".github/workflows/ci.yml", 12],
+			["./.build/a.png", undefined],
+			["src/.env", undefined],
+		]);
+	});
+
 	it("takes no plain word, and nothing inside a web address", () => {
 		expect(findReferences("error at line 3")).toEqual([]);
 		expect(findReferences("https://example.com/a/b.ts")).toEqual([]);

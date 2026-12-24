@@ -21,7 +21,7 @@ export interface Reference {
 	column?: number;
 }
 
-const PATH = String.raw`(?:~\/|\.{1,2}\/|\/)?(?:[\w@+-][\w.@+-]*\/)*[\w@+-](?:[\w.@+-]*[\w@+-])?`;
+const PATH = String.raw`(?:~\/|\.{1,2}\/|\/)?(?:\.?[\w@+-][\w.@+-]*\/)*\.?[\w@+-](?:[\w.@+-]*[\w@+-])?`;
 const POSITION = String.raw`(?::(\d+)(?:-\d+|:(\d+))?|#L(\d+)(?:C(\d+))?(?:-L?\d+)?|\((\d+),(\d+)\))?`;
 /** A reference, not inside a longer path or word. */
 const REFERENCE = new RegExp(String.raw`(?<![\w@.~/+-])(${PATH})${POSITION}`, "g");
