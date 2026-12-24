@@ -11,7 +11,6 @@ import {
 	getShellConfig,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { lastLines } from "../background/describe.ts";
 import { workspaceOf } from "../editor/workspace.ts";
@@ -42,6 +41,7 @@ import {
 } from "../runs/runs.ts";
 import { callersEnvironment } from "./environment.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
+import { Noted } from "./look/noted.ts";
 import { shellEnvironment, shellSettings } from "./package-environment.ts";
 import { runsHere } from "./runs-place.ts";
 
@@ -410,35 +410,22 @@ function reportEnd(record: RunRecord): void {
 	);
 }
 
-/** A run's end in the transcript: one line, with its last lines when you expand tool output. */
-class EndMessage implements Component {
-	readonly #lines: (width: number) => string[];
-
-	constructor(lines: (width: number) => string[]) {
-		this.#lines = lines;
-	}
-
-	invalidate(): void {}
-
-	render(width: number): string[] {
-		return this.#lines(width).map((line) => truncateToWidth(line, width, "…"));
-	}
-}
-
 let listening = false;
 
 export function runsInterface(pi: ExtensionAPI): void {
 	pi.registerTool(runsTool(pi));
-	pi.registerMessageRenderer<BackgroundEndDetails>(RUN_MESSAGE, (message, options, theme) => {
+	pi.registerMessageRenderer<BackgroundEndDetails>(RUN_MESSAGE, (message, options) => {
 		const details = message.details;
 		if (!details) return undefined;
 		const ok = details.said.startsWith("exited with code 0 ");
-		const mark = theme.fg(ok ? "success" : "error", ok ? "✓" : "✗");
-		return new EndMessage(() => {
-			const pad = " ".repeat(options.outputPad);
-			const head = `${pad}${mark} ${theme.fg("accent", `run ${details.id}`)} ${theme.fg("muted", details.said)} ${theme.fg("dim", `$ ${details.command}`)}`;
-			if (!options.expanded || !details.tail) return [head];
-			return [head, ...details.tail.split("\n").map((line) => theme.fg("dim", `${pad}  ${line}`))];
+		return new Noted({
+			sign: "●",
+			ink: ok ? "done" : "failed",
+			name: `Run ${details.id} ${details.said}`,
+			command: details.command,
+			text: details.tail,
+			isPlain: true,
+			isOpen: options.expanded,
 		});
 	});
 	pi.on("session_start", () => {

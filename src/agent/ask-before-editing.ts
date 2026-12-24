@@ -9,20 +9,22 @@ import {
 	type ExtensionContext,
 	type ExtensionUIContext,
 	generateDiffString,
-	renderDiff,
+	getLanguageFromPath,
 } from "@earendil-works/pi-coding-agent";
 import { log } from "../log.ts";
+import { type DiffLine, parseDiff } from "../tui/change.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import type { EditorLink } from "./editor-link.ts";
 import { diffText, type EditAnswer, type EditAsker, type ProposedEdit } from "./file-tools.ts";
-import { askWithComponent, OVERLAY, overlayHeight, paintOf } from "./own-overlays.ts";
+import { highlighted, look } from "./look/look.ts";
+import { askWithComponent, sheetHeight, sheetPaint } from "./own-overlays.ts";
 import { deleteProposedEditFiles, IN_THE_EDITOR, ProposedEditFiles } from "./proposed-edit-files.ts";
 import { type EditChoice, ProposedEditView } from "./proposed-edit-view.ts";
+import { ASK_STATUS } from "./statuses.ts";
 
 /** The session entries that keep whether the session asks before editing. */
 const ASK_ENTRY = "castro-ask";
-const STATUS = "castro-ask";
 /** How often the dialog reads the proposed edit again while it is open in the editor, where you change it. */
 const REREAD_MS = 500;
 
@@ -39,10 +41,9 @@ function questionOf(edit: Pick<ProposedEdit, "tool" | "before" | "shown">): stri
 	return `${verb} ${edit.shown}?`;
 }
 
-/** The lines that show what an edit changes in a file, as pi draws an edit's diff. */
-function diffLines(before: string, after: string): string[] {
-	if (before === after) return [];
-	return renderDiff(generateDiffString(before, after).diff).split("\n");
+/** What an edit changes in a file. */
+function changeOf(before: string, after: string): DiffLine[] {
+	return before === after ? [] : parseDiff(generateDiffString(before, after).diff);
 }
 
 /** What a call fails with when it is stopped, as pi's tools fail. */
@@ -103,10 +104,12 @@ async function propose(
 				view = new ProposedEditView({
 					question,
 					edited: () => diffText(current),
-					diff: (edited) => diffLines(before, edited),
-					paint: () => paintOf(ctx),
+					change: (edited) => changeOf(before, edited),
+					highlight: (code) => highlighted(code.join("\n"), getLanguageFromPath(edit.path)),
+					paint: sheetPaint,
 					requestRender: render,
-					height: () => overlayHeight(tui.terminal.rows, 12),
+					height: () => sheetHeight(tui.terminal.rows, 14),
+					isStill: look().isStill,
 					openInEditor: () => {
 						opening ??= open();
 					},
@@ -116,7 +119,7 @@ async function propose(
 					},
 				});
 				return view;
-			}, OVERLAY),
+			}),
 		);
 		clearInterval(rereading);
 		if (!choice || "stop" in choice) {
@@ -161,7 +164,7 @@ export function editAsker(ctx: ExtensionContext, link: EditorLink | undefined): 
 export function askBeforeEditing(pi: ExtensionAPI): void {
 	let ui: ExtensionUIContext | undefined;
 
-	const showStatus = () => ui?.setStatus(STATUS, asking ? ui.theme.fg("warning", "ask before editing") : undefined);
+	const showStatus = () => ui?.setStatus(ASK_STATUS, asking ? "asks before editing" : undefined);
 
 	const turn = (on: boolean, ctx: ExtensionContext) => {
 		asking = on;
@@ -205,7 +208,7 @@ export function askBeforeEditing(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_shutdown", (event) => {
-		ui?.setStatus(STATUS, undefined);
+		ui?.setStatus(ASK_STATUS, undefined);
 		ui = undefined;
 		if (event.reason === "quit") deleteProposedEditFiles();
 	});

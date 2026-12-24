@@ -6,6 +6,8 @@ import { type ExtensionContext, getAgentDir, SettingsManager } from "@earendil-w
 import { log } from "../../log.ts";
 import { readProviderLimits } from "../../usage/limit-windows.ts";
 import { editorHasFocus } from "../agent-tui.ts";
+import { look } from "../look/look.ts";
+import { sheetHeight, sheetPaint } from "../own-overlays.ts";
 import type { Model } from "../routed-model.ts";
 import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
 import type { AccountsRuntime } from "./accounts-extension.ts";
@@ -145,12 +147,14 @@ export async function openModelPicker(
 	}
 	const { asking, ...shown } = options;
 	return ctx.ui.custom<PickedModel | undefined>(
-		(tui, theme, keybindings, done) => {
+		(tui, _theme, keybindings, done) => {
 			return new ModelPicker({
 				...shown,
-				theme,
+				paint: sheetPaint,
 				keybindings,
 				requestRender: () => tui.requestRender(),
+				height: () => sheetHeight(tui.terminal.rows, 14),
+				isStill: look().isStill,
 				rows: () => rowsOf(runtime, ctx),
 				scoped: scopedFilter(runtime, ctx),
 				current: ctx.model,

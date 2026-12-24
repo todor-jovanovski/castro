@@ -7,17 +7,17 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { projectLabel } from "../editor/workspace.ts";
 import { MAX_SESSIONS, MAX_TASKS, renderBriefing } from "../history/briefing.ts";
 import { BRIEFING_ENTRY, HANDOFF_MESSAGE } from "../history/entries.ts";
 import { scanInBackground } from "../history/scan-in-background.ts";
-import { SessionIndex } from "../history/session-index.ts";
+import { type IndexedSession, SessionIndex } from "../history/session-index.ts";
 import { log } from "../log.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
 import { openIdeaCount } from "../tasks/ideas.ts";
 import { listTasks } from "../tasks/tasks.ts";
 import { lessonSession } from "./lesson-session.ts";
+import { Noted } from "./look/noted.ts";
 import { MEMORY_SECTION, taskSession } from "./task-session.ts";
 
 /** How long a session's first run waits for its briefing, past which it starts without one. */
@@ -33,6 +33,14 @@ export interface BriefingData {
 
 /** The session's briefing: decided once, as it is ready or as the first run starts, whichever comes first. */
 const briefing: { decided?: string; building?: Promise<BriefingData | undefined> } = {};
+
+const recentListeners = new Set<(sessions: readonly IndexedSession[]) => void>();
+
+/** Calls back with the project's latest sessions once a new session knows them; returns how to stop. */
+export function onRecentSessions(listener: (sessions: readonly IndexedSession[]) => void): () => void {
+	recentListeners.add(listener);
+	return () => recentListeners.delete(listener);
+}
 
 function recorded(entries: readonly SessionEntry[]): BriefingData | undefined {
 	for (let index = entries.length - 1; index >= 0; index--) {
@@ -60,6 +68,7 @@ async function buildBriefing(ctx: ExtensionContext, project: string): Promise<Br
 		} finally {
 			index.close();
 		}
+		for (const listener of recentListeners) listener(sessions);
 		const tasks = listTasks(project);
 		const open = tasks.filter((task) => task.status === "open");
 		const ideas = openIdeaCount(project);
@@ -106,7 +115,7 @@ function plural(count: number, one: string): string {
 }
 
 export function sessionMemory(pi: ExtensionAPI): void {
-	pi.registerEntryRenderer<BriefingData>(BRIEFING_ENTRY, (entry, options, theme) => {
+	pi.registerEntryRenderer<BriefingData>(BRIEFING_ENTRY, (entry, options) => {
 		const data = entry.data;
 		if (!data?.text) return undefined;
 		const told = [
@@ -114,8 +123,13 @@ export function sessionMemory(pi: ExtensionAPI): void {
 			data.sessions > 0 ? plural(data.sessions, "recent session") : "",
 			data.ideas > 0 ? plural(data.ideas, "open idea") : "",
 		].filter(Boolean);
-		const head = `${theme.fg("accent", "◆")} ${theme.fg("muted", "briefing")} ${theme.fg("dim", told.join(" · "))}`;
-		return new Text(options.expanded ? `${head}\n${theme.fg("dim", data.text)}` : head, 1, 0);
+		return new Noted({
+			name: "Briefing",
+			says: told.join(" · "),
+			text: data.text,
+			isOpen: options.expanded,
+			isOnLanding: true,
+		});
 	});
 
 	// After the session's task is chosen (src/agent/tasks.ts), as the briefing names the task's branch first.

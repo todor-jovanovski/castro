@@ -7,6 +7,7 @@ import { checkHerdrKeys } from "../keymap/write.ts";
 import { log } from "../log.ts";
 import { installLayout } from "../setup/install-layout.ts";
 import { askBeforeEditing } from "./ask-before-editing.ts";
+import { askTool } from "./ask-tool.ts";
 import { backgroundInterface } from "./background.ts";
 import { takePackageNotices } from "./castro-package-installs.ts";
 import { checkpointTurns } from "./checkpoint-turns.ts";
@@ -15,7 +16,7 @@ import { callersEnvironment } from "./environment.ts";
 import { handoffs } from "./handoff.ts";
 import { historyInterface } from "./history.ts";
 import { lessonsInterface } from "./lessons.ts";
-import { castroLook } from "./look.ts";
+import { castroLook } from "./look/extension.ts";
 import { sessionMemory } from "./memory.ts";
 import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
@@ -52,6 +53,7 @@ export function castroExtension(pi: ExtensionAPI): void {
 	uiInterface(pi);
 	agentAndEditor(pi);
 	askBeforeEditing(pi);
+	pi.registerTool(askTool());
 	// After the location line's, which its line goes before.
 	reviewInterface(pi);
 	// After the other handlers of a run's end, as the finishing dialog's, which leaves its question for the handoffs to

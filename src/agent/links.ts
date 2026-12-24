@@ -8,6 +8,8 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { getCapabilities } from "@earendil-works/pi-tui";
+import { type Line, type Run, textOf } from "../tui/ink.ts";
 
 /** A file reference found in text, by where it is in it. */
 export interface Reference {
@@ -234,81 +236,39 @@ export function linkMarkdown(markdown: string, link: Linker, write: LinkWriter):
 		.join("\n");
 }
 
-// Lines a terminal shows
+// Lines of Castro's terminal UI
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: an OSC 8 hyperlink starts with Esc and ends with BEL or Esc \.
-const OSC8_FILE = /\x1b\]8;;file:\/\/([^\x07\x1b]*)(\x07|\x1b\\)/g;
+/** Whether the terminal shows links at all, asked as each line is linked, since pi's settings may change it. */
+const showsLinks = () => getCapabilities().hyperlinks;
 
-/** A line with pi's file:// links, as its tool headers have, made castro: links, at a line when one is known. */
-export function retargetFileLinks(line: string, at?: { line?: number; column?: number }): string {
-	return line.replace(OSC8_FILE, (_, path: string, end: string) => {
-		const fragment = at?.line === undefined ? "" : `#L${at.line}${at.column === undefined ? "" : `C${at.column}`}`;
-		return `\x1b]8;;castro://${path}${fragment}${end}`;
+/** A line with its file references linked, and pi's own file: links made castro: ones; what links already stays. */
+export function linked(line: Line, link: Linker): Line {
+	if (!showsLinks()) return line;
+	const spans = findReferences(textOf(line)).flatMap(({ start, end, ...found }) => {
+		const url = link({ start, end, ...found });
+		return url ? [{ start, end, url }] : [];
+	});
+	let at = 0;
+	return line.flatMap((one): Run[] => {
+		const from = at;
+		at += one.t.length;
+		if (one.link) return [{ ...one, link: castroForFileUrl(one.link) }];
+		if (one.raw !== undefined) return [one];
+		const parts: Run[] = [];
+		let place = from;
+		for (const { start, end, url } of spans) {
+			const [first, last] = [Math.max(place, start), Math.min(at, end)];
+			if (last <= first) continue;
+			if (first > place) parts.push({ ...one, t: one.t.slice(place - from, first - from) });
+			parts.push({ ...one, t: one.t.slice(first - from, last - from), link: url });
+			place = last;
+		}
+		if (place < at || parts.length === 0) parts.push({ ...one, t: one.t.slice(place - from) });
+		return parts;
 	});
 }
 
-/** Where the escape sequence starting at an index ends. */
-function escapeEnd(line: string, start: number): number {
-	const kind = line[start + 1];
-	if (kind === "[") {
-		let index = start + 2;
-		while (index < line.length && !/[@-~]/.test(line[index] ?? "")) index++;
-		return index + 1;
-	}
-	if (kind === "]" || kind === "_" || kind === "P" || kind === "^") {
-		for (let index = start + 2; index < line.length; index++) {
-			if (line[index] === "\x07") return index + 1;
-			if (line[index] === "\x1b" && line[index + 1] === "\\") return index + 2;
-		}
-		return line.length;
-	}
-	return Math.min(start + 2, line.length);
-}
-
-/** A line's visible text, and where each of its characters is in the line, with one more for its end. */
-function visibleText(line: string): { text: string; at: number[] } {
-	let text = "";
-	const at: number[] = [];
-	for (let index = 0; index < line.length; ) {
-		if (line[index] === "\x1b") {
-			index = escapeEnd(line, index);
-			continue;
-		}
-		at.push(index);
-		text += line[index];
-		index++;
-	}
-	at.push(line.length);
-	return { text, at };
-}
-
-function hyperlinked(line: string, spans: { start: number; end: number; url: string }[], at: number[]): string {
-	let out = line;
-	for (const span of [...spans].sort((a, b) => b.start - a.start)) {
-		const open = at[span.start] ?? line.length;
-		// Right after its last character, so a style that ends there ends outside the link.
-		const close = (at[span.end - 1] ?? line.length - 1) + 1;
-		out = `${out.slice(0, open)}\x1b]8;;${span.url}\x1b\\${out.slice(open, close)}\x1b]8;;\x1b\\${out.slice(close)}`;
-	}
-	return out;
-}
-
-/** A line a terminal shows, with its file references linked, keeping its colours; one with links stays as it is. */
-export function linkTerminalLine(line: string, link: Linker): string {
-	if (line.includes("\x1b]8;")) return line;
-	const { text, at } = visibleText(line);
-	const spans = findReferences(text).flatMap((found) => {
-		const url = link(found);
-		return url ? [{ start: found.start, end: found.end, url }] : [];
-	});
-	return spans.length > 0 ? hyperlinked(line, spans, at) : line;
-}
-
-/** A line with the last place it shows some text linked, as a tool header shows the path it works in. */
-export function linkShownText(line: string, shown: string, url: string): string {
-	if (!shown || line.includes("\x1b]8;")) return line;
-	const { text, at } = visibleText(line);
-	const start = text.lastIndexOf(shown);
-	if (start === -1) return line;
-	return hyperlinked(line, [{ start, end: start + shown.length, url }], at);
+/** A text that names a file, as a step's target does, linked to it at a line. */
+export function linkedTo(one: Run, path: string, line?: number): Run {
+	return showsLinks() ? { ...one, link: castroUrl(path, line) } : one;
 }

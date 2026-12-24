@@ -3,20 +3,19 @@
 // /background, shows them; the keymap's key moves the command the agent runs to the background; and they stop as the
 // agent quits, since they are its children (ADR-0011).
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Component, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey } from "@earendil-works/pi-tui";
 import { BackgroundView } from "../background/background-view.ts";
 import type { BackgroundCommand } from "../background/commands.ts";
 import { lastLines, plainOutput, stateText } from "../background/describe.ts";
 import { BACKGROUND_MESSAGE, type BackgroundEndDetails } from "../history/entries.ts";
 import { log } from "../log.ts";
-import { Paint, palette } from "../tui/palette.ts";
 import { registerAgentKeys } from "./agent-keys.ts";
 import { editorHasFocus } from "./agent-tui.ts";
 import { backgroundCommands, waitedOn } from "./background-tools.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
-import { showOwnOverlay } from "./own-overlays.ts";
+import { Noted } from "./look/noted.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 
-const HEIGHT_SHARE = 0.8;
 /** How many lines of its output the message of a command's end carries. */
 const END_LINES = 20;
 
@@ -66,45 +65,28 @@ function reportEnd(ended: BackgroundCommand): void {
 	);
 }
 
-/** A command's end in the transcript: one line, with its last lines when you expand tool output. */
-class EndMessage implements Component {
-	readonly #lines: (width: number) => string[];
-
-	constructor(lines: (width: number) => string[]) {
-		this.#lines = lines;
-	}
-
-	invalidate(): void {}
-
-	render(width: number): string[] {
-		return this.#lines(width).map((line) => truncateToWidth(line, width, "…"));
-	}
-}
-
-function paintOf(ctx: ExtensionContext): Paint {
-	return new Paint(palette(ctx.ui.theme.appearance), ctx.ui.theme.getColorMode());
-}
-
 /** Shows the background commands over the transcript, until you close them. */
 async function showBackground(ctx: ExtensionContext): Promise<void> {
 	const commands = backgroundCommands();
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
-				new BackgroundView({
-					source: {
-						commands: () => commands.list(),
-						tail: (id) => commands.tail(id),
-						stop: (id) => commands.stop(id, "you"),
-						watch: (changed) => commands.onChange(changed),
-					},
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					close: () => done(),
-					height: () => Math.max(10, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
-					framed: true,
-				}),
-			{ overlay: true, overlayOptions: { width: "90%", maxHeight: `${HEIGHT_SHARE * 100}%`, anchor: "center" } },
+				rising(
+					tui,
+					new BackgroundView({
+						source: {
+							commands: () => commands.list(),
+							tail: (id) => commands.tail(id),
+							stop: (id) => commands.stop(id, "you"),
+							watch: (changed) => commands.onChange(changed),
+						},
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						close: () => done(),
+						height: () => sheetHeight(tui.terminal.rows, 10),
+					}),
+				),
+			SHEET,
 		),
 	);
 }
@@ -129,19 +111,18 @@ function downShowsBackground(ctx: ExtensionContext): void {
 let exiting = false;
 
 export function backgroundInterface(pi: ExtensionAPI): void {
-	pi.registerMessageRenderer<EndDetails>(BACKGROUND_MESSAGE, (message, options, theme) => {
+	pi.registerMessageRenderer<EndDetails>(BACKGROUND_MESSAGE, (message, options) => {
 		const details = message.details;
 		if (!details) return undefined;
 		const ok = details.state === "exited" && details.said.startsWith("exited with code 0 ");
-		const mark = theme.fg(
-			ok ? "success" : details.state === "stopped" ? "muted" : "error",
-			ok ? "✓" : details.state === "stopped" ? "■" : "✗",
-		);
-		return new EndMessage(() => {
-			const pad = " ".repeat(options.outputPad);
-			const head = `${pad}${mark} ${theme.fg("accent", details.id)} ${theme.fg("muted", details.said)} ${theme.fg("dim", `$ ${details.command}`)}`;
-			if (!options.expanded || !details.tail) return [head];
-			return [head, ...details.tail.split("\n").map((line) => theme.fg("dim", `${pad}  ${line}`))];
+		return new Noted({
+			sign: "●",
+			ink: ok ? "done" : details.state === "stopped" ? "faint" : "failed",
+			name: `${details.id} ${details.said}`,
+			command: details.command,
+			text: details.tail,
+			isPlain: true,
+			isOpen: options.expanded,
 		});
 	});
 

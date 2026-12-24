@@ -17,7 +17,7 @@ import { openSessions } from "../sessions/open-sessions.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
 import type { ActionDone } from "../tasks/task-view.ts";
 import { historyTool } from "./history-tool.ts";
-import { OVERLAY, overlayHeight, paintOf, showOwnOverlay } from "./own-overlays.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 import { taskSession } from "./task-session.ts";
 
 /** At most how many sessions /history lists, and how many matches of each. */
@@ -69,24 +69,27 @@ async function showHistory(ctx: ExtensionCommandContext, project: string, words:
 	await showOwnOverlay(() =>
 		ctx.ui.custom<void>(
 			(tui, _theme, _keybindings, done) =>
-				new HistoryView({
-					source: {
-						ready: scanned,
-						search: (typed, inAll, width) => search(project, exclude, typed, inAll, width, true),
-						messages: readMessages,
-						taskName: taskNames(),
-						projectName: projectLabel,
-					},
-					resume: (session) => resume(session, after),
-					project: projectLabel(project),
-					words,
-					all,
-					paint: () => paintOf(ctx),
-					requestRender: () => tui.requestRender(),
-					close: () => done(),
-					height: () => overlayHeight(tui.terminal.rows, 16),
-				}),
-			OVERLAY,
+				rising(
+					tui,
+					new HistoryView({
+						source: {
+							ready: scanned,
+							search: (typed, inAll, width) => search(project, exclude, typed, inAll, width, true),
+							messages: readMessages,
+							taskName: taskNames(),
+							projectName: projectLabel,
+						},
+						resume: (session) => resume(session, after),
+						project: projectLabel(project),
+						words,
+						all,
+						paint: sheetPaint,
+						requestRender: () => tui.requestRender(),
+						close: () => done(),
+						height: () => sheetHeight(tui.terminal.rows, 16),
+					}),
+				),
+			SHEET,
 		),
 	);
 	if (!after.resume) return;

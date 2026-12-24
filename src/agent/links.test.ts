@@ -1,18 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import {
-	castroUrl,
-	findReferences,
-	type LinkWriter,
-	linkerFor,
-	linkMarkdown,
-	linkShownText,
-	linkTerminalLine,
-	PathResolver,
-	retargetFileLinks,
-} from "./links.ts";
+import { getCapabilities, parseColor, resetCapabilitiesCache, setCapabilities } from "@earendil-works/pi-tui";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { run } from "../tui/ink.ts";
+import { castroUrl, findReferences, type LinkWriter, linked, linkerFor, linkMarkdown, PathResolver } from "./links.ts";
 import { hyperlinkWriter } from "./markdown.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "castro-links-")));
@@ -92,32 +84,29 @@ describe("linkMarkdown", () => {
 	});
 
 	it("writes the links as BEL-ended OSC 8 hyperlinks, styled by the theme when there is one", () => {
-		const theme = { fg: (_: string, text: string) => `<${text}>`, underline: (text: string) => `_${text}_` };
+		const theme = { fg: (_: string, text: string) => `<${text}>` };
 		const writeStyled = hyperlinkWriter(theme as unknown as Parameters<typeof hyperlinkWriter>[0]);
-		expect(writeStyled("a.ts", "castro:///a.ts")).toBe("\x1b]8;;castro:///a.ts\x07<_a.ts_>\x1b]8;;\x07");
+		expect(writeStyled("a.ts", "castro:///a.ts")).toBe("\x1b]8;;castro:///a.ts\x07<a.ts>\x1b]8;;\x07");
 		expect(hyperlinkWriter(undefined)("a.ts", "castro:///a.ts")).toBe("\x1b]8;;castro:///a.ts\x07a.ts\x1b]8;;\x07");
 	});
 });
 
-describe("lines a terminal shows", () => {
-	it("get their references linked, keeping their colours", () => {
-		const line = "\x1b[31msrc/app.ts:3: error\x1b[39m in src/gone.ts:1";
-		expect(linkTerminalLine(line, link)).toBe(
-			`\x1b[31m\x1b]8;;${url("src/app.ts", 3)}\x1b\\src/app.ts:3\x1b]8;;\x1b\\: error\x1b[39m in src/gone.ts:1`,
-		);
+describe("lines of the page", () => {
+	const red = parseColor("#ff0000");
+	beforeAll(() => setCapabilities({ ...getCapabilities(), hyperlinks: true }));
+	afterAll(() => resetCapabilitiesCache());
+
+	it("get their references linked, keeping their colors", () => {
+		const line = linked([run("src/app.ts:3: error", red), run(" in src/gone.ts:1")], link);
+		expect(line).toEqual([
+			{ t: "src/app.ts:3", fg: red, link: url("src/app.ts", 3) },
+			{ t: ": error", fg: red },
+			{ t: " in src/gone.ts:1", fg: undefined },
+		]);
 	});
 
-	it("keep the links they have, made castro: links at a line", () => {
-		const header = "\x1b[1mread\x1b[22m \x1b]8;;file:///a/b.ts\x1b\\b.ts\x1b]8;;\x1b\\";
-		expect(retargetFileLinks(header, { line: 40 })).toBe(
-			"\x1b[1mread\x1b[22m \x1b]8;;castro:///a/b.ts#L40\x1b\\b.ts\x1b]8;;\x1b\\",
-		);
-		expect(linkTerminalLine(header, link)).toBe(header);
-	});
-
-	it("link a text they show, as a header shows the folder a search ran in", () => {
-		expect(linkShownText("\x1b[1mgrep\x1b[22m /x/ in \x1b[2msrc\x1b[22m", "src", "castro:///s/src")).toBe(
-			"\x1b[1mgrep\x1b[22m /x/ in \x1b[2m\x1b]8;;castro:///s/src\x1b\\src\x1b]8;;\x1b\\\x1b[22m",
-		);
+	it("keep the links they have", () => {
+		const line = [run("src/app.ts", red, { link: "https://example.com" })];
+		expect(linked(line, link)).toEqual(line);
 	});
 });

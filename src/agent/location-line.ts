@@ -95,10 +95,10 @@ export function statusText(
 	cwd: string,
 	home?: string,
 ): string | undefined {
-	if (unfocused) return "editor: unfocused";
+	if (unfocused) return "unfocused";
 	const location = state?.attached ? state.location : undefined;
 	if (!location) return undefined;
 	const { line, selection } = location;
 	const lines = selection && selection.from !== selection.to ? `${selection.from}-${selection.to}` : line;
-	return `editor: ${displayPath(location.path, cwd, home)}${lines ? `:${lines}` : ""}`;
+	return `${displayPath(location.path, cwd, home)}${lines ? `:${lines}` : ""}`;
 }

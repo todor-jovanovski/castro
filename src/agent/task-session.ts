@@ -243,7 +243,11 @@ class TaskSession {
 		if (!task) return { record: false };
 		if (task.status === "finished")
 			return { record: false, said: `${branch} is the branch of the finished task ${task.name}; /task reopens it` };
-		return { task, record: true, said: `This session works on the task ${task.name}, whose branch ${branch} is` };
+		return {
+			task,
+			record: true,
+			said: `This session works on the task ${task.name}, as its branch ${branch} is checked out`,
+		};
 	}
 
 	/** The task castro --task names: taken, reopened if finished, or created on the branch the session is on. */

@@ -2,17 +2,14 @@
 // the account's name, over the agent's transcript, asked afresh from each provider's usage endpoint as it opens. An
 // account the folder's list does not name shows what other agents learned, since no agent here uses its login.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Paint, palette } from "../tui/palette.ts";
 import { readProviderLimits } from "../usage/limit-windows.ts";
 import { type AskOutcome, USAGE_ENDPOINTS } from "../usage/usage-endpoints.ts";
 import { type UsageEntry, type UsageSource, UsageView, usageLines } from "../usage/usage-view.ts";
 import { accountNameOf, knownAccounts, serviceOf } from "./accounts/known-accounts.ts";
-import { showOwnOverlay } from "./own-overlays.ts";
+import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 import { limitsModel } from "./routed-model.ts";
 import { isRefreshing, onLimitWindowsChange, refreshUsage, subscriptionProviders } from "./usage-tracking.ts";
 
-/** How much of the terminal's height the view takes over the transcript. */
-const HEIGHT_SHARE = 0.8;
 /** How old the numbers of a subscription may be before the view asks its provider again. */
 const VIEW_STALE_MS = 60_000;
 
@@ -127,16 +124,18 @@ export function usageCommand(pi: ExtensionAPI): void {
 			}
 			await showOwnOverlay(() =>
 				ctx.ui.custom<void>(
-					(tui, theme, _keybindings, done) =>
-						new UsageView({
-							source,
-							paint: () => new Paint(palette(theme.appearance), theme.getColorMode()),
-							requestRender: () => tui.requestRender(),
-							close: () => done(),
-							height: () => Math.max(8, Math.floor(tui.terminal.rows * HEIGHT_SHARE)),
-							framed: true,
-						}),
-					{ overlay: true, overlayOptions: { width: "80%", maxHeight: `${HEIGHT_SHARE * 100}%`, anchor: "center" } },
+					(tui, _theme, _keybindings, done) =>
+						rising(
+							tui,
+							new UsageView({
+								source,
+								paint: sheetPaint,
+								requestRender: () => tui.requestRender(),
+								close: () => done(),
+								height: () => sheetHeight(tui.terminal.rows, 10),
+							}),
+						),
+					SHEET,
 				),
 			);
 		},

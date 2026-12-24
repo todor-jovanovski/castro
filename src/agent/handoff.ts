@@ -18,7 +18,6 @@ import type {
 	ExtensionContext,
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { writeFileAtomically } from "../atomic-write.ts";
 import { ensureProjectDir } from "../editor/workspace.ts";
 import { type AfterRunQuestion, AfterRunQuestions } from "../handoffs/after-run.ts";
@@ -48,6 +47,7 @@ import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, sett
 import { setModelOnceKnown } from "./accounts/set-model.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { carriedSwitches } from "./carried-switches.ts";
+import { Noted } from "./look/noted.ts";
 import { limitsModel, type Model } from "./routed-model.ts";
 import { taskSession } from "./task-session.ts";
 
@@ -577,24 +577,37 @@ function whyText(reason: HandoffReason, tokens: number | undefined, account?: st
 }
 
 export function handoffs(pi: ExtensionAPI): void {
-	pi.registerMessageRenderer<RequestDetails>(HANDOFF_REQUEST, (message, options, theme) => {
+	pi.registerMessageRenderer<RequestDetails>(HANDOFF_REQUEST, (message, options) => {
 		const details = message.details;
-		const head = `${theme.fg("accent", "◆")} ${theme.fg("text", "Handing off…")}${details ? ` ${theme.fg("dim", whyText(details.reason, details.tokens, details.account, details.limit))}` : ""}`;
-		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
+		return new Noted({
+			sign: "◆",
+			ink: "accent",
+			name: "Hands off",
+			says: details && whyText(details.reason, details.tokens, details.account, details.limit),
+			text: textOf(message.content),
+			isOpen: options.expanded,
+		});
 	});
-	pi.registerMessageRenderer<HandoffMessageDetails>(HANDOFF_MESSAGE, (message, options, theme) => {
+	pi.registerMessageRenderer<HandoffMessageDetails>(HANDOFF_MESSAGE, (message, options) => {
 		const details = message.details;
-		const from = details ? ` from ${shortSessionId(details.from)}` : "";
-		const why = details
-			? ` ${theme.fg("dim", `· handed off ${whyText(details.reason, details.tokens, details.account, details.limit)}`)}`
-			: "";
-		const head = `${theme.fg("accent", "◆")} ${theme.fg("muted", `handoff${from}`)}${why}`;
-		return new Text(options.expanded ? `${head}\n${theme.fg("dim", textOf(message.content))}` : head, 1, 0);
+		const why = details && whyText(details.reason, details.tokens, details.account, details.limit);
+		return new Noted({
+			sign: "◆",
+			ink: "accent",
+			name: "Handoff",
+			says: details && `from ${shortSessionId(details.from)}, handed off ${why}`,
+			text: textOf(message.content),
+			isOpen: options.expanded,
+		});
 	});
-	pi.registerMessageRenderer<CarryOnDetails>(CARRY_ON_MESSAGE, (message, _options, theme) => {
+	pi.registerMessageRenderer<CarryOnDetails>(CARRY_ON_MESSAGE, (message) => {
 		const details = message.details;
-		const why = details ? theme.fg("dim", ` with ${details.account}, after ${details.limit}`) : "";
-		return new Text(`${theme.fg("accent", "◆")} ${theme.fg("muted", "carries the work on")}${why}`, 1, 0);
+		return new Noted({
+			sign: "◆",
+			ink: "accent",
+			name: "Carries the work on",
+			says: details && `with ${details.account}, after ${details.limit}`,
+		});
 	});
 
 	pi.registerCommand("handoff", {
