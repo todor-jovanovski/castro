@@ -1,13 +1,17 @@
-// Things that move in Castro's terminal UI: values that glide to where they changed to, and how long ago something
-// changed, each under a name. What draws asks while it draws, and frames go on only while something it asked for still
-// moves, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
+// Things that move in Castro's terminal UI: values that glide to where they changed to, how long ago something changed,
+// each under a name, and what breathes. What draws asks while it draws, and frames go on only while something it asked
+// for still moves, so a still screen costs nothing, and pi's renderer writes only the lines that changed.
 const FRAME_MS = 33;
 /** The pace of what goes on and on, as the light around the message box while the agent works. */
 const FLOW_MS = 50;
 /** The pace of what only breathes. */
-const BREATH_MS = 120;
+const BREATH_MS = 80;
 /** The least between two frames where nobody is taken to look. */
 const SLOW_FRAME_MS = 110;
+/** How often times count on where nothing moves. */
+const COUNT_MS = 1000;
+/** How long what goes on and on does so after the last thing you did, where it may rest. */
+const AWAKE_MS = 30_000;
 
 export const easeOut = (share: number): number => 1 - (1 - share) ** 3;
 
@@ -18,11 +22,23 @@ interface Going {
 	ms: number;
 }
 
+let isStillEverywhere = false;
+
+/** Has nothing move anywhere, as `motion = false` in the settings asks; called before anything is drawn. */
+export function standStill(): void {
+	isStillEverywhere = true;
+}
+
 export class Motion {
 	/** Without motion everything is where it goes at once. */
-	still = false;
+	still = isStillEverywhere;
 	/** Whether frames come at a slower pace, as in a pane that does not have the keyboard. */
 	isSlow = false;
+	/**
+	 * Whether what goes on and on comes to rest half a minute after the last thing you did, as a question does that may
+	 * wait for hours, in one of many panes. Only the agent's own work goes on without you.
+	 */
+	rests = true;
 	readonly #onFrame: () => void;
 	readonly #clock: () => number;
 	#now: number | undefined;
@@ -30,6 +46,8 @@ export class Motion {
 	/** When the next frame is due. */
 	#due = Number.POSITIVE_INFINITY;
 	#asked = 0;
+	/** When you did something last. */
+	#touched: number;
 	#disposed = false;
 	readonly #glides = new Map<string, Going>();
 	readonly #values = new Map<string, { value: unknown; at: number }>();
@@ -38,6 +56,7 @@ export class Motion {
 	constructor(onFrame: () => void, clock: () => number = () => performance.now()) {
 		this.#onFrame = onFrame;
 		this.#clock = clock;
+		this.#touched = clock();
 	}
 
 	/** The time of the frame being drawn: the same for everything drawn in one go. */
@@ -61,14 +80,36 @@ export class Motion {
 		if (ms > 0) this.#ask(Math.min(ms, FRAME_MS));
 	}
 
-	/** Asks for another frame at the pace of something that has no end of its own. */
-	flow(): void {
-		this.#ask(FLOW_MS);
+	/** Asks for one more frame in so many ms, as when a time that shows is another. */
+	wake(ms: number): void {
+		this.#ask(ms);
 	}
 
-	/** Asks for another frame, but at the pace of something that only breathes, or at one of its own. */
-	breathe(ms = BREATH_MS): void {
-		this.#ask(ms);
+	/** Takes note that you did something, so what rests moves again. */
+	touch(): void {
+		const isWoken = this.isResting && !this.still;
+		this.#touched = this.now;
+		if (isWoken) this.#ask(0);
+	}
+
+	/** Whether nothing goes on and on now. */
+	get isResting(): boolean {
+		return this.still || (this.rests && this.now - this.#touched >= AWAKE_MS);
+	}
+
+	/** Asks for another frame at the pace of something that goes on and on, whose time counts on where nothing moves. */
+	flow(): void {
+		if (this.still) this.#ask(COUNT_MS);
+		else if (!this.isResting) this.#ask(FLOW_MS);
+	}
+
+	/** A slow breath between 0 and 1 that goes on and on, and rests at its height. */
+	breath(ms?: number): number {
+		if (this.still) return 1;
+		const { now } = this;
+		if (this.rests && lastHeight(now, ms) - this.#touched >= AWAKE_MS) return 1;
+		this.#ask(BREATH_MS);
+		return breath(now, ms);
 	}
 
 	#ask(wanted: number): void {
@@ -157,7 +198,13 @@ export class Motion {
 	}
 }
 
+/** How long a breath takes. */
+const LONG_MS = 1800;
+
 /** A slow breath between 0 and 1. */
-export function breath(now: number, ms = 1800): number {
+export function breath(now: number, ms = LONG_MS): number {
 	return (1 - Math.cos((2 * Math.PI * (now % ms)) / ms)) / 2;
 }
+
+/** When a breath was at its height last. */
+const lastHeight = (now: number, ms = LONG_MS): number => now - ((now + ms / 2) % ms);

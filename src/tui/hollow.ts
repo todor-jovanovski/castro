@@ -1,7 +1,7 @@
 // The hollow you write into, choose from and answer in: a thin round frame with labels set into its edge. Everything of
 // Castro's that is not the transcript lies in one, so there is one place to look for what takes your keys.
 import { type Color, type TuiMouseEvent, type TuiMouseEventResult, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { cut, filled, type Line, mark, type Row, raw, row, run, textLines, width } from "./ink.ts";
+import { cut, filled, Joined, type Line, mark, type Row, raw, row, run, textLines, width } from "./ink.ts";
 import { mixed, type Paint, type Tones } from "./tones.ts";
 
 export interface Hollow {
@@ -41,10 +41,17 @@ export function hollow(
 		const near = cut(label(one), width(label(one)) + 1 + width(far) <= room ? room : Math.max(0, room - 1));
 		const shown = width(near) + width(far) + 1 <= room ? far : [];
 		const rule = room - width(near) - width(shown);
-		const line: Line = [run(`${start}─`, edge(place(0))), ...near];
 		const from = 2 + width(near);
-		for (let at = 0; at < rule; at += 2) line.push(run("─".repeat(Math.min(2, rule - at)), edge(place(from + at))));
-		return [...line, ...shown, run(`─${end}`, edge(place(wide - 1)))].map((one) => ({ ...one, mark: true }));
+		// Beside each other, what has the same color is one piece, as nearly all of the edge is.
+		const drawn = new Joined();
+		for (let at = 0; at < rule; at += 2) drawn.add("─".repeat(Math.min(2, rule - at)), edge(place(from + at)));
+		return [
+			run(`${start}─`, edge(place(0))),
+			...near,
+			...drawn.line,
+			...shown,
+			run(`─${end}`, edge(place(wide - 1))),
+		].map((one) => ({ ...one, mark: true }));
 	};
 	return [
 		row(side("╭", left, right, "╮", above)),

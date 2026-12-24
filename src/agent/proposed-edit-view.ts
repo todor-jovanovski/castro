@@ -16,7 +16,7 @@ import { CHOICE_INDENT, choiceRows } from "../tui/choices.ts";
 import { HOLLOW_SIDE, hints, hollow, type KeyHint } from "../tui/hollow.ts";
 import { blank, type Line, mark, type Row, raw, row, run, textLines, wrapped } from "../tui/ink.ts";
 import { ramp } from "../tui/light.ts";
-import { breath, Motion } from "../tui/motion.ts";
+import { Motion } from "../tui/motion.ts";
 import { fieldOf } from "../tui/overlay-parts.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
 
@@ -36,7 +36,6 @@ export interface ProposedEditViewOptions {
 	requestRender: () => void;
 	/** The most rows it takes. */
 	height: () => number;
-	isStill?: boolean;
 	/** Opens the edit in the editor. */
 	openInEditor: () => void;
 	done: (choice: EditChoice) => void;
@@ -70,7 +69,6 @@ export class ProposedEditView implements Component, Focusable {
 	constructor(options: ProposedEditViewOptions) {
 		this.#options = options;
 		this.#motion = new Motion(options.requestRender);
-		this.#motion.still = options.isStill === true;
 	}
 
 	dispose(): void {
@@ -117,6 +115,7 @@ export class ProposedEditView implements Component, Focusable {
 
 	handleInput(data: string): void {
 		if (this.#answered) return;
+		this.#motion.touch();
 		if (this.#reason) this.#write(this.#reason, data);
 		else this.#press(data);
 		this.#options.requestRender();
@@ -141,6 +140,7 @@ export class ProposedEditView implements Component, Focusable {
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		this.#motion.touch();
 		if (event.type === "wheel") {
 			this.#scroll += event.wheelDelta ?? 0;
 			return { handled: true };
@@ -175,15 +175,13 @@ export class ProposedEditView implements Component, Focusable {
 
 	#draw(paint: Paint, width: number): Row[] {
 		const { tones } = paint;
-		const motion = this.#motion;
 		const inner = Math.max(10, width - 2 * HOLLOW_SIDE);
 		const { diff, lines } = this.#change(paint, inner);
 		const answers = this.#answers(paint, inner);
 		// Around the change: the frame, the air within it and that below the change.
 		const room = Math.max(LEAST_LINES, this.#options.height() - 5 - answers.length);
 		const { added, removed } = counted(diff);
-		if (!motion.still) motion.breathe(80);
-		const glow = ramp(mixed(tones.line, tones.asks, 0.45), tones.asks);
+		const glow = ramp(mixed(tones.line, tones.asks, 0.45), tones.asks)(0.35 + 0.65 * this.#motion.breath(2400));
 		return hollow(width, {
 			left: [
 				run("Proposed edit", tones.asks, { bold: true }),
@@ -192,7 +190,7 @@ export class ProposedEditView implements Component, Focusable {
 			],
 			below: hints(tones, this.#keys(lines.length > room)),
 			body: [blank(), ...this.#window(paint, lines, room), blank(), ...answers, blank()],
-			edge: () => glow(motion.still ? 1 : 0.35 + 0.65 * breath(motion.now, 2400)),
+			edge: () => glow,
 		});
 	}
 

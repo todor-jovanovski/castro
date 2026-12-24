@@ -66,7 +66,7 @@ describe("Motion", () => {
 
 	it("draws the frame that is due first, slower where nobody looks, and none where it is still", async () => {
 		const { motion, frames } = moving(() => {});
-		motion.breathe(1000);
+		motion.wake(1000);
 		motion.keep();
 		await run(60);
 		expect(frames()).toBe(1);
@@ -85,6 +85,41 @@ describe("Motion", () => {
 		motion.keep();
 		await run(1000);
 		expect(frames()).toBe(2);
+	});
+});
+
+describe("what goes on and on", () => {
+	it("rests at its height half a minute after the last thing you did, and moves again as you come back", async () => {
+		const seen: number[] = [];
+		const { motion, frames } = moving((each) => seen.push(each.breath(2400)));
+		motion.breath(2400);
+		await run(29_000);
+		expect(frames()).toBeGreaterThan(300);
+		await run(4000);
+		expect(seen.at(-1)).toBe(1);
+		const rested = frames();
+		await run(60_000);
+		expect(frames()).toBe(rested);
+		motion.touch();
+		await run(1000);
+		expect(frames()).toBeGreaterThan(rested + 5);
+	});
+
+	it("goes on while the agent works, and only counts on where nothing may move", async () => {
+		const { motion, frames } = moving((each) => each.flow());
+		motion.rests = false;
+		motion.flow();
+		await run(60_000);
+		expect(motion.isResting).toBe(false);
+		const before = frames();
+		await run(1000);
+		expect(frames() - before).toBeGreaterThan(15);
+		motion.still = true;
+		await run(100);
+		const still = frames();
+		await run(5000);
+		expect(frames() - still).toBe(5);
+		expect(motion.breath()).toBe(1);
 	});
 });
 

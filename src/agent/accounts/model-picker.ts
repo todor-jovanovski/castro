@@ -18,7 +18,7 @@ import {
 import { type KeyHint, Sheet, type SheetLine } from "../../tui/hollow.ts";
 import { cut, filled, type Line, mark, run, spread, toText, width as widthOf } from "../../tui/ink.ts";
 import { keySign } from "../../tui/key-signs.ts";
-import { breath, Motion } from "../../tui/motion.ts";
+import { Motion } from "../../tui/motion.ts";
 import { fieldOf, scrolled } from "../../tui/overlay-parts.ts";
 import { fuel, mixed, type Paint } from "../../tui/tones.ts";
 import { meterLines } from "../../tui/usage-meters.ts";
@@ -48,7 +48,6 @@ export interface ModelPickerOptions {
 	requestRender: () => void;
 	/** The most rows it takes. */
 	height: () => number;
-	isStill?: boolean;
 	/** The rows as they are now, which a refresh of the catalogs changes. */
 	rows: () => ModelRow<Model>[];
 	/** Whether a row is among the session's scoped models, or undefined while the session has none. */
@@ -131,7 +130,6 @@ export class ModelPicker implements Component, Focusable {
 		this.#now = options.now ?? Date.now;
 		this.#search = fieldOf(options.paint, "type to search");
 		this.#motion = new Motion(options.requestRender);
-		this.#motion.still = options.isStill === true;
 		this.#scope = options.scoped && !options.showAll ? "scoped" : "all";
 		if (options.search) this.#search.setValue(options.search);
 		this.#load(options.initial ?? options.current);
@@ -327,9 +325,8 @@ export class ModelPicker implements Component, Focusable {
 	/** What stands at the lower edge while the catalogs are refreshed. */
 	#refreshing({ tones, mode }: Paint): string {
 		if (!this.#isRefreshing) return "";
-		this.#motion.breathe(80);
-		const light = this.#motion.still ? 1 : breath(this.#motion.now);
-		return toText([run("Refreshing the catalogs", mixed(tones.line, tones.works, 0.4 + 0.6 * light))], mode);
+		const light = mixed(tones.line, tones.works, 0.4 + 0.6 * this.#motion.breath());
+		return toText([run("Refreshing the catalogs", light)], mode);
 	}
 
 	render(width: number): string[] {

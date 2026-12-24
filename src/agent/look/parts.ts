@@ -32,7 +32,6 @@ import {
 	wrapped,
 } from "../../tui/ink.ts";
 import { comingOut, hanging, inLight, ramp, shimmering } from "../../tui/light.ts";
-import { breath } from "../../tui/motion.ts";
 import { Prose } from "../../tui/prose.ts";
 import { mixed, type Tones } from "../../tui/tones.ts";
 import { rejectedWith } from "../file-tools.ts";
@@ -263,7 +262,6 @@ export class AssistantPart extends Part {
 	#thought(view: View, message: AssistantMessage, block: Block & { kind: "thought" }, isLive: boolean): Row[] {
 		const { motion, paint } = view;
 		const { tones } = paint;
-		const { now } = motion;
 		const isOpen = this.#isOpen(block.run);
 		const notes = notesOf(isLive ? block.text.replace(/\*+$/, "") : block.text);
 		const time = this.#clock.timeOf(message.timestamp, block.run, block.text);
@@ -276,8 +274,8 @@ export class AssistantPart extends Part {
 			motion.flow();
 			const last = notes.at(-1);
 			const title = last?.named && !isOpen ? last.title : "Thinking";
-			const flame = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * breath(now)));
-			const head = shimmering(plain(title), now, tones.muted, tones.text);
+			const flame = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * motion.breath()));
+			const head = shimmering(plain(title), motion, tones.muted, tones.text);
 			if (isOpen) {
 				if (time) head.push(run(`  ${lasted(time.total)}`, tones.faint));
 				return [row(marked([flame], head), act), ...this.#opened(view, block, notes, time?.notes, true)];
@@ -453,7 +451,7 @@ export class StepPart extends Part {
 		const rest = isFailed ? tones.failed : isChange && !isUndone ? mixed(tones.line, tones.done, 0.7) : tones.line;
 		const name = `step:${this.#id}`;
 		const light = isLive
-			? run("●", ramp(tones.line, tones.works)(0.25 + 0.75 * breath(now, 1400)))
+			? run("●", ramp(tones.line, tones.works)(0.25 + 0.75 * motion.breath(1400)))
 			: run("●", goneDark(view, name, false, isFailed ? tones.failed : isUndone ? tones.asks : tones.done, rest));
 		if (isLive) motion.settled(name, true, 900);
 		const took = isLive ? (this.#began === undefined ? 0 : now - this.#began) : (tool.result?.durationMs ?? 0);
@@ -504,7 +502,6 @@ export class StepPart extends Part {
 	#head(view: View, step: StepWords, isLive: boolean, isChange: boolean, isUndone: boolean): Line {
 		const { motion, paint, link } = view;
 		const { tones } = paint;
-		const { now } = motion;
 		const drawn = this.#foreignHead(view);
 		if (drawn) return drawn;
 		const target = plain(step.target?.split("\n")[0] ?? "");
@@ -512,14 +509,16 @@ export class StepPart extends Part {
 			const more = (step.target?.split("\n").length ?? 1) - 1;
 			return [
 				mark("$ ", tones.faint),
-				...(isLive ? shimmering(target || "…", now, tones.soft, tones.text) : linked([run(target, tones.soft)], link)),
+				...(isLive
+					? shimmering(target || "…", motion, tones.soft, tones.text)
+					: linked([run(target, tones.soft)], link)),
 				...(more > 0 && !this.#tool.expanded ? [run(`  and ${many(more, "more line")}`, tones.faint)] : []),
 			];
 		}
 		const within = step.within ?? [];
 		if (isLive) {
 			const where = within.length > 0 ? ` in ${within.map(({ name }) => name).join(", ")}` : "";
-			return shimmering(`${step.doing}${target ? ` ${target}${where}` : " …"}`, now, tones.soft, tones.text);
+			return shimmering(`${step.doing}${target ? ` ${target}${where}` : " …"}`, motion, tones.soft, tones.text);
 		}
 		const named = run(target, isChange ? tones.text : tones.soft);
 		return [
@@ -758,7 +757,7 @@ export class ShellPart extends Part {
 			motion.flow();
 		}
 		const bar = isLive
-			? ramp(tones.line, tones.works)(0.25 + 0.75 * breath(motion.now, 1400))
+			? ramp(tones.line, tones.works)(0.25 + 0.75 * motion.breath(1400))
 			: goneDark(view, `shell:${this.#id}`, false, status === "error" ? tones.failed : tones.done, tones.accent);
 		if (isLive) motion.settled(`shell:${this.#id}`, true, 900);
 		const act = () => this.#data.setExpanded(!expanded);

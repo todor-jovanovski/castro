@@ -21,7 +21,7 @@ import {
 import { asTaskName, goal, type Task, taskLabel } from "../tasks/tasks.ts";
 import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
 import { cut, type Line, mark, run, spread, toText, width as widthOf } from "../tui/ink.ts";
-import { breath, Motion } from "../tui/motion.ts";
+import { Motion } from "../tui/motion.ts";
 import { fieldOf, Notes, scrolled } from "../tui/overlay-parts.ts";
 import { ago } from "../tui/times.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
@@ -189,6 +189,7 @@ export class SessionsView implements Component {
 	}
 
 	handleInput(data: string): void {
+		this.#motion.touch();
 		if (this.#input) {
 			this.#handleAsking(data);
 			return;
@@ -400,8 +401,7 @@ export class SessionsView implements Component {
 		if (state === "waiting") return asks;
 		if (state === "failed") return failed;
 		if (state === "idle") return detail === "stopped" ? faint : done;
-		this.#motion.breathe(80);
-		return mixed(line, works, 0.3 + 0.7 * breath(this.#motion.now, 1400));
+		return mixed(line, works, 0.3 + 0.7 * this.#motion.breath(1400));
 	}
 
 	/** A row of what it is and what it does, the first cut so there is room for the second, with facts at its right. */
@@ -433,6 +433,7 @@ export class SessionsView implements Component {
 		const state = mixed(this.#stateColor(paint, record), text, flash * 0.8);
 		const model = record.model ? record.model.id.replace(/^claude-/, "") : "";
 		const percent = record.context?.percent ?? undefined;
+		this.#motion.wake(now - record.since < 60_000 ? 1000 : 60_000);
 		const facts: Line = [
 			run(record.background ? `${record.background} in background  ` : "", works),
 			run(model, muted),

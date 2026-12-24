@@ -40,7 +40,6 @@ class Rising implements Component {
 	constructor(sheet: Sheet, requestRender: () => void) {
 		this.#sheet = sheet;
 		this.#motion = new Motion(requestRender);
-		this.#motion.still = look().isStill;
 	}
 
 	get wantsKeyRelease(): boolean | undefined {

@@ -6,7 +6,7 @@ import { type Answer, Form, type Question } from "./form.ts";
 import { HOLLOW_SIDE, hints, hollow, type KeyHint } from "./hollow.ts";
 import { blank, filled, folded, type Line, mark, type Row, raw, row, run, textLines, wrapped } from "./ink.ts";
 import { ramp } from "./light.ts";
-import { breath, Motion } from "./motion.ts";
+import { Motion } from "./motion.ts";
 import { mixed, type Paint } from "./tones.ts";
 
 /** From how wide the inside of the form is on, a sample stands beside the answers. */
@@ -30,7 +30,6 @@ export interface FormViewOptions {
 	requestRender: () => void;
 	/** The most rows the form may take. */
 	height: () => number;
-	isStill?: boolean;
 	/** Colors the lines of a sample by its language. */
 	highlight: (code: string, lang: string | undefined) => Line[];
 	/** Your answers, or undefined where you leave the form. */
@@ -62,7 +61,6 @@ export class FormView implements Component, Focusable {
 	constructor(options: FormViewOptions) {
 		this.#options = options;
 		this.#motion = new Motion(options.requestRender);
-		this.#motion.still = options.isStill === true;
 		this.#form = new Form(options.questions, options.done);
 	}
 
@@ -82,6 +80,7 @@ export class FormView implements Component, Focusable {
 	invalidate(): void {}
 
 	handleInput(data: string): void {
+		this.#motion.touch();
 		this.#form.key(data);
 		if (this.#form.writing) this.#form.writing.input.focused = this.#focused;
 		this.#options.requestRender();
@@ -95,6 +94,7 @@ export class FormView implements Component, Focusable {
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const act = this.#rows[event.y]?.act;
 		if (!act) return undefined;
+		this.#motion.touch();
 		act(event.x);
 		this.#options.requestRender();
 		return { handled: true };
@@ -114,8 +114,6 @@ export class FormView implements Component, Focusable {
 		const form = this.#form;
 		const motion = this.#motion;
 		const inner = width - 2 * HOLLOW_SIDE;
-		const { now } = motion;
-		if (!motion.still) motion.breathe(80);
 		const names: Line = form.questions.flatMap((question, at) => {
 			const here = at === form.at;
 			return [
@@ -135,13 +133,13 @@ export class FormView implements Component, Focusable {
 		const answers = windowed(rows, chosen, most - said.length - 1, tones);
 		const body = [blank(), ...said, blank(), ...answers, blank()];
 		const tall = Math.max(1, Math.round(motion.glide("form", body.length, 240, 1)));
-		const glow = ramp(mixed(tones.line, tones.asks, 0.45), tones.asks);
+		const glow = ramp(mixed(tones.line, tones.asks, 0.45), tones.asks)(0.35 + 0.65 * motion.breath(2400));
 		return hollow(width, {
 			left: names,
 			right: form.reviewing || form.writing ? [] : [run("or just type", tones.muted)],
 			below: hints(tones, this.#keys()),
 			body: body.slice(-tall),
-			edge: () => glow(motion.still ? 1 : 0.35 + 0.65 * breath(now, 2400)),
+			edge: () => glow,
 		});
 	}
 

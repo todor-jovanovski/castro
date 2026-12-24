@@ -112,7 +112,7 @@ export class Notes {
 			this.#note = undefined;
 			return "";
 		}
-		if (left > FADES_MS) this.#motion.breathe(left - FADES_MS + 1);
+		if (left > FADES_MS) this.#motion.wake(left - FADES_MS + 1);
 		else this.#motion.keep();
 		const { line, asks, failed } = paint.tones;
 		return paint.fg(mixed(line, note.error ? failed : asks, Math.min(1, left / FADES_MS)), note.text);

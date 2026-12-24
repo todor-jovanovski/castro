@@ -26,7 +26,6 @@ import {
 	width,
 } from "../../tui/ink.ts";
 import { ramp, shimmering } from "../../tui/light.ts";
-import { breath } from "../../tui/motion.ts";
 import { fuel, mixed, type Paint, type Tones } from "../../tui/tones.ts";
 import { dialogOf, dressedLine, type Inside } from "./dialogs.ts";
 import { squares } from "./landing.ts";
@@ -104,13 +103,12 @@ export class Dock {
 			return blank();
 		}
 		const lit = motion.still ? 1 : Math.min(1, age / 300, (TOAST_MS - age) / 900);
-		if (motion.still) motion.breathe(TOAST_MS - age + 1);
-		else if (lit < 1) motion.keep();
-		else motion.breathe(80);
+		if (lit < 1) motion.keep();
+		motion.wake(TOAST_MS - age + 1);
 		const ink = (color: Tones["line"]) => mixed(tones.ground, color, lit);
 		const says = cut([run(plain(toast.text), ink(tones.asks))], Math.max(10, wide - toast.from.length - 10));
 		const line = [
-			mark("● ", ink(ramp(tones.faint, tones.asks)(motion.still ? 1 : 0.4 + 0.6 * breath(motion.now)))),
+			mark("● ", ink(ramp(tones.faint, tones.asks)(0.4 + 0.6 * motion.breath()))),
 			run(`${toast.from}  `, ink(tones.soft)),
 			...says,
 			mark("  "),
@@ -170,7 +168,6 @@ export class Dock {
 		const look = this.#look;
 		const { screen, motion, paint } = look;
 		const { tones } = paint;
-		const { now } = motion;
 		const inner = wide - 2 * HOLLOW_SIDE;
 		const status = screen.activeStatusIndicator;
 		const isWorking = status !== undefined;
@@ -233,7 +230,7 @@ export class Dock {
 			const said = plain(doing)
 				.replace(/\s*\([^)]*to (?:cancel|interrupt)\)\s*$/, "")
 				.replace(/\.{3}$/, "");
-			left.push(...shimmering(said, now, tones.soft, tones.text));
+			left.push(...shimmering(said, motion, tones.soft, tones.text));
 			const took = status.kind === "working" ? look.turnMs : motion.age("status", status);
 			if (took !== undefined && took >= 100) left.push(run(`  ${lasted(took)}`, tones.faint));
 		} else if (isShell) {

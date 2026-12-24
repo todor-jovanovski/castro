@@ -4,7 +4,6 @@ import type { Answer } from "../../tui/form.ts";
 import { answerText } from "../../tui/form-view.ts";
 import { cut, type Row, row, run } from "../../tui/ink.ts";
 import { ramp } from "../../tui/light.ts";
-import { breath } from "../../tui/motion.ts";
 import { goneDark, marked, Part, partId, type View } from "./part.ts";
 import { answerRows } from "./parts.ts";
 import { dataOf } from "./pi-screen.ts";
@@ -49,8 +48,7 @@ export class AskPart extends Part {
 			.join(", ");
 		if (isPartial) {
 			motion.settled(name, true, 1200);
-			motion.breathe(80);
-			const light = ramp(tones.line, tones.asks)(0.35 + 0.65 * breath(motion.now, 2400));
+			const light = ramp(tones.line, tones.asks)(0.35 + 0.65 * motion.breath(2400));
 			const line = marked([run("●", light)], [run("Asks", tones.muted), run(names ? `  ${names}` : "", tones.faint)]);
 			return [row(cut(line, view.width - 1))];
 		}

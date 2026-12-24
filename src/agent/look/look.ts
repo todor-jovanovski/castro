@@ -65,7 +65,6 @@ export class Look {
 	readonly motion: Motion;
 	/** Where the page is the terminal's own scrollback, a change above the screen would redraw everything, so it is still. */
 	readonly #stillMotion: Motion;
-	readonly isStill: boolean;
 	readonly clock = new ThoughtClock();
 	readonly landing = new Landing();
 	readonly facts = new Facts();
@@ -99,12 +98,11 @@ export class Look {
 	readonly #dressed = new WeakSet<object>();
 	readonly #failures = new Set<string>();
 
-	constructor(screen: PiScreen, isStill: boolean) {
+	constructor(screen: PiScreen) {
 		this.screen = screen;
-		this.isStill = isStill;
 		const render = () => screen.ui.requestRender();
 		this.motion = new Motion(render);
-		this.motion.still = isStill;
+		this.motion.rests = false;
 		this.#stillMotion = new Motion(render);
 		this.#stillMotion.still = true;
 		this.page = new Page(screen.chatContainer, this.clock);
@@ -242,6 +240,12 @@ export class Look {
 		this.#room = undefined;
 		this.turnTime = undefined;
 		this.plan = undefined;
+	}
+
+	/** Whether the agent waits for you: what goes on in it rests then, once you have been away for a while. */
+	set isWaiting(value: boolean) {
+		this.motion.rests = value;
+		this.motion.touch();
 	}
 
 	/** Tells you something on the page. */
@@ -511,7 +515,7 @@ export const highlighted = (code: string, lang: string | undefined): Line[] => h
 const FOCUS = { "\x1b[I": false, "\x1b[O": true } as const;
 
 /** Has pi draw in the look from its first frame on; called before pi starts. */
-export function installLook({ isStill = false }: { isStill?: boolean } = {}): void {
+export function installLook(): void {
 	const settings = SettingsManager.prototype as unknown as {
 		settings: { hideThinkingBlock?: boolean };
 		getHideThinkingBlock(): boolean;
@@ -548,7 +552,7 @@ export function installLook({ isStill = false }: { isStill?: boolean } = {}): vo
 		return handleViewportInput.call(this, data);
 	};
 	onPiScreen((screen) => {
-		current = new Look(screen, isStill);
+		current = new Look(screen);
 		rememberTui(screen.ui as unknown as Parameters<typeof rememberTui>[0]);
 	});
 }

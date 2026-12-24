@@ -17,7 +17,7 @@ import { registerAgentKeys } from "./agent-keys.ts";
 import { carrySwitch } from "./carried-switches.ts";
 import type { EditorLink } from "./editor-link.ts";
 import { diffText, type EditAnswer, type EditAsker, type ProposedEdit } from "./file-tools.ts";
-import { highlighted, look } from "./look/look.ts";
+import { highlighted } from "./look/look.ts";
 import { askWithComponent, sheetHeight, sheetPaint } from "./own-overlays.ts";
 import { deleteProposedEditFiles, IN_THE_EDITOR, ProposedEditFiles } from "./proposed-edit-files.ts";
 import { type EditChoice, ProposedEditView } from "./proposed-edit-view.ts";
@@ -109,7 +109,6 @@ async function propose(
 					paint: sheetPaint,
 					requestRender: render,
 					height: () => sheetHeight(tui.terminal.rows, 14),
-					isStill: look().isStill,
 					openInEditor: () => {
 						opening ??= open();
 					},

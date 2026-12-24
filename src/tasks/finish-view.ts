@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { type KeyHint, Sheet } from "../tui/hollow.ts";
 import { cut, type Line, mark, raw, run, spread, toText } from "../tui/ink.ts";
-import { breath, Motion } from "../tui/motion.ts";
+import { Motion } from "../tui/motion.ts";
 import { fieldOf } from "../tui/overlay-parts.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
 import type { DeleteChoice, FinishingPlan } from "./finishing.ts";
@@ -281,8 +281,7 @@ export class FinishView implements Component {
 		section("Delete", (this.#plan?.choices.length ?? 0) > 0);
 		if (this.#planError) add([mark("  "), run(`Could not tell what deleting would lose: ${this.#planError}`, failed)]);
 		else if (!this.#plan) {
-			this.#motion.breathe(80);
-			const light = mixed(hair, works, 0.3 + 0.7 * breath(this.#motion.now));
+			const light = mixed(hair, works, 0.3 + 0.7 * this.#motion.breath());
 			add([mark("  "), mark("● ", light), run("Checking what deleting would lose", muted)]);
 		} else if (this.#plan.choices.length === 0)
 			add([mark("  "), run("No local branches or worktrees of its own.", faint)]);

@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { Sheet } from "../tui/hollow.ts";
 import { type Line, run } from "../tui/ink.ts";
-import { breath, Motion } from "../tui/motion.ts";
+import { Motion } from "../tui/motion.ts";
 import { twoEnds } from "../tui/overlay-parts.ts";
 import { ago, resetText } from "../tui/times.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
@@ -162,7 +162,6 @@ export class UsageView implements Component {
 		const lines: string[] = [];
 		for (const entry of this.#entries) {
 			if (lines.length > 0) lines.push("");
-			if (entry.refreshing) this.#motion.breathe(80);
 			const left: Line = [
 				run(entry.name, text, { bold: true }),
 				run([entry.service, entry.limits?.plan].map((each) => (each ? ` · ${each}` : "")).join(""), muted),
@@ -171,7 +170,7 @@ export class UsageView implements Component {
 			const right: Line = [
 				run(entry.current ? "this session's  " : "", asks),
 				entry.refreshing
-					? run("asking", mixed(line, works, 0.4 + 0.6 * breath(this.#motion.now)))
+					? run("asking", mixed(line, works, 0.4 + 0.6 * this.#motion.breath()))
 					: run(entry.limits?.updated ? `${ago(entry.limits.updated, now)} ago` : "", faint),
 			];
 			lines.push(twoEnds(paint, left, right, width));

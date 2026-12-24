@@ -81,7 +81,6 @@ function askInForm(
 				return new FormView({
 					questions,
 					paint: () => look().paint,
-					isStill: look().isStill,
 					requestRender: () => tui.requestRender(),
 					height: () => roomOverPage(tui.terminal.rows),
 					highlight: highlighted,

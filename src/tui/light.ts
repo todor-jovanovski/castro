@@ -1,6 +1,7 @@
 // Light on lines: what lies in it, what is crossed by a band of it, and what comes out of the dark as it is written.
 import { type Color, visibleWidth } from "@earendil-works/pi-tui";
 import { filled, Joined, type Line, mark, type Run, run, width } from "./ink.ts";
+import type { Motion } from "./motion.ts";
 import { mixed } from "./tones.ts";
 
 const STEPS = 12;
@@ -37,20 +38,18 @@ function lettered(text: string, colorAt: (index: number) => Color, more: Omit<Ru
 	return line;
 }
 
-/** A soft band of light that crosses a text again and again. */
-export function shimmering(text: string, now: number, from: Color, to: Color, more: Omit<Run, "t" | "fg"> = {}): Line {
+/** A soft band of light that crosses a text again and again, as long as anything moves. */
+export function shimmering(text: string, motion: Motion, from: Color, to: Color): Line {
+	if (motion.isResting) return [run(text, from)];
+	const { now } = motion;
 	const color = ramp(from, to);
 	const letters = [...text].length;
 	const band = 5;
 	const at = (((now / 1000) * 18) % (letters + 26)) - band;
-	return lettered(
-		text,
-		(index) => {
-			const away = Math.abs(index - at);
-			return color(away >= band ? 0 : 0.5 * (1 + Math.cos((Math.PI * away) / band)));
-		},
-		more,
-	);
+	return lettered(text, (index) => {
+		const away = Math.abs(index - at);
+		return color(away >= band ? 0 : 0.5 * (1 + Math.cos((Math.PI * away) / band)));
+	});
 }
 
 /** The last letters of what is being written come out of the dark, the newest darkest. */

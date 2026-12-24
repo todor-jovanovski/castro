@@ -18,6 +18,7 @@ import { Elsewhere } from "../elsewhere.ts";
 import { lessonQueue } from "../lesson-session.ts";
 import { onRecentSessions } from "../memory.ts";
 import { currentOpenSession, onOpenSessionChange } from "../open-session.ts";
+import { isOwnOverlay } from "../own-overlays.ts";
 import { taskSession } from "../task-session.ts";
 import { onLimitWindowsChange } from "../usage-tracking.ts";
 import type { About, HomeTask } from "./landing.ts";
@@ -247,7 +248,10 @@ export function castroLook(pi: ExtensionAPI): void {
 				look.landing.home = { ...look.landing.home, recent };
 				render();
 			}),
-			ctx.ui.onTerminalInput((data) => (landingKeys(look, data) ? { consume: true } : undefined)),
+			ctx.ui.onTerminalInput((data) => {
+				look.motion.touch();
+				return landingKeys(look, data) ? { consume: true } : undefined;
+			}),
 		];
 	});
 	pi.on("session_shutdown", () => {
@@ -288,8 +292,14 @@ export function castroLook(pi: ExtensionAPI): void {
 		args.delete(event.toolCallId);
 		if (given) turn?.did(event.toolName, given, event.result?.details, event.isError);
 	});
-	pi.on("ui_prompt_start", () => turn?.waits(true));
-	pi.on("ui_prompt_end", () => turn?.waits(false));
+	const waits = (kind: string, isWaiting: boolean) => {
+		if (isOwnOverlay(kind)) return;
+		turn?.waits(isWaiting);
+		const look = currentLook();
+		if (look) look.isWaiting = isWaiting;
+	};
+	pi.on("ui_prompt_start", (event) => waits(event.kind, true));
+	pi.on("ui_prompt_end", (event) => waits(event.kind, false));
 	pi.on("agent_settled", (event, ctx) => {
 		known(event, ctx);
 		const ended = turn;

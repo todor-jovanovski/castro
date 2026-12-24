@@ -42,6 +42,8 @@ interface Kept extends Drawn {
 	generation: number;
 	key: string;
 	moves: boolean;
+	/** Whether what goes on and on rested. */
+	isAtRest: boolean;
 }
 
 export abstract class Part {
@@ -60,8 +62,9 @@ export abstract class Part {
 		const { width, paint, generation, motion } = view;
 		const key = this.key(view);
 		const kept = this.#kept;
+		const isAtRest = motion.isResting;
 		const isSame = kept?.width === width && kept.paint === paint && kept.generation === generation && kept.key === key;
-		if (kept && isSame && !kept.moves) return kept;
+		if (kept && isSame && !kept.moves && kept.isAtRest === isAtRest) return kept;
 		const asked = motion.asked;
 		const rows = this.rows(view);
 		const lines = textLines(rows, width, paint.mode);
@@ -75,6 +78,7 @@ export abstract class Part {
 			generation,
 			key,
 			moves: motion.asked !== asked,
+			isAtRest,
 		};
 		return this.#kept;
 	}

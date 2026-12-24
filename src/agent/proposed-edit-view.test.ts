@@ -20,7 +20,6 @@ function dialog(edited: () => string, height = 20, width = 100) {
 		paint: () => paint,
 		requestRender: () => {},
 		height: () => height,
-		isStill: true,
 		openInEditor: () => opened++,
 		done: (choice) => choices.push(choice),
 	});

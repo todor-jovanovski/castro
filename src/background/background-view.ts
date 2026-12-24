@@ -13,7 +13,7 @@ import {
 import { Sheet } from "../tui/hollow.ts";
 import { type Line, mark, run } from "../tui/ink.ts";
 import { ramp } from "../tui/light.ts";
-import { breath, Motion } from "../tui/motion.ts";
+import { Motion } from "../tui/motion.ts";
 import { listRow, Notes, scrolled } from "../tui/overlay-parts.ts";
 import type { Paint } from "../tui/tones.ts";
 import type { BackgroundCommand } from "./commands.ts";
@@ -95,6 +95,7 @@ export class BackgroundView implements Component {
 	}
 
 	handleInput(data: string): void {
+		this.#motion.touch();
 		const typed = decodePrintableKey(data) ?? data;
 		const command = this.selected;
 		if (matchesKey(data, "escape") || typed === "q" || matchesKey(data, "ctrl+c")) {
@@ -171,9 +172,9 @@ export class BackgroundView implements Component {
 		const isHere = command.id === this.#selected;
 		const isRunning = command.state === "running";
 		// A running command's light breathes, and its time counts up.
-		if (isRunning) this.#motion.breathe(80);
+		if (isRunning) this.#motion.wake(1000);
 		const [ink, state] = isRunning
-			? [ramp(tones.line, tones.works)(0.25 + 0.75 * breath(this.#motion.now, 1400)), "running"]
+			? [ramp(tones.line, tones.works)(0.25 + 0.75 * this.#motion.breath(1400)), "running"]
 			: command.state === "exited"
 				? command.exitCode === 0
 					? [tones.done, "exited 0"]

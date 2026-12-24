@@ -6,7 +6,6 @@ import { type ExtensionContext, getAgentDir, SettingsManager } from "@earendil-w
 import { log } from "../../log.ts";
 import { readProviderLimits } from "../../usage/limit-windows.ts";
 import { editorHasFocus } from "../agent-tui.ts";
-import { look } from "../look/look.ts";
 import { sheetHeight, sheetPaint } from "../own-overlays.ts";
 import type { Model } from "../routed-model.ts";
 import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
@@ -154,7 +153,6 @@ export async function openModelPicker(
 				keybindings,
 				requestRender: () => tui.requestRender(),
 				height: () => sheetHeight(tui.terminal.rows, 14),
-				isStill: look().isStill,
 				rows: () => rowsOf(runtime, ctx),
 				scoped: scopedFilter(runtime, ctx),
 				current: ctx.model,

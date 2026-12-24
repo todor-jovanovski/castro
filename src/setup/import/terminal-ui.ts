@@ -1,5 +1,7 @@
 // castro import's own screens, and castro keys' question, drawn in the terminal's scrollback before any session starts.
 import { type Component, getTerminalColorMode, ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
+import { readSettings } from "../../settings.ts";
+import { standStill } from "../../tui/motion.ts";
 import { QuestionView } from "../../tui/question.ts";
 import { Paint, tonesOf } from "../../tui/tones.ts";
 import { ImportChecklist } from "./checklist.ts";
@@ -16,6 +18,7 @@ interface Screen {
 
 /** Shows a component until it calls done, then clears it from the screen. */
 function show<T>(build: (screen: Screen, done: (value: T) => void) => Component & { dispose?(): void }): Promise<T> {
+	if (!readSettings().settings.look.motion) standStill();
 	return new Promise((resolve) => {
 		const terminal = new ProcessTerminal();
 		const tui = new TuiMainScreen(terminal);

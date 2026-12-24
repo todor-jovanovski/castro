@@ -16,8 +16,9 @@ const OPENING = 1900;
 const LEAVING = 600;
 /** How long the lamp stays with the pointer once that rests. */
 const POINTING = 2500;
-/** How long it breathes after the last thing you did. */
+/** How long it breathes after the last thing you did, and at what pace. */
 const AWAKE = 30_000;
+const BREATH_MS = 120;
 /** What shows of a letter that no light falls on, at its head and at its foot. */
 const SHADE = [0.24, 0.17] as const;
 const LETTERS = { reach: 31, density: 0.18 };
@@ -231,7 +232,7 @@ export class Landing {
 		}
 		const pointer = this.#pointer;
 		if (pointer && motion.now - pointer.at < POINTING) {
-			motion.breathe(Math.max(50, POINTING - (motion.now - pointer.at)));
+			motion.wake(Math.max(50, POINTING - (motion.now - pointer.at)));
 			if (pointer.line < room.above) return middle(pointer.column, pointer.line);
 			if (room.written[pointer.line - room.above]?.task !== undefined) return middle(1, pointer.line);
 		}
@@ -311,7 +312,7 @@ export class Landing {
 		const isHome = Math.hypot(place.x - room.home.x, place.y - room.home.y) < 1.4;
 		const quiet = now - Math.max(scene.home, this.#pointer?.at ?? 0);
 		const breathes = isHome && !motion.still && quiet < AWAKE;
-		if (breathes) motion.breathe();
+		if (breathes) motion.wake(BREATH_MS);
 		// As the lamp comes home, the O flares up, and then it breathes.
 		const flare = isHome && !scene.isOpening ? 0.4 * Math.exp(-(now - scene.home) / 280) : 0;
 		if (flare > 0.01) motion.keep();
