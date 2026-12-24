@@ -14,15 +14,16 @@ import {
 	type ToolExecutionComponent,
 	type UserMessageComponent,
 } from "@earendil-works/pi-coding-agent";
-import type {
-	Component,
-	Container,
-	Markdown,
-	MarkdownTheme,
-	ScrollView,
-	TerminalColors,
-	TuiMouseEvent,
-	TuiMouseEventResult,
+import {
+	type Component,
+	type Container,
+	type Markdown,
+	type MarkdownTheme,
+	type ScrollView,
+	type TerminalColors,
+	TuiMainScreen,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 
 /** What a component answers to a mouse event, or nothing where it leaves it alone. */
@@ -230,6 +231,31 @@ export function onPiScreen(take: (screen: PiScreen) => void): void {
 	};
 }
 const taken = new WeakSet<InteractiveMode>();
+
+type AskColors = (options: {
+	timeoutMs: number;
+	onLateReply?: (colors: TerminalColors) => void;
+}) => Promise<TerminalColors>;
+
+let reported: TerminalColors | undefined;
+
+/** The colors the terminal reported last, to whichever of pi's screens asked. */
+export const reportedColors = (): TerminalColors | undefined => reported;
+
+/** Takes note of the colors the terminal reports as pi asks for them, also before the agent's screen is up. */
+export function noteTerminalColors(): void {
+	const terminal = Object.getPrototypeOf(TuiMainScreen.prototype) as { queryTerminalColors: AskColors };
+	const { queryTerminalColors } = terminal;
+	const note = (colors: TerminalColors) => {
+		reported = colors;
+		return colors;
+	};
+	terminal.queryTerminalColors = function (options) {
+		const { onLateReply } = options;
+		const late = onLateReply && ((colors: TerminalColors) => onLateReply(note(colors)));
+		return queryTerminalColors.call(this, { ...options, ...(late ? { onLateReply: late } : {}) }).then(note);
+	};
+}
 
 /** The screen's box of a component, by where pi laid it out last. */
 export function boxOf(root: LayoutBox | undefined, component: Component): LayoutBox | undefined {

@@ -1,24 +1,9 @@
-// What stays below the page: messages that wait their turn, another session that starts to need you, and the hollow you
-// write into. The lamp is in it: it goes around the edge while the agent works, and else burns in the corner where you
-// write. A dialog takes the message box's place in the same hollow, so there is one place to look for what takes your
-// keys, whoever asks.
-import {
-	ExtensionEditorComponent,
-	ExtensionInputComponent,
-	ExtensionSelectorComponent,
-} from "@earendil-works/pi-coding-agent";
 import {
 	type Component,
-	Container,
-	decodePrintableKey,
 	Editor,
 	MouseRegion,
-	matchesKey,
-	SelectList,
 	stripTerminalSequences,
 	type TuiMouseEvent,
-	truncateToWidth,
-	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { HOLLOW_SIDE, hints, hollow, type KeyHint } from "../../tui/hollow.ts";
 import {
@@ -34,13 +19,12 @@ import {
 	row,
 	run,
 	textLines,
-	toText,
 	width,
 } from "../../tui/ink.ts";
 import { ramp, shimmering } from "../../tui/light.ts";
 import { breath } from "../../tui/motion.ts";
-import { askingRows, choosingRows } from "../../tui/question.ts";
 import { fuel, mixed, type Paint, type Tones } from "../../tui/tones.ts";
+import { dialogOf, dressedLine, type Inside } from "./dialogs.ts";
 import { squares } from "./landing.ts";
 import type { Look } from "./look.ts";
 import type { MouseAnswer } from "./pi-screen.ts";
@@ -53,15 +37,6 @@ const AROUND_LABELS = 9;
 /** How long a session that starts to need you is told of. */
 const TOAST_MS = 9000;
 
-/** Where a mouse event on the box goes to in what the box holds. */
-interface Inside {
-	component: Component;
-	/** The component's own line at a line of the box, or undefined where there is none. */
-	lineAt: (y: number) => { x: number; y: number } | undefined;
-	width: number;
-	height: number;
-}
-
 /** What Castro reads of pi-tui's message editor, which its types keep to itself. */
 interface EditorData {
 	renderedVisibleLineCount: number;
@@ -69,38 +44,8 @@ interface EditorData {
 	scrollOffset: number;
 }
 
-interface SelectorData {
-	options: string[];
-	selectedIndex: number;
-	titleText: { text: string };
-	onSelectCallback(option: string): void;
-}
-
 /** Components of Castro's that draw the hollow themselves. */
 const hasOwnFrame = (component: Component): boolean => (component as { hasFrame?: boolean }).hasFrame === true;
-
-/** The question a component holds, as the login does a choice, or the component itself. */
-function held(component: Component): Component {
-	const [only, ...others] = component instanceof Container ? component.children : [];
-	return only instanceof ExtensionSelectorComponent && others.length === 0 ? only : component;
-}
-
-/** The arrow pi puts before what is chosen, after any color it starts with. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences start with Esc.
-const ARROW = /^((?:\s|\x1b\[[\d;]*m)*)[→›] /;
-/** How far in a list you are, as pi says it. */
-const PLACE = /^(\s*)\((\d+)\/(\d+)\)\s*$/;
-
-/** A line of a list or a dialog of pi's, with the look's signs in it. */
-function dressed(line: string, paint: Paint): string {
-	const { faint, accent } = paint.tones;
-	const [, air = "", at, all] = PLACE.exec(stripTerminalSequences(line)) ?? [];
-	if (at) return `${air}${paint.fg(faint, `${at} of ${all}`)}`;
-	return line.startsWith("> ") ? `${paint.fg(accent, "❯")} ${line.slice(2)}` : line.replace(ARROW, "$1❯ ");
-}
-
-const isRule = (line: string | undefined) => line !== undefined && /^\s*─+\s*$/.test(stripTerminalSequences(line));
-const isEmpty = (line: string | undefined) => line !== undefined && stripTerminalSequences(line).trim() === "";
 
 export class Dock {
 	readonly #look: Look;
@@ -184,7 +129,13 @@ export class Dock {
 			this.#inside = { component, lineAt: (y) => ({ x: 0, y }), width: wide, height: lines.length };
 			return [...lines];
 		}
-		this.#rows = component === screen.editor ? this.#composer(component, wide) : this.#dialog(component, wide);
+		if (component === screen.editor) this.#rows = this.#composer(component, wide);
+		else {
+			const { rows } = screen.renderer.terminal;
+			const dialog = dialogOf(component, { paint, motion: this.#look.motion, wide, rows });
+			this.#rows = dialog.rows;
+			this.#inside = dialog.inside;
+		}
 		return textLines(this.#rows, wide, paint.mode);
 	}
 
@@ -242,7 +193,7 @@ export class Dock {
 						]),
 					];
 		const written = body.length;
-		if (menu.length > 0) body.push(blank(), ...menu.map((line) => row([raw(dressed(line, paint))])));
+		if (menu.length > 0) body.push(blank(), ...menu.map((line) => row([raw(dressedLine(line, paint))])));
 		this.#inside = {
 			component: editor,
 			lineAt: (y) => {
@@ -364,103 +315,4 @@ export class Dock {
 		// The first piece that is left needs nothing before it.
 		return kept.length === 1 && share !== undefined ? line.slice(1) : line;
 	}
-
-	/** A dialog of pi's or of an extension's in the hollow: one that asks burns amber, any other has the edge of a list. */
-	#dialog(dialog: Component, wide: number): Row[] {
-		const { paint } = this.#look;
-		const { tones } = paint;
-		const inner = wide - 2 * HOLLOW_SIDE;
-		const component = held(dialog);
-		if (component instanceof ExtensionSelectorComponent) return this.#selector(component, wide);
-		if (component instanceof ExtensionInputComponent) {
-			const { input, titleText } = component as unknown as {
-				input: Component & { prompt: string };
-				titleText: { text: string };
-			};
-			input.prompt = "";
-			const field = input.render(Math.max(1, inner - PROMPT))[0] ?? "";
-			return askingRows(
-				tones,
-				wide,
-				titleText.text,
-				[row([mark("❯ ", tones.asks), raw(field, inner - PROMPT)])],
-				[
-					["↵", "done"],
-					["esc", "leave it"],
-				],
-			);
-		}
-		const lines = component.render(inner).map((line) => dressed(line, paint));
-		let [from, to] = [0, lines.length];
-		while (from < to && (isRule(lines[from]) || isEmpty(lines[from]))) from++;
-		while (to > from && (isRule(lines[to - 1]) || isEmpty(lines[to - 1]))) to--;
-		const isAsking = component instanceof ExtensionEditorComponent;
-		this.#inside = {
-			component,
-			lineAt: (y) => (y >= 2 && y < 2 + to - from ? { x: HOLLOW_SIDE, y: y - 2 + from } : undefined),
-			width: inner,
-			height: lines.length,
-		};
-		return hollow(wide, {
-			body: [blank(), ...lines.slice(from, to).map((line) => row([raw(line)])), blank()],
-			edge: () => (isAsking ? tones.asks : mixed(tones.line, tones.accent, 0.35)),
-		});
-	}
-
-	#selector(component: ExtensionSelectorComponent, wide: number): Row[] {
-		const { motion, paint, screen } = this.#look;
-		const data = component as unknown as SelectorData;
-		return choosingRows(
-			{ tones: paint.tones, motion, wide },
-			{
-				asks: data.titleText.text,
-				answers: data.options,
-				at: data.selectedIndex,
-				most: Math.max(4, Math.min(12, screen.renderer.terminal.rows - 14)),
-				pick: (index) => data.onSelectCallback(data.options[index] ?? ""),
-			},
-		);
-	}
-}
-
-/**
- * Has pi's own lists look as the rest does: the answer you are on behind ❯, whoever draws the list, and in the dialogs
- * extensions open, a digit picks an answer.
- */
-export function dressLists(paint: () => Paint | undefined): void {
-	const selector = ExtensionSelectorComponent.prototype;
-	const { handleInput } = selector;
-	selector.handleInput = function (data: string) {
-		const typed = decodePrintableKey(data) ?? data;
-		const { options, onSelectCallback } = this as unknown as SelectorData;
-		const picked = /^[1-9]$/.test(typed) ? options[Number(typed) - 1] : undefined;
-		if (picked !== undefined && !matchesKey(data, "enter")) onSelectCallback.call(this, picked);
-		else handleInput.call(this, data);
-	};
-	interface Item {
-		value: string;
-		label?: string;
-	}
-	const list = SelectList.prototype as unknown as {
-		renderItem(item: Item, isSelected: boolean, width: number, about: string | undefined, column: number): string;
-	};
-	const { renderItem } = list;
-	list.renderItem = function (item, isSelected, wide, about, column) {
-		const kept = paint();
-		if (!kept) return renderItem.call(this, item, isSelected, wide, about, column);
-		const { tones, mode } = kept;
-		const room = Math.max(1, wide - 2);
-		const names = Math.max(8, Math.min(column, Math.floor(room * 0.6)));
-		const label = truncateToWidth(item.label || item.value, about ? names - 2 : room, "…");
-		const line: Line = [
-			mark(isSelected ? "❯ " : "  ", tones.accent),
-			run(label, isSelected ? tones.text : tones.soft, { bold: isSelected }),
-		];
-		if (about && room - names > 10)
-			line.push(
-				run(" ".repeat(Math.max(2, names - visibleWidth(label)))),
-				run(about, isSelected ? tones.soft : tones.faint),
-			);
-		return toText(cut(line, wide), mode);
-	};
 }

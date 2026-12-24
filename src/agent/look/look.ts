@@ -9,7 +9,13 @@ import {
 	highlightCode,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, getTerminalColorMode, TuiAltScreen, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import {
+	getKeybindings,
+	getTerminalColorMode,
+	type TerminalColors,
+	TuiAltScreen,
+	type TuiMouseEvent,
+} from "@earendil-works/pi-tui";
 import { workspaceRoot } from "../../editor/workspace.ts";
 import { log } from "../../log.ts";
 import { fromText, type Line, type Row, run, textLines, toText } from "../../tui/ink.ts";
@@ -19,13 +25,14 @@ import { mixed, Paint } from "../../tui/tones.ts";
 import { rememberTui } from "../agent-tui.ts";
 import { linkerFor, PathResolver } from "../links.ts";
 import { AskPart } from "./ask-part.ts";
-import { Dock, dressLists } from "./dock.ts";
+import { dressDialogs } from "./dialogs.ts";
+import { Dock } from "./dock.ts";
 import { type FootFacts, footRows } from "./foot.ts";
 import { type About, Landing, type LandingView } from "./landing.ts";
 import { Page, Told } from "./page.ts";
 import type { View } from "./part.ts";
 import { AssistantPart, StepPart } from "./parts.ts";
-import { boxOf, onPiScreen, type PiScreen, type ScreenPart } from "./pi-screen.ts";
+import { boxOf, noteTerminalColors, onPiScreen, type PiScreen, reportedColors, type ScreenPart } from "./pi-screen.ts";
 import { dressPiTheme, isSystemTheme, lookTheme, piTheme, tonesFor } from "./pi-theme.ts";
 import { selectionBegins, selectWords } from "./selection.ts";
 import { Facts, type SessionFacts } from "./session-facts.ts";
@@ -521,8 +528,8 @@ export function installLook({ isStill = false }: { isStill?: boolean } = {}): vo
 		};
 	}
 	dressPiTheme((theme) => {
-		if (!current || !isSystemTheme(theme) || !current.screen.themeController.terminalColors) return theme;
-		const { paint } = current;
+		const paint = isSystemTheme(theme) ? knownPaint() : undefined;
+		if (!paint) return theme;
 		let dressed = themes.get(paint);
 		if (!dressed) {
 			dressed = lookTheme(paint.tones, paint.mode);
@@ -530,7 +537,8 @@ export function installLook({ isStill = false }: { isStill?: boolean } = {}): vo
 		}
 		return dressed;
 	});
-	dressLists(() => current?.paint);
+	noteTerminalColors();
+	dressDialogs(knownPaint);
 	selectWords((row, isScrolled) => current?.lineAt(row, isScrolled));
 	const viewport = TuiAltScreen.prototype as unknown as { handleViewportInput(data: string): unknown };
 	const { handleViewportInput } = viewport;
@@ -544,3 +552,17 @@ export function installLook({ isStill = false }: { isStill?: boolean } = {}): vo
 	});
 }
 const themes = new WeakMap<Paint, ReturnType<typeof lookTheme>>();
+
+/** The colors to draw in where the agent's screen is not up yet, as pi asks something before it. */
+let before: { paint: Paint; colors: TerminalColors; theme: unknown } | undefined;
+
+/** The look's colors, once the terminal has said its own. */
+function knownPaint(): Paint | undefined {
+	if (current) return current.screen.themeController.terminalColors && current.paint;
+	const colors = reportedColors();
+	if (!colors) return undefined;
+	const theme = piTheme();
+	if (before?.colors !== colors || before.theme !== theme)
+		before = { paint: new Paint(tonesFor(theme, colors), getTerminalColorMode()), colors, theme };
+	return before.paint;
+}
