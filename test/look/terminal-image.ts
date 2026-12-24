@@ -235,6 +235,13 @@ function paint(input: {
 			context.fillRect(x, y, ((left + 1) / 8) * w, h);
 			return true;
 		}
+		const shade = "░▒▓".indexOf(text);
+		if (shade !== -1) {
+			context.globalAlpha = (shade + 1) / 4;
+			context.fillRect(x, y, w, h);
+			context.globalAlpha = 1;
+			return true;
+		}
 		const quarter = quarters[text];
 		if (quarter) {
 			[...quarter].forEach((on, at) => {
@@ -314,6 +321,19 @@ function paint(input: {
 	}
 }
 
+/** A terminal's screen as it was at a moment, to paint later. */
+export type Screen = Parameters<typeof paint>[0];
+
+export function screenOf(terminal: xterm.Terminal, theme: TerminalTheme): Screen {
+	return {
+		cells: paintedCells(terminal, theme),
+		cols: terminal.cols,
+		rows: terminal.rows,
+		pane: theme.pane,
+		cell: CELL,
+	};
+}
+
 /** Paints screens in one Chrome, which starts with the first. */
 export class ScreenPainter {
 	#browser: Browser | undefined;
@@ -347,16 +367,13 @@ export class ScreenPainter {
 	}
 
 	/** Writes a picture of what a terminal shows now. */
-	async write(terminal: xterm.Terminal, theme: TerminalTheme, path: string): Promise<void> {
-		const input = {
-			cells: paintedCells(terminal, theme),
-			cols: terminal.cols,
-			rows: terminal.rows,
-			pane: theme.pane,
-			cell: CELL,
-		};
+	write(terminal: xterm.Terminal, theme: TerminalTheme, path: string): Promise<void> {
+		return this.paint(screenOf(terminal, theme), path);
+	}
+
+	async paint(screen: Screen, path: string): Promise<void> {
 		const page = await this.#ready();
-		await page.evaluate(paint, input);
+		await page.evaluate(paint, screen);
 		const picture = await page.evaluate(() => (document.querySelector("canvas") as HTMLCanvasElement).toDataURL());
 		writeFileSync(path, Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"));
 	}
