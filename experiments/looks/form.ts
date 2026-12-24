@@ -41,8 +41,6 @@ export class Form {
 	readonly own: string[];
 	readonly notes = new Map<string, string>();
 	writing: { what: "own" | "note"; input: Input } | undefined;
-	/** Whether answers lie side by side, so ← and → go between them rather than between questions. */
-	sideways = false;
 	readonly #send: (answers: Answer[] | undefined) => void;
 
 	constructor(questions: readonly Question[], send: (answers: Answer[] | undefined) => void) {
@@ -176,11 +174,9 @@ export class Form {
 			else this.goTo(this.at - 1);
 		} else if (matchesKey(data, "up")) this.#move(this.row - 1);
 		else if (matchesKey(data, "down")) this.#move(this.row + 1);
-		else if (matchesKey(data, "left")) this.sideways ? this.#move(this.row - 1) : this.goTo(this.at - 1);
+		else if (matchesKey(data, "left")) this.goTo(this.at - 1);
 		else if (matchesKey(data, "right")) {
-			if (this.sideways) this.#move(this.row + 1);
-			else if (this.at < this.questions.length - 1 || (this.questions.length > 1 && !this.reviewing))
-				this.goTo(this.at + 1);
+			if (this.questions.length > 1 && !this.reviewing) this.goTo(this.at + 1);
 		} else if (matchesKey(data, "enter")) this.take(this.row);
 		else if (/^[1-9]$/.test(typed) && Number(typed) <= this.rows) this.take(Number(typed) - 1, true);
 		else if (typed === " " && question?.several && this.row < question.options.length) this.take(this.row, true);

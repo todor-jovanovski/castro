@@ -1,6 +1,7 @@
-// Three looks for Castro's terminal UI, to press keys in and pick one: node experiments/looks/main.ts
-// They all draw the same session, which a scene plays, on the terminal UI library Castro is built on. Shift+Tab goes
-// to the next look at any moment.
+// Lamplight, the look of Castro's terminal UI, to press keys in while it is worked out, beside its first version:
+// node experiments/looks/main.ts
+// Both draw the same session, which a scene plays, on the terminal UI library Castro is built on. Shift+Tab goes to the
+// other at any moment. The two looks it was picked from, Ledger and Stage, are in commit 1187e2f.
 import {
 	decodePrintableKey,
 	Editor,
@@ -16,15 +17,14 @@ import {
 } from "@earendil-works/pi-tui";
 import { beside, between, cut, type Piece, type Row, run, toText } from "./ink.ts";
 import { lamplight } from "./lamplight.ts";
-import { ledger } from "./ledger.ts";
+import { lamplightFirst } from "./lamplight-first.ts";
 import { COMMANDS, type Look, MODELS, type View } from "./look.ts";
 import { Motion } from "./motion.ts";
 import { FIRST_PROMPT, nothingMore, SECOND_PROMPT, shipping, sliding } from "./scenes.ts";
 import { type Entry, Session } from "./session.ts";
-import { stage } from "./stage.ts";
 import { tonesOf } from "./tones.ts";
 
-const LOOKS: Look[] = [lamplight, ledger, stage];
+const LOOKS: Look[] = [lamplight, lamplightFirst];
 const FRAME_MS = 33;
 
 const terminal = new ProcessTerminal();
@@ -50,7 +50,6 @@ const queued: string[] = [];
 let menuAt = 0;
 let picking: number | undefined;
 let model = 0;
-let leaf: string | undefined;
 
 const look = (): Look => LOOKS[at] as Look;
 
@@ -102,10 +101,6 @@ function view(width: number): View {
 		menu: menu(),
 		picker: picking === undefined ? undefined : { items: MODELS, at: picking },
 		model,
-		leaf,
-		turnTo: (to) => {
-			leaf = to;
-		},
 		isOpen: (entry) =>
 			opened.get(key(entry)) ?? (entry.kind === "thought" ? all.thought : entry.kind === "step" ? all.step : false),
 		toggle: (entry) => {
@@ -114,12 +109,6 @@ function view(width: number): View {
 		},
 		take: (row) => session.form?.take(row, session.form.question?.several),
 		choose: (row) => choose(row),
-		pick: () => {
-			picking = model;
-		},
-		press: (key) => {
-			if (!onInput(key)) editor.handleInput(key);
-		},
 	};
 }
 
@@ -196,18 +185,13 @@ class Bar {
 
 function go(index: number): void {
 	at = (index + LOOKS.length) % LOOKS.length;
-	if (session.form) session.form.sideways = false;
-	leaf = undefined;
 	if (reading) read(true);
 	wake();
 	tui.requestRender();
 }
 
 const page = new Part((view) => (reading ? look().sheet(view) : look().page(view)));
-const dock = new Part((view) => {
-	if (session.form) session.form.sideways = look().sideways?.(view) ?? false;
-	return look().dock(view);
-});
+const dock = new Part((view) => look().dock(view));
 const scroll = new ScrollView(page, { follow: "end", primary: true, scrollbar: "auto" });
 
 /** Opens the page with the look's language, or goes back to the session. */
@@ -283,14 +267,9 @@ function onInput(data: string): { consume: true } | undefined {
 		return done;
 	}
 	if (matchesKey(data, "ctrl+t") || matchesKey(data, "ctrl+o")) {
-		const to = matchesKey(data, "ctrl+t") ? "thoughts" : "steps";
-		const turn = look().turn;
-		if (turn) turn(view(terminal.columns), to);
-		else {
-			const kind = to === "thoughts" ? "thought" : "step";
-			all[kind] = !all[kind];
-			opened.clear();
-		}
+		const kind = matchesKey(data, "ctrl+t") ? "thought" : "step";
+		all[kind] = !all[kind];
+		opened.clear();
 		return done;
 	}
 	const isFree = editor.getText() === "" && !session.form?.writing && picking === undefined;
@@ -332,7 +311,6 @@ function onInput(data: string): { consume: true } | undefined {
 	if (matchesKey(data, "escape")) {
 		if (reading) read(false);
 		else if (session.working) session.stop();
-		else leaf = undefined;
 		return done;
 	}
 	if (matchesKey(data, "enter") && editor.getText() === "" && hint()) {

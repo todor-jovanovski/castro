@@ -14,7 +14,7 @@ const themeName = option("--theme", "dusk");
 const theme = THEMES.find((each) => each.name === themeName);
 const [cols = 110, rows = 44] = option("--size", "110x44").split("x").map(Number);
 const only = option("--only", "").split(",").filter(Boolean);
-const looks = args.length > 0 ? args : ["lamplight", "ledger", "stage"];
+const looks = args.length > 0 ? args : ["lamplight", "first"];
 const out = fileURLToPath(new URL("../../.build/look/looks", import.meta.url));
 mkdirSync(out, { recursive: true });
 if (!theme) throw new Error("no such theme");

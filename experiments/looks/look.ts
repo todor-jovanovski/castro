@@ -59,19 +59,12 @@ export interface View {
 	menu: Choosing<Command> | undefined;
 	picker: Choosing<ModelChoice> | undefined;
 	model: number;
-	/** The page of the look that has pages, if you turned to one. */
-	leaf: string | undefined;
-	turnTo: (leaf: string | undefined) => void;
 	isOpen: (entry: Entry) => boolean;
 	toggle: (entry: Entry) => void;
 	/** Takes an answer of the form, by its row. */
 	take: (row: number) => void;
 	/** Takes a model. */
 	choose: (row: number) => void;
-	/** Opens the models to pick from. */
-	pick: () => void;
-	/** What a key does, for a click on what says it. */
-	press: (key: string) => void;
 }
 
 export interface Look {
@@ -81,10 +74,6 @@ export interface Look {
 	page: (view: View) => Row[];
 	dock: (view: View) => Row[];
 	sheet: (view: View) => Row[];
-	/** Whether the answers of the question you are at lie side by side. */
-	sideways?: (view: View) => boolean;
-	/** What Ctrl+T and Ctrl+O do, in a look where they do not open everything on the page. */
-	turn?: (view: View, to: "thoughts" | "steps") => void;
 }
 
 const DOING: Record<Tool, string> = {
