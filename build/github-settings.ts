@@ -21,7 +21,7 @@ const GITHUB_ACTIONS_APP = 15368;
 /** GitHub's id of the repository's admin role, which may bypass the rules. */
 const ADMIN_ROLE = 5;
 /** The jobs of .github/workflows/ci.yml, by their names; CI and the rule on main change together (ADR-0029). */
-const REQUIRED_CHECKS = ["lint", "test pi", "test nvim", "test e2e"];
+const REQUIRED_CHECKS = ["lint", "test package", "test pi", "test nvim", "test e2e"];
 
 const apply = process.argv.includes("--apply");
 

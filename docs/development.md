@@ -4,7 +4,7 @@ What working on Castro itself teaches that its code and its errors do not say.
 
 ## Tests
 
-- The nvim, pi and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
+- The package, pi, nvim and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
 - A pi test that drives the terminal and needs an editor server, as the debug and editor tools do, starts the installed `castro`: `install(sandbox)`, then `TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ...)`, as `test/pi/debug.test.ts` does.
   `sandbox.startTerminal` runs the development launcher, whose editor tools refuse to start an editor server.
 - Try Neovim Lua against the Neovim Castro pins, the newest folder in `.build/neovim`, not the installed Castro's, which may be older.

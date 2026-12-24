@@ -111,8 +111,27 @@ interface PackLockfile {
 	plugins?: Record<string, { src: string; rev: string }>;
 }
 
-/** How many plugins download at once. */
-const PLUGIN_DOWNLOADS = 4;
+/** How many plugins or parser sources download at once. */
+const DOWNLOADS = 8;
+
+/** Does each item's work, as many at once as may download; the first failure stops what has not begun. */
+async function downloadEach<T>(items: T[], download: (item: T) => Promise<void>): Promise<void> {
+	const queue = [...items];
+	const worker = async () => {
+		for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+			try {
+				await download(next);
+			} catch (error) {
+				queue.length = 0;
+				throw error;
+			}
+		}
+	};
+	// Every download ends before a failure is told, since the caller then removes the folders they write to.
+	const ended = await Promise.allSettled(Array.from({ length: DOWNLOADS }, worker));
+	const failed = ended.find((result) => result.status === "rejected");
+	if (failed) throw failed.reason;
+}
 
 /**
  * Downloads every plugin vim.pack's lockfile pins, at its revision, into the folder vim.pack keeps it in, so the install
@@ -121,24 +140,17 @@ const PLUGIN_DOWNLOADS = 4;
  */
 async function clonePlugins(configHome: string, plugins: string): Promise<void> {
 	const lockfile = JSON.parse(readFileSync(pluginLockfile(configHome), "utf8")) as PackLockfile;
-	const queue = Object.entries(lockfile.plugins ?? {});
-	const worker = async () => {
-		for (let next = queue.shift(); next; next = queue.shift()) {
-			const [name, { src, rev }] = next;
-			const dir = pluginDir(plugins, name);
-			for (let attempt = 1; ; attempt++) {
-				try {
-					await clonePlugin(src, rev, dir);
-					break;
-				} catch (error) {
-					rmSync(dir, { recursive: true, force: true });
-					if (attempt === 2)
-						throw new Error(`Could not download the Neovim plugin ${name}: ${(error as Error).message}`);
-				}
+	await downloadEach(Object.entries(lockfile.plugins ?? {}), async ([name, { src, rev }]) => {
+		const dir = pluginDir(plugins, name);
+		for (let attempt = 1; ; attempt++) {
+			try {
+				return await clonePlugin(src, rev, dir);
+			} catch (error) {
+				rmSync(dir, { recursive: true, force: true });
+				if (attempt === 2) throw new Error(`Could not download the Neovim plugin ${name}: ${(error as Error).message}`);
 			}
 		}
-	};
-	await Promise.all(Array.from({ length: PLUGIN_DOWNLOADS }, worker));
+	});
 }
 
 /** Clones a plugin and checks out its revision, as vim.pack does: without file contents beyond that revision's. */
@@ -224,7 +236,9 @@ export async function compileParsers(installer: PluginInstaller, plugins: string
 
 		installer.log?.(`Compiling Tree-sitter parsers: ${wanted.join(", ")}`);
 		const sources: Record<string, string> = {};
-		for (const language of wanted) sources[language] = await parserSource(tools, language, join(work, "sources"));
+		await downloadEach(wanted, async (language) => {
+			sources[language] = await parserSource(tools, language, join(work, "sources"));
+		});
 		const failures = await runStep<string[]>(
 			installer,
 			{ plugins, editorHome },

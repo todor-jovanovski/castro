@@ -43,7 +43,7 @@ if (next === current) {
 requireCiPassed(head);
 console.log("Testing that the package installs from scratch and starts on this Mac.");
 run("npm", ["run", "build"]);
-run("npx", ["vitest", "run", "--project", "pi", "test/pi/install-script", "test/pi/smoke"]);
+run("npx", ["vitest", "run", "--project", "package", "test/package/install-script", "test/package/smoke"]);
 
 if (next !== current) {
 	run("npm", ["version", next, "--no-git-tag-version"]);

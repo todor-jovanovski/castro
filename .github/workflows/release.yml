@@ -52,7 +52,7 @@ jobs:
           if-no-files-found: error
           overwrite: true # what an attempt whose tests failed left
 
-      - run: npm run test:release
+      - run: npx vitest run --project package
 
   oldest-herdr:
     name: end-to-end on the oldest herdr supported

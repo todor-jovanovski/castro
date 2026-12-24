@@ -7,11 +7,11 @@ import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
 import { compareVersions } from "../../src/setup/versions.ts";
+import { test } from "../pi/fixtures.ts";
+import { scriptedModel } from "../pi/scripted-model.ts";
 import { startReleasesServer } from "../support/releases-server.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
-import { test } from "./fixtures.ts";
-import { scriptedModel } from "./scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
 const pkg = readCastroPackage(castroPackage);

@@ -10,8 +10,8 @@ import { keepRelease } from "../../build/runtime-cache.ts";
 import { verifyProvenance } from "../../src/setup/attestation.ts";
 import { type DownloadedRelease, downloadRelease, latestRelease } from "../../src/setup/releases.ts";
 import { NEOVIM, NODE, type RuntimePin } from "../../src/setup/runtimes.ts";
+import { test } from "../pi/fixtures.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { test } from "./fixtures.ts";
 
 const castroPackage = inject("castroPackage");
 const repository = join(import.meta.dirname, "..", "..");

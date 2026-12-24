@@ -1,4 +1,4 @@
-// npm run check: everything CI checks, which is lint, type checks, the build, the four test levels and the reproduction
+// npm run check: everything CI checks, which is lint, type checks, the build, the five test levels and the reproduction
 // check, on the Node .node-version pins rather than whatever Node the PATH has, so the suite always tests the Node
 // Castro runs on. That Node is downloaded into .build, as the tests download it, unless it already runs this.
 import { spawnSync } from "node:child_process";

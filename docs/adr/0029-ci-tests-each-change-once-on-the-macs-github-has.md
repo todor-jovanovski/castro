@@ -6,9 +6,9 @@ A pull request that passed took 31 minutes in the median, and 70 from December 2
 
 So CI's Macs are Intel ones, and a change is tested once:
 
-- A pull request runs `lint` on Linux, which also covers the workflows, and `test pi`, `test nvim` and `test e2e` at the same time, the unit tests beside the last.
+- A pull request runs `lint` on Linux, which also covers the workflows, and `test package`, `test pi`, `test nvim` and `test e2e` at the same time, the unit tests beside the first.
 - `main` has no run of its own: a pull request merges only once it passed on a branch up to date with `main`, so the merge holds the very files that passed.
-- A release's tag tests what a release adds to files that passed: the package built as that version, that it installs from scratch, updates from and to other versions and starts, and the end-to-end level on the oldest herdr the plugin supports.
+- A release's tag tests what a release adds to files that passed: the package level on the package built as that version, that it installs from scratch, updates from and to other versions and starts, and the end-to-end level on the oldest herdr the plugin supports.
 - `npm run release` first tests on your Mac that the package installs from scratch and starts, which covers Apple silicon.
 - A test that runs castro runs once more when it failed on CI.
 

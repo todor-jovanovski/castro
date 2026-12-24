@@ -18,13 +18,13 @@ import { describe, expect, inject } from "vitest";
 import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
 import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-sessions.ts";
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
+import { test } from "../pi/fixtures.ts";
+import { scriptedModel } from "../pi/scripted-model.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { STARTUP_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
-import { test } from "./fixtures.ts";
-import { scriptedModel } from "./scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
 const nodeMirror = inject("nodeMirror");

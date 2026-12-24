@@ -49,8 +49,8 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 
 - The build stops if the patch no longer applies to the script.
 - `npm run test:reproduce` builds pi without Castro and compares the result with the bundle in pi's npm package.
-- The smoke tests in `test/pi` load every lazily loaded file, the themes and the HTML export templates, and run sessions with pi's scripted test model.
-  Like every pi integration test, they run a copy of the package outside the repository, so nothing resolves from the repository's own `node_modules`.
+- The smoke tests in `test/package` load every lazily loaded file, the themes and the HTML export templates, and run sessions with pi's scripted test model.
+  Like every test that runs castro, they run a copy of the package outside the repository, so nothing resolves from the repository's own `node_modules`.
 
 ## Releases
 
@@ -63,7 +63,7 @@ Pushing is yours: `git push --atomic origin main v<version>`.
 The tag runs [release.yml](../.github/workflows/release.yml):
 
 1. A clean Mac builds the package, in a job that can only read; `release-assets.ts` packs it as `castro-<version>.tar.gz`, writes `install.sh` with the package's SHA-256 and the pinned Node's, and writes the notes from the commits since the previous tag.
-   Then `npm run test:release` tests that the package installs from scratch, updates from and to other versions and starts; the rest of the suite passed on the same files already ([ADR-0029](../docs/adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)).
+   Then the package level tests that it installs from scratch, updates from and to other versions and starts; the rest of the suite passed on the same files already ([ADR-0029](../docs/adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)).
 2. Another runs the end-to-end level on the oldest herdr the plugin supports.
 3. Once both passed, GitHub's attest action signs the package's build provenance through Sigstore, as release.yml at that tag, and the release is published with the package, the provenance as `castro-<version>.tar.gz.sigstore.json`, and `install.sh`, as a draft first and then for real, by a job that runs neither npm nor the repository's code.
 

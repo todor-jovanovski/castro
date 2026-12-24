@@ -710,8 +710,9 @@ Frozen sessions come in Phase 6, since handoffs already keep contexts lean and c
   - `herdr-plugin/`: the manifest and the thin scripts that call `castro`
   - `docs/`: vocabulary, decisions and this specification
 - Frequently used commands start from a small entry point that loads only what they need, never pi unless they start an agent, and use Node's compile cache.
-- Tests at four levels:
+- Tests at five levels:
   - unit tests with vitest
+  - package tests: the built package, that it holds all it loads, installs from scratch, updates from and to other versions and starts, each under a throwaway home; these are what a release runs again
   - pi integration tests: real pi sessions with Castro's extensions, driven by pi's scripted test model (`fauxProvider`), so they spend no tokens; these gate pi upgrades
   - Neovim tests: a real headless Neovim driven over RPC, covering castro.nvim, edits through the editor server and checkpoints
   - end-to-end tests in a throwaway named herdr session, covering the plugin, runs and helpers

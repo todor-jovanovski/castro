@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        level: [pi, nvim, e2e]
+        level: [package, pi, nvim, e2e]
     env:
       LEVEL: ${{ matrix.level }}
     steps:
@@ -78,11 +78,11 @@ jobs:
           # No cache: every run installs from scratch, so a broken install cannot hide (docs/phase-1-plan.md).
           cache: false
 
-      # The unit tests, beside the level that takes the least.
-      - if: matrix.level == 'e2e'
+      # The unit tests, before the package they are of, as they take under a minute.
+      - if: matrix.level == 'package'
         run: npm test
 
       - run: npm run "test:$LEVEL"
 
-      - if: matrix.level == 'pi'
+      - if: matrix.level == 'package'
         run: npm run test:reproduce
