@@ -1,56 +1,96 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { Frames, Glide, pulse } from "./motion.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { breath, Motion } from "./motion.ts";
 
+beforeEach(() => {
+	vi.useFakeTimers({ now: 0 });
+});
 afterEach(() => {
 	vi.useRealTimers();
 });
 
-describe("Glide", () => {
-	it("moves to a new value, quickly at first, and stays there", () => {
-		const glide = new Glide(0, 400);
-		expect(glide.set(1, 1000)).toBe(1400);
-		expect(glide.value(1000)).toBe(0);
-		expect(glide.value(1200)).toBeGreaterThan(0.5);
-		expect(glide.value(1400)).toBe(1);
-		expect(glide.set(1, 2000)).toBeUndefined();
+/** A motion by the fake clock, whose frames draw again what `draw` draws. */
+function moving(draw: (motion: Motion) => void) {
+	let frames = 0;
+	const motion: Motion = new Motion(
+		() => {
+			frames++;
+			draw(motion);
+		},
+		() => Date.now(),
+	);
+	return { motion, frames: () => frames };
+}
+
+const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe("Motion", () => {
+	it("glides to a new value, quickly at first, and draws no frame once it is there", async () => {
+		let to = 0;
+		const seen: number[] = [];
+		const { motion, frames } = moving((each) => seen.push(each.glide("bar", to, 400)));
+		motion.glide("bar", to, 400);
+		await run(500);
+		expect(frames()).toBe(0);
+		to = 1;
+		seen.push(motion.glide("bar", to, 400));
+		await run(200);
+		expect(seen.at(-1)).toBeGreaterThan(0.5);
+		await run(400);
+		expect(seen.at(-1)).toBe(1);
+		const settled = frames();
+		await run(2000);
+		expect(frames()).toBe(settled);
 	});
 
-	it("turns back from where it is when the value changes midway", () => {
-		const glide = new Glide(0, 400);
-		glide.set(1, 0);
-		const midway = glide.value(200);
-		glide.set(0, 200);
-		expect(glide.value(200)).toBe(midway);
-		expect(glide.value(600)).toBe(0);
+	it("turns back from where it is when a value changes midway", async () => {
+		const { motion } = moving(() => {});
+		motion.glide("bar", 0, 400);
+		motion.glide("bar", 1, 400);
+		await run(200);
+		const midway = motion.glide("bar", 1, 400);
+		expect(motion.glide("bar", 0, 400)).toBe(midway);
+		await run(500);
+		expect(motion.glide("bar", 0, 400)).toBe(0);
+	});
+
+	it("tells how far a change has settled, and takes a new value as settled unless it is a change too", async () => {
+		const { motion } = moving(() => {});
+		expect(motion.settled("state", "idle", 100)).toBe(1);
+		expect(motion.settled("row", true, 100, true)).toBe(0);
+		expect(motion.settled("state", "working", 100)).toBe(0);
+		await run(50);
+		expect(motion.settled("state", "working", 100)).toBeCloseTo(0.5, 1);
+		await run(100);
+		expect(motion.settled("state", "working", 100)).toBe(1);
+	});
+
+	it("draws the frame that is due first, slower where nobody looks, and none where it is still", async () => {
+		const { motion, frames } = moving(() => {});
+		motion.breathe(1000);
+		motion.keep();
+		await run(60);
+		expect(frames()).toBe(1);
+		motion.isSlow = true;
+		motion.keep();
+		await run(60);
+		expect(frames()).toBe(1);
+		await run(60);
+		expect(frames()).toBe(2);
+		motion.still = true;
+		motion.glide("bar", 0);
+		expect(motion.glide("bar", 1)).toBe(1);
+		await run(1000);
+		expect(frames()).toBe(2);
+		motion.dispose();
+		motion.keep();
+		await run(1000);
+		expect(frames()).toBe(2);
 	});
 });
 
-describe("Frames", () => {
-	it("runs frames only until what moves settles, and while something is held", () => {
-		vi.useFakeTimers({ now: 0 });
-		let frames = 0;
-		const running = new Frames(() => frames++);
-		running.until(100);
-		vi.advanceTimersByTime(1000);
-		expect(frames).toBeGreaterThan(1);
-		expect(frames).toBeLessThan(6);
-		const settled = frames;
-		vi.advanceTimersByTime(1000);
-		expect(frames).toBe(settled);
-		running.hold("spinner", true);
-		vi.advanceTimersByTime(800);
-		expect(frames).toBeGreaterThan(settled + 5);
-		running.hold("spinner", false);
-		const stopped = frames;
-		vi.advanceTimersByTime(1000);
-		expect(frames).toBeLessThanOrEqual(stopped + 1);
-		running.dispose();
-	});
-});
-
-describe("pulse", () => {
-	it("breathes between 0 and 1", () => {
-		expect(pulse(0, 1000)).toBe(0);
-		expect(pulse(500, 1000)).toBe(1);
+describe("breath", () => {
+	it("is between 0 and 1", () => {
+		expect(breath(0, 1000)).toBe(0);
+		expect(breath(500, 1000)).toBe(1);
 	});
 });
