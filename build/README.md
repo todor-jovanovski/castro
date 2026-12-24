@@ -55,18 +55,20 @@ diff -u --label a/build-coding-agent-bundle.mjs --label b/build-coding-agent-bun
 ## Releases
 
 `npm run release -- <patch|minor|major|version>` cuts a release ([ADR-0021](../docs/adr/0021-releases-built-by-ci-upgrades-merged-by-tests.md)).
-It refuses unless you are on a clean `main` that matches GitHub's and passed CI there, or merged a pull request whose head CI passed on with the very same files, since a merge auto-merge makes starts no CI on `main`; then it sets the version in `package.json`, commits it and tags the commit `v<version>`.
+It refuses unless you are on a clean `main` that matches GitHub's and merged a pull request whose head CI passed on with the very same files, since merges start no CI on `main`; a commit pushed to `main` itself needs a run started by hand, `gh workflow run ci.yml --ref main`.
+Then it builds the package and tests on your Mac that it installs from scratch and starts, sets the version in `package.json`, commits it and tags the commit `v<version>`.
 The first release, of the version `package.json` already has, tags `HEAD` without a commit.
 Pushing is yours: `git push --atomic origin main v<version>`.
 
 The tag runs [release.yml](../.github/workflows/release.yml):
 
-1. The full suite on clean Macs, Apple silicon and Intel, as CI runs it, with the Apple silicon run's package kept as the release's.
-2. `release-assets.ts` packs that package as `castro-<version>.tar.gz`, writes `install.sh` with the package's SHA-256 and the pinned Node's, and writes the notes from the commits since the previous tag; it runs in a job that can only read.
-3. GitHub's attest action signs the package's build provenance through Sigstore, as release.yml at that tag, and the release is published with the package, the provenance as `castro-<version>.tar.gz.sigstore.json`, and `install.sh`, as a draft first and then for real, by a job that runs neither npm nor the repository's code.
+1. A clean Mac builds the package, in a job that can only read; `release-assets.ts` packs it as `castro-<version>.tar.gz`, writes `install.sh` with the package's SHA-256 and the pinned Node's, and writes the notes from the commits since the previous tag.
+   Then `npm run test:release` tests that the package installs from scratch, updates from and to other versions and starts; the rest of the suite passed on the same files already ([ADR-0029](../docs/adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)).
+2. Another runs the end-to-end level on the oldest herdr the plugin supports.
+3. Once both passed, GitHub's attest action signs the package's build provenance through Sigstore, as release.yml at that tag, and the release is published with the package, the provenance as `castro-<version>.tar.gz.sigstore.json`, and `install.sh`, as a draft first and then for real, by a job that runs neither npm nor the repository's code.
 
 `castro update` verifies that provenance against Sigstore's trust root before it installs a release, and `install.sh` checks the package and Node against the hashes written into it.
-When the suite fails on a tag, nothing is published: fix it on `main`, delete the tag (`git push --delete origin v<version>` and `git tag --delete v<version>`) and cut the release again; a run that failed after the suite can be run again from GitHub.
+When a test fails on a tag, nothing is published: fix it on `main`, delete the tag (`git push --delete origin v<version>` and `git tag --delete v<version>`) and cut the release again; a run that failed for another reason can be run again from GitHub.
 A run whose jobs no runner took runs them again by itself, through the merge queue (below), and publishes once a runner is found.
 
 ## Upgrades
@@ -88,7 +90,7 @@ Proposing also closes the pull request of a component found at its newest versio
 
 [merge-queue.yml](../.github/workflows/merge-queue.yml) runs [merge-queue.ts](merge-queue.ts) after each push to `main`, after each CI run on the repository's own branches, after each release run, and hourly, as the App too.
 `main` takes a pull request only once CI passed on a branch up to date with it, so each merge leaves the others behind: while none up to date is still being tested, the queue brings the oldest one behind `main` up to date, Dependabot's included, which starts CI on it.
-It also runs again the jobs GitHub cancelled because no runner took them, a pull request's, `main`'s last CI run's and the last release's, up to 10 attempts of a run: GitHub says so in the job's annotations, and no runner and no step ran it.
+It also runs again the jobs GitHub cancelled because no runner took them, a pull request's and the last release's, up to 10 attempts of a run: GitHub says so in the job's annotations, and no runner and no step ran it.
 A job that failed, timed out or that someone cancelled leaves its run failed, for you.
 Once one has passed, the queue waits for it to merge itself, a few minutes at most, and moves on after it, since a merge that auto-merge makes with a workflow's own token, as Dependabot's are, starts no workflow.
 The hourly run is a fallback: GitHub runs scheduled workflows only now and then.
@@ -104,10 +106,10 @@ pi's own advisories are fixed by pi; the pi upgrade brings the fix when pi's loc
 
 ## CI's tools
 
-`ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on too, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
+`ci-tools.json` pins what CI tests Castro with besides Castro's own pins: herdr's newest release, which users run, the oldest herdr the plugin supports, its `min_herdr_version`, which the end-to-end level runs on for each release, and the .NET SDK the C# fixture is built with; the fixture's `global.json` takes any SDK of that major version from the one it names.
 The minimum herdr changes only by hand, with the plugin's `min_herdr_version`, which a test keeps the two agreeing on.
 
-CI's jobs install Castro's npm packages, and the audit checks their registry signatures, through `node build/npm-retry.ts`, which runs the npm command again, after 15 seconds and then after a minute, when the network or the registry fails it, since npm retries a request only until its response begins, so a download that stalls after that fails a whole install, and a response the registry garbled fails the check.
+CI's jobs install Castro's npm packages, and the audit checks their registry signatures, through `node build/npm-retry.ts`, which runs the npm command again when the network or the registry fails it, after 15 seconds and once more after a minute, since npm retries a request only until its response begins, so a download that stalls after that fails a whole install, and a response the registry garbled fails the check.
 
 ## Castro's GitHub App
 

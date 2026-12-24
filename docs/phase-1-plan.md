@@ -200,7 +200,7 @@ docs/
   C# runs against a real Roslyn and a fixture in `test/fixtures/csharp`: three projects without package references, so they restore offline, one solution in each of the three formats, a file in none, and a `global.json` pinning the SDK.
 - End-to-end tests: a throwaway herdr server and session under a throwaway home folder, so the plugin they register never reaches your sessions; herdr's CLI drives panes, and mouse clicks are sent to a nested client as terminal mouse reports.
 - The full suite runs locally at the end of each step of the work, and the pre-commit hook lints and type-checks ([AGENTS.md](../AGENTS.md)).
-- CI runs all four levels on GitHub's hosted macOS runners, Apple silicon and Intel, on every push to `main`, every pull request and release tag and on the upgrade job's branches, installing pinned versions of Node, herdr and .NET on a clean Mac each time; the end-to-end level runs again on the oldest herdr the plugin supports.
+- CI runs all four levels on GitHub's hosted macOS runners for every pull request, the upgrade job's included, installing pinned versions of Node, herdr and .NET on a clean Mac each time, and the end-to-end level on the oldest herdr the plugin supports for each release ([ADR-0029](adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)).
   The tests themselves download Castro's Neovim, plugins and tools and check them against their pins, as installing Castro does, with nothing cached in CI so a broken install cannot hide; locally they are kept in `.build`, keyed by their pins.
 
 ## Where the Phase 0 findings land

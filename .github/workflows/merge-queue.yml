@@ -1,11 +1,11 @@
 # The queue of pull requests that merge themselves once CI passes (ADR-0021): the rule on main has CI pass on a branch
 # up to date with it, so build/merge-queue.ts brings the oldest one behind main up to date, one at a time, as Castro's
 # GitHub App, whose push starts CI on it, and runs again the jobs GitHub cancelled because no runner took them, a pull
-# request's, main's last CI run's and the last release's. It runs after each push to main, which the App's merges
-# start, after each CI run on the repository's own branches, which ends the test a pull request held the queue for, and
-# from which it waits for a pull request that passed to merge, since merges that auto-merge makes with a workflow's own
-# token, as Dependabot's are, start nothing, and after each release run. The hourly run is a fallback, as GitHub runs
-# scheduled workflows only now and then.
+# request's and the last release's. It runs after each push to main, which the App's merges start, after each CI run on
+# the repository's own branches, which ends the test a pull request held the queue for, and from which it waits for a
+# pull request that passed to merge, since merges that auto-merge makes with a workflow's own token, as Dependabot's
+# are, start nothing, and after each release run. The hourly run is a fallback, as GitHub runs scheduled workflows only
+# now and then.
 name: Merge queue
 
 on:
