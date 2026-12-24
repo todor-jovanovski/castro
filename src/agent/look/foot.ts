@@ -23,7 +23,7 @@ export interface FootFacts {
 }
 
 export function footRows(look: Look, facts: FootFacts, wide: number): Row[] {
-	const { screen, motion, paint, session } = look;
+	const { screen, motion, paint } = look;
 	const { tones } = paint;
 	const { footerDataProvider } = screen;
 	const statuses = new Map(footerDataProvider.getExtensionStatuses());
@@ -49,15 +49,13 @@ export function footRows(look: Look, facts: FootFacts, wide: number): Row[] {
 		return count > 0 ? [{ line: [run(says, ramp(tones.text, ink)(lit)), air], rank }] : [];
 	};
 	const { waiting, background, lessons } = facts;
-	const meters = session
-		? look.facts.of(session.pi, session.ctx, footerDataProvider.getAvailableProviderCount())
-		: undefined;
+	const { known } = look;
 	const right: Piece[] = [
 		...counted("waiting", waiting, `● ${waiting} waiting for you`, tones.asks, 1),
 		...counted("background", background, `▸ ${background} in the background ↓`, tones.muted, 2),
 		...counted("lessons", lessons, `✎ ${lessons} to review`, tones.muted, 6),
-		...(meters?.cost ? [{ line: [run(`$${meters.cost.toFixed(2)}`, tones.muted), air], rank: 5 }] : []),
-		...(meters?.windows ?? []).map((window, index) => ({
+		...(known?.cost ? [{ line: [run(`$${known.cost.toFixed(2)}`, tones.muted), air], rank: 5 }] : []),
+		...(known?.windows ?? []).map((window, index) => ({
 			line: [...meter(look, window), air],
 			rank: index === 0 ? 2 : 4,
 		})),

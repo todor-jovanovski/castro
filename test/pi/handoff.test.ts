@@ -134,7 +134,7 @@ describe("handoffs", () => {
 			expect(screen).not.toContain("Handing off");
 			agent.write("Carry on\r");
 			await agent.waitForScreen("Carrying on with the validation.", 30_000);
-			expect(agent.screen()).toContain("ask before editing");
+			expect(agent.screen()).toContain("asks before editing");
 			expect(agent.screen()).toContain("unfocused");
 
 			const [first, continued] = sessions(sandbox);
@@ -232,7 +232,7 @@ describe("handoffs", () => {
 			agent.write("\x1b");
 			await agent.waitForScreen("The handoff was cancelled; this session goes on.", 20_000);
 			// The message goes back into the message editor, as no continued session started, to send as it is.
-			await agent.waitForScreen(/^\s*And another thing\s*$/m, 10_000);
+			await agent.waitForScreen(/❯ And another thing /, 10_000);
 			agent.write("\r");
 			await agent.waitForScreen("Noted the other thing.", 30_000);
 			expect(sessions(sandbox)).toHaveLength(1);
@@ -418,7 +418,7 @@ describe("briefings", () => {
 		const agent = sandbox.startTerminal(second.args, { env: second.env });
 		try {
 			await agent.waitForScreen(/◇ notes .*Write the release notes/, 30_000);
-			await agent.waitForScreen(/just now +What now\?/, 10_000);
+			await agent.waitForScreen(/just now +Write the notes \(1 file\)/, 10_000);
 			agent.write("And now?\r");
 			await agent.waitForScreen("◇ Briefing  1 open task · 1 recent session · 1 open idea", 30_000);
 			agent.write("\x04");

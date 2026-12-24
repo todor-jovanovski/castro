@@ -104,13 +104,15 @@ function firstName(cwd: string): Promise<string | undefined> {
 	});
 }
 
-/** What stands at the box's edge: the session's task with its plan's progress, or the name you gave the session. */
+/** What stands at the box's edge: the session's task with its plan's progress, or else its name or its title. */
 function planOf(ctx: ExtensionContext): Plan | undefined {
-	const label = currentOpenSession()?.task?.label;
+	const { task, session } = currentOpenSession() ?? {};
+	const label = task?.label;
 	const [, name, done, total] = (label && /^(.*) (\d+)\/(\d+)$/.exec(label)) || [];
 	if (name) return { name, done: Number(done), total: Number(total) };
 	const named = label ?? ctx.sessionManager.getSessionName();
-	return named ? { name: named, done: 0, total: 0 } : undefined;
+	if (named) return { name: named, done: 0, total: 0 };
+	return session?.title ? { name: session.title, done: 0, total: 0, isTitle: true } : undefined;
 }
 
 /** The keys and what Castro loaded, which the landing shows when you ask for more. */
@@ -246,7 +248,11 @@ export function castroLook(pi: ExtensionAPI): void {
 			ctx.ui.onTerminalInput((data) => (landingKeys(look, data) ? { consume: true } : undefined)),
 		];
 	});
-	pi.on("session_shutdown", stopAll);
+	pi.on("session_shutdown", () => {
+		stopAll();
+		const look = currentLook();
+		if (look) look.session = undefined;
+	});
 
 	const known = (_event: unknown, ctx: ExtensionContext) => {
 		const look = currentLook();

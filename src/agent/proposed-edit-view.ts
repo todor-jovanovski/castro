@@ -100,10 +100,13 @@ export class ProposedEditView implements Component, Focusable {
 	}
 
 	#take(answer: number): void {
-		this.#at = answer;
+		if (answer === REJECT) this.#at = REJECT;
 		if (answer === ACCEPT) this.#done({ accept: true });
-		else if (answer === CHANGE) this.#options.openInEditor();
-		else this.#reason ??= fieldOf(this.#options.paint, "What should the agent do instead? (optional)");
+		else if (answer === CHANGE) {
+			// Once it is changed there, accepting it is what is left to do.
+			this.#at = ACCEPT;
+			this.#options.openInEditor();
+		} else this.#reason ??= fieldOf(this.#options.paint, "What should the agent do instead? (optional)");
 	}
 
 	#write(reason: Input, data: string): void {

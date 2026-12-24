@@ -88,7 +88,7 @@ describe("tasks", () => {
 			agent.write("/idea\r");
 			await agent.waitForScreen("╭─ Ideas", 10_000);
 			agent.write("\r");
-			await agent.waitForScreen(/^.*A dark mode for the orchestrator\s*$/m, 10_000);
+			await agent.waitForScreen(/❯ A dark mode for the orchestrator +│$/m, 10_000);
 			expect(listIdeas(ideasDir(project))).toMatchObject([{ status: "taken", tasks: ["login"] }]);
 			agent.write("\x03");
 

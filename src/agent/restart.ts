@@ -33,12 +33,13 @@ let restartedFrom: string | undefined;
 
 /**
  * The command line castro was started with: the one it was given, or, in a castro a restart started, the one the castro
- * before it was started with, which the restart passed on. It takes the restart's variable out of env, so the commands
- * you and the agent run never see it.
+ * before it was started with, which the restart passed on. It takes the restart's variables out of env, so the commands
+ * you and the agent run never see them.
  */
 export function startedWith(args: readonly string[], env: NodeJS.ProcessEnv): string[] {
 	const passed = env[STARTED_WITH];
 	delete env[STARTED_WITH];
+	delete env[RESTARTED_FROM];
 	if (passed === undefined) return [...args];
 	try {
 		const parsed: unknown = JSON.parse(passed);
@@ -54,9 +55,8 @@ export function restartEnvironment(environment: NodeJS.ProcessEnv, started: read
 
 /** Keeps the command line castro was started with, which a restart starts it again with, and what it restarted from. */
 export function rememberPiArgs(args: readonly string[]): void {
-	piArgs = startedWith(args, process.env);
 	restartedFrom = process.env[RESTARTED_FROM];
-	delete process.env[RESTARTED_FROM];
+	piArgs = startedWith(args, process.env);
 }
 
 /** Whether castro was started with --model, which pi gives every session it starts, a resumed one's too. */

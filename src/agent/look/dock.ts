@@ -323,11 +323,11 @@ export class Dock {
 		];
 	}
 
-	/** The session's task with the steps of its plan, or the name you gave the session. */
+	/** The session's task with the steps of its plan, or else its name or title. */
 	#plan(tones: Tones, wide: number): Line {
 		const plan = this.#look.plan;
 		if (!plan) return [];
-		const name = cut([run(plan.name, tones.muted)], Math.max(8, Math.floor(wide / 3)));
+		const name = cut([run(plan.name, plan.isTitle ? tones.faint : tones.muted)], Math.max(8, Math.floor(wide / 3)));
 		if (!plan.total) return name;
 		const steps = squares(plan.done, plan.total);
 		if (steps.includes("/")) return [...name, run(` ${steps}`, tones.done)];
@@ -341,7 +341,8 @@ export class Dock {
 
 	/** The model, whose account it runs on, how much it thinks, and how full its context is. */
 	#model({ tones }: Paint, room: number): Line {
-		const { model, motion } = this.#look;
+		const { known, motion } = this.#look;
+		const model = known?.model;
 		if (!model) return [];
 		const { id, account, routed, thinking, share, isExperimental } = model;
 		const pieces: Piece[] = [

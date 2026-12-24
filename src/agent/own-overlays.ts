@@ -18,10 +18,16 @@ const OPENS_MS = 200;
 /** How often an overlay reads its list again, for changes its folder's events miss. */
 const REREAD_MS = 2000;
 
-/** Where Castro's sheets show: over the message box, with the foot below them. */
+/** Where Castro's sheets show: over the message box, with the foot below them, however many lines that has. */
 export const SHEET = {
 	overlay: true,
-	overlayOptions: { width: "100%" as const, anchor: "bottom-center" as const, margin: { bottom: 1 } },
+	overlayOptions: {
+		width: "100%" as const,
+		anchor: "bottom-center" as const,
+		get margin() {
+			return { bottom: look().footHeight };
+		},
+	},
 };
 
 type Sheet = Component & { dispose?(): void };

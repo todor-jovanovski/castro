@@ -2,7 +2,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
-import { pinnedNodeVersion } from "../../build/runtimes.ts";
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import { AGENT_READY, type CastroSandbox } from "../support/sandbox.ts";
@@ -51,7 +50,8 @@ describe("castro import", () => {
 		}
 
 		const agent = ".castro/agent";
-		const npm = `npm${packageFolderSuffix(nodeMajor(pinnedNodeVersion()))}`;
+		// The sandbox runs castro on the Node that runs the tests.
+		const npm = `npm${packageFolderSuffix(nodeMajor())}`;
 		expect(readJson(sandbox, `${agent}/${npm}/node_modules/castro-import-probe/package.json`).version).toBe("1.0.0");
 		expect(readJson(sandbox, `${agent}/settings.json`)).toMatchObject({
 			defaultThinkingLevel: "high",

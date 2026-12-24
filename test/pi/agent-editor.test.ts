@@ -333,7 +333,7 @@ describe("the agent and the editor", () => {
 			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
 			// What the steps found is shown once they are opened.
 			agent.write("\x0f");
-			await agent.waitForScreen("src/app.ts:1:", 10_000);
+			await agent.waitForScreen(/app\.ts:1: const first/, 10_000);
 			const links = agent
 				.output()
 				.split("\x1b]8;;")

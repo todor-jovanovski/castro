@@ -3,6 +3,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../../history/entries.ts";
 import type { ToolData, ToolResult } from "./pi-screen.ts";
 
 export interface StepWords {
@@ -15,6 +16,8 @@ export interface StepWords {
 	file?: { path: string; line?: number };
 	/** Where it looks, as the folder of a search. */
 	within?: { name: string; path?: string }[];
+	/** What the paths it finds are relative to, where that is not the session's folder. */
+	from?: string;
 	/** What came of it, once it is over. */
 	figure?: string;
 	/** `run` for a command, shown as one, and `change` for what changes a file, whose mark lasts. */
@@ -123,6 +126,11 @@ export function commandOutput(result: ToolResult | undefined, isOver: boolean): 
 	const details = result?.details as { fullOutputPath?: string } | undefined;
 	const all = outputOf(result);
 	const failure = isOver && result?.isError ? failureOf(all) : undefined;
+	const id = [BACKGROUND_STARTED, BACKGROUND_MOVED].flatMap((said) =>
+		all.startsWith(said) ? [/^\w+/.exec(all.slice(said.length))?.[0]] : [],
+	)[0];
+	if (id)
+		return { text: "", figure: `${all.startsWith(BACKGROUND_MOVED) ? "moved to" : "in"} the background as ${id}` };
 	const text = (failure?.output ?? all).replace(PI_NOTE, "").replace(/\s+$/, "");
 	const none = text === "(no output)";
 	return {
@@ -176,6 +184,7 @@ const WORDS: Record<string, Teller> = {
 			did: "Searched for",
 			target: string(args.pattern),
 			within: [...folderOf(args, cwd), ...(glob ? [{ name: glob }] : [])],
+			from: fileOf(args, cwd).file?.path,
 			figure: `${count(found, "match", "matches")}${isCut ? " and more" : ""}`,
 			kind: "look",
 		};
@@ -187,6 +196,7 @@ const WORDS: Record<string, Teller> = {
 			did: "Looked for",
 			target: string(args.pattern),
 			within: folderOf(args, cwd),
+			from: fileOf(args, cwd).file?.path,
 			figure: count(files, "file"),
 			kind: "look",
 		};
@@ -195,6 +205,7 @@ const WORDS: Record<string, Teller> = {
 		doing: "Listing",
 		did: "Listed",
 		...fileOf({ path: string(args.path) ?? "." }, cwd),
+		from: fileOf(args, cwd).file?.path,
 		figure: count(lines(output.replace(PI_NOTE, "")).length, "entry", "entries"),
 		kind: "look",
 	}),

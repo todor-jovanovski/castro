@@ -70,7 +70,12 @@ export class Facts {
 
 	/** Gathers everything anew the next time, as something changed. */
 	forget(): void {
-		this.#known = undefined;
+		if (this.#known) this.#known.at = Number.NEGATIVE_INFINITY;
+	}
+
+	/** What was gathered last, for the time between two sessions, when there is none to ask. */
+	get last(): SessionFacts | undefined {
+		return this.#known?.facts;
 	}
 
 	of(pi: ExtensionAPI, ctx: ExtensionContext, providers: number): SessionFacts {

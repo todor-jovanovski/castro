@@ -81,7 +81,7 @@ describe("background commands", () => {
 			agent.write("Run another\r");
 			await agent.waitForScreen("fg-before", 30_000);
 			agent.write(MOVE_TO_BACKGROUND);
-			await agent.waitForScreen("The user moved this command to the background as bg2", 10_000);
+			await agent.waitForScreen("moved to the background as bg2", 10_000);
 			await agent.waitForScreen("Moved it.");
 			await agent.waitForScreen("● bg2 exited with code 0", 30_000);
 			await agent.waitForScreen("The moved one finished.", 30_000);

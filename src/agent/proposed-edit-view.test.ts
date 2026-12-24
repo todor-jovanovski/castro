@@ -77,7 +77,7 @@ describe("a proposed edit", () => {
 
 	test("opens the edit in the editor, and shows it as you change it there", () => {
 		let edited = "one\n";
-		const { view, opened, screen } = dialog(() => edited);
+		const { view, opened, screen, choices } = dialog(() => edited);
 		view.handleInput("2");
 		expect(opened()).toBe(1);
 		view.say("Changed in the editor: accepting takes it as it is there", true);
@@ -85,6 +85,8 @@ describe("a proposed edit", () => {
 		expect(screen()).toMatch(/\+ +1 {2}two/);
 		expect(screen()).not.toMatch(/\+ +1 {2}one/);
 		expect(screen()).toContain("Changed in the editor: accepting takes it as it is there");
+		view.handleInput("\r");
+		expect(choices).toEqual([{ accept: true }]);
 	});
 
 	test("scrolls a change longer than it has room for, by its keys and the wheel", () => {
@@ -99,7 +101,7 @@ describe("a proposed edit", () => {
 		expect(screen()).toContain("line 40.");
 		view.handleMouse({ type: "wheel", wheelDelta: -3 } as Parameters<typeof view.handleMouse>[0]);
 		expect(screen()).not.toContain("line 40.");
-		expect(screen()).toContain("line 37.");
+		expect(screen()).toContain("line 36.");
 	});
 
 	test("keeps within its height with a note in a narrow pane", () => {

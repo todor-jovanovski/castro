@@ -2,7 +2,7 @@
 // takes pi's screen over as it starts and has Castro's parts draw it: the landing in place of pi's header, the page in
 // place of its conversation, the dock and the foot in place of its editor's frame and its footer. pi goes on doing
 // everything else, so what it holds is only read here, and what an extension draws itself is drawn as it is.
-import { basename, relative } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import {
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, getTerminalColorMode, TuiAltScreen, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { workspaceRoot } from "../../editor/workspace.ts";
+import { log } from "../../log.ts";
 import { fromText, type Line, type Row, run, textLines, toText } from "../../tui/ink.ts";
 import { keySign } from "../../tui/key-signs.ts";
 import { Motion } from "../../tui/motion.ts";
@@ -27,7 +28,7 @@ import { AssistantPart, StepPart } from "./parts.ts";
 import { boxOf, onPiScreen, type PiScreen, type ScreenPart } from "./pi-screen.ts";
 import { dressPiTheme, isSystemTheme, lookTheme, piTheme, tonesFor } from "./pi-theme.ts";
 import { selectionBegins, selectWords } from "./selection.ts";
-import { Facts, type ModelFacts } from "./session-facts.ts";
+import { Facts, type SessionFacts } from "./session-facts.ts";
 import { blocksOf, ThoughtClock } from "./thoughts.ts";
 
 /** The screen's lines that are not the page's while the box has one: the empty one above it, the box and the foot. */
@@ -43,11 +44,13 @@ export interface LookSession {
 	ctx: ExtensionContext;
 }
 
-/** The task whose plan stands at the box's edge, or the session's name. */
+/** The task whose plan stands at the box's edge, or else what the session is called. */
 export interface Plan {
 	name: string;
 	done: number;
 	total: number;
+	/** Whether it is only how the session began, rather than a task or a name you gave it. */
+	isTitle?: boolean;
 }
 
 export class Look {
@@ -61,6 +64,7 @@ export class Look {
 	readonly facts = new Facts();
 	readonly page: Page;
 	readonly dock: Dock;
+	/** What pi gives extensions for the session, which goes stale as pi leaves it. */
 	session: LookSession | undefined;
 	/** How many turns have ended, and whether the last one failed. */
 	turnsEnded = 0;
@@ -72,7 +76,10 @@ export class Look {
 	moveKey: string | undefined;
 	footFacts: () => Omit<FootFacts, "place"> = () => ({ waiting: 0, background: 0, lessons: 0 });
 	about: (() => About) | undefined;
-	readonly #link = linkerFor(new PathResolver(), () => [this.screen.sessionManager.getCwd()]);
+	readonly #paths = new PathResolver();
+	readonly #link = linkerFor(this.#paths, () => [this.screen.sessionManager.getCwd()]);
+	readonly #linkFrom = (path: string) =>
+		linkerFor(this.#paths, () => [this.screen.sessionManager.getCwd(), path, dirname(path)]);
 	#generation = 0;
 	#paint: { paint: Paint; colors: unknown; theme: unknown } | undefined;
 	#pressed: { column: number; row: number } | undefined;
@@ -81,6 +88,7 @@ export class Look {
 	#landingLines: string[] = [];
 	#footLines: string[] = [];
 	readonly #dressed = new WeakSet<object>();
+	readonly #failures = new Set<string>();
 
 	constructor(screen: PiScreen, isStill: boolean) {
 		this.screen = screen;
@@ -126,6 +134,7 @@ export class Look {
 			paint: this.paint,
 			motion: this.isRegular ? this.#stillMotion : this.motion,
 			link: this.#link,
+			linkFrom: this.#linkFrom,
 			key: this.key,
 			transform: (messageType, isStreaming, source) => (markdown, availableWidth) =>
 				screen.getMarkdownTransformers().reduce((text, transform) => {
@@ -140,6 +149,10 @@ export class Look {
 			showLinkUrls: showLinkUrls === true,
 			generation: this.#generation,
 		};
+	}
+
+	get footHeight(): number {
+		return Math.max(1, this.#footLines.length);
 	}
 
 	/** Whether the landing shows: before anything is said in a session you began yourself. */
@@ -180,11 +193,11 @@ export class Look {
 		return this.turnTime?.();
 	}
 
-	get model(): ModelFacts | undefined {
-		const { session, screen } = this;
-		return (
-			session && this.facts.of(session.pi, session.ctx, screen.footerDataProvider.getAvailableProviderCount()).model
-		);
+	/** What is known of the session, or between two of them, of the one before. */
+	get known(): SessionFacts | undefined {
+		const { session, screen, facts } = this;
+		if (!session) return facts.last;
+		return facts.of(session.pi, session.ctx, screen.footerDataProvider.getAvailableProviderCount());
 	}
 
 	/** How much of the lamp is in the message box: on the landing as much as has come there, and all of it after. */
@@ -198,8 +211,7 @@ export class Look {
 		const { rows } = screen.renderer.terminal;
 		const chat = screen.chatContainer.render(width).length;
 		const told = chat + screen.loadedResourcesContainer.render(width).length;
-		const foot = Math.max(1, this.#footLines.length);
-		const lines = Math.max(6, rows - (AROUND - 1) - foot - told);
+		const lines = Math.max(6, rows - (AROUND - 1) - this.footHeight - told);
 		const viewport = screen.transcriptScrollView?.viewportHeight ?? 0;
 		return {
 			width,
@@ -258,12 +270,28 @@ export class Look {
 		return textLines(rows, width, this.paint.mode);
 	}
 
+	#failed(error: Error): void {
+		const said = error.stack ?? error.message;
+		if (this.#failures.has(said)) return;
+		this.#failures.add(said);
+		log("look", `could not draw a part of the screen: ${said}`);
+	}
+
 	/** Takes the drawing of pi's containers. */
 	#take(): void {
 		const { screen } = this;
 		const draw = (part: ScreenPart, render: (width: number, own: (width: number) => string[]) => string[]) => {
 			const own = part.render.bind(part) as (width: number) => string[];
-			part.render = (width) => (this.#isKnown ? render(width, own) : []);
+			part.render = (width) => {
+				if (!this.#isKnown) return [];
+				try {
+					return render(width, own);
+				} catch (error) {
+					// What cannot be drawn in the look shows as pi draws it, rather than ending the agent.
+					this.#failed(error as Error);
+					return own(width);
+				}
+			};
 		};
 		draw(screen.headerContainer, (width, own) => {
 			if (screen.customHeader) return own(width);
@@ -337,7 +365,7 @@ export class Look {
 		};
 		draw(screen.footerContainer, (width, own) => {
 			if (screen.customFooter) return own(width);
-			if (!this.session) return [];
+			if (!this.known) return [];
 			const rows = footRows(this, { place: this.#place, ...this.footFacts() }, width);
 			this.#footLines = Look.#kept(this.#footLines, this.#lines(rows, width));
 			return this.#footLines;

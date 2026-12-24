@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../../history/entries.ts";
 import type { ToolData, ToolResult } from "./pi-screen.ts";
 import { commandOutput, outcomeOf, shownCommand, shownPath, wordsOf } from "./step-words.ts";
 
@@ -41,6 +42,13 @@ describe("what came of a command", () => {
 			details: { fullOutputPath: "/tmp/o.log" },
 		});
 		expect(commandOutput(cut, true)).toEqual({ text: "tail", figure: "tail", log: "/tmp/o.log" });
+	});
+
+	it("names the command it goes on as in the background", () => {
+		const started = result(`${BACKGROUND_STARTED}bg1; its end will reach you as a message.\nFull output: /tmp/o.log`);
+		expect(commandOutput(started, true)).toEqual({ text: "", figure: "in the background as bg1" });
+		const moved = result(`${BACKGROUND_MOVED}bg12, where it runs on; its end will reach you as a message.`);
+		expect(commandOutput(moved, true)).toEqual({ text: "", figure: "moved to the background as bg12" });
 	});
 });
 

@@ -15,6 +15,8 @@ export interface View {
 	motion: Motion;
 	/** Links file references to their files. */
 	link: Linker;
+	/** Links them also where they are relative to a folder, or to the one a file is in. */
+	linkFrom: (path: string) => Linker;
 	/** The key of one of pi's actions, as the signs on it. */
 	key: (action: string) => string;
 	/** Changes Markdown before it is drawn, as pi's and its extensions' transformers do. */

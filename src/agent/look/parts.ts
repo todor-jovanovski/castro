@@ -595,7 +595,9 @@ export class StepPart extends Part {
 				]),
 			};
 		}
-		return { lines: this.#output(view, output, false, false) };
+		// What a search found is named from the folder it was in.
+		const from = step.from === undefined ? view : { ...view, link: view.linkFrom(step.from) };
+		return { lines: this.#output(from, output, false, false) };
 	}
 
 	/** Why a step that is no command failed, as much of it as tells. */
