@@ -352,16 +352,16 @@ export class Dock {
 			...(thinking ? [{ line: [run(` · ${thinking}`, tones.muted)], rank: 3 }] : []),
 			...(isExperimental ? [{ line: [run(" · xp", tones.asks)], rank: 5 }] : []),
 		];
-		const full = share === undefined ? undefined : motion.glide("context", share, 600);
-		const says = full === undefined ? "? full" : `${Math.round(full * 100)}% full`;
-		pieces.push({
-			line: [run(" · ", tones.muted), run(says, full === undefined ? tones.muted : fuel(tones, full))],
-			rank: 0,
-		});
+		if (share !== undefined) {
+			const full = share === null ? undefined : motion.glide("context", share, 600);
+			const says = full === undefined ? "? full" : `${Math.round(full * 100)}% full`;
+			const ink = full === undefined ? tones.muted : fuel(tones, full);
+			pieces.push({ line: [run(" · ", tones.muted), run(says, ink)], rank: 0 });
+		}
 		const [kept] = fitting(pieces, [], room, 0);
 		const line = kept.flatMap((piece) => piece.line);
 		// The first piece that is left needs nothing before it.
-		return kept.length === 1 ? line.slice(1) : line;
+		return kept.length === 1 && share !== undefined ? line.slice(1) : line;
 	}
 
 	/** A dialog of pi's or of an extension's in the hollow: one that asks burns amber, any other has the edge of a list. */

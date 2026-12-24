@@ -118,6 +118,11 @@ export function sheetHeight(rows: number, least: number): number {
 	return Math.min(Math.max(least, Math.floor(rows * HEIGHT_SHARE)), rows - 2);
 }
 
+/** How many rows there are for what takes the message box's place, with a line of the page left above it. */
+export function roomOverPage(rows: number): number {
+	return Math.max(8, rows - look().footHeight - 2);
+}
+
 /** The colors a sheet draws in, as they are now. */
 export const sheetPaint = (): Paint => look().paint;
 

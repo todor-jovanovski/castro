@@ -12,6 +12,18 @@ import { mixed, type Paint } from "./tones.ts";
 /** From how wide the inside of the form is on, a sample stands beside the answers. */
 const BESIDE = 96;
 
+/** The rows of the form besides the question and its answers: its frame, and the air within it. */
+const AROUND = 4;
+
+/** What a page of the form shows. */
+interface Asked {
+	/** The question, which stays while what is below it scrolls. */
+	asks: Row[];
+	rows: Row[];
+	/** The rows of the answer you are on. */
+	chosen: { from: number; to: number };
+}
+
 export interface FormViewOptions {
 	questions: readonly Question[];
 	paint: () => Paint;
@@ -76,6 +88,10 @@ export class FormView implements Component, Focusable {
 	}
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		if (event.type === "wheel") {
+			this.handleInput((event.wheelDelta ?? 0) < 0 ? "\x1b[A" : "\x1b[B");
+			return { handled: true };
+		}
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const act = this.#rows[event.y]?.act;
 		if (!act) return undefined;
@@ -111,9 +127,13 @@ export class FormView implements Component, Focusable {
 		if (form.questions.length > 1)
 			names.push(run("  Send", form.reviewing ? tones.asks : tones.faint, { bold: form.reviewing }));
 
-		const { rows, chosen } = form.reviewing ? this.#review(tones, inner) : this.#question(tones, inner);
-		const most = Math.max(6, this.#options.height() - 4);
-		const body = [blank(), ...windowed(rows, chosen, most, tones), blank()];
+		const { asks, rows, chosen } = form.reviewing ? this.#review(tones, inner) : this.#question(tones, inner);
+		const most = Math.max(6, this.#options.height() - AROUND);
+		// The question stays as its answers scroll, though a long one may take no more than half of the room.
+		const half = Math.max(1, Math.floor(most / 2) - 1);
+		const said = asks.length > half ? [...asks.slice(0, half - 1), row([run("…", tones.muted)])] : asks;
+		const answers = windowed(rows, chosen, most - said.length - 1, tones);
+		const body = [blank(), ...said, blank(), ...answers, blank()];
 		const tall = Math.max(1, Math.round(motion.glide("form", body.length, 240, 1)));
 		const glow = ramp(mixed(tones.line, tones.asks, 0.45), tones.asks);
 		return hollow(width, {
@@ -150,9 +170,10 @@ export class FormView implements Component, Focusable {
 		];
 	}
 
-	#review(tones: Paint["tones"], inner: number): { rows: Row[]; chosen: { from: number; to: number } } {
+	#review(tones: Paint["tones"], inner: number): Asked {
 		const form = this.#form;
-		const rows: Row[] = [row([run("Send these answers?", tones.text, { bold: true })]), blank()];
+		const asks = [row([run("Send these answers?", tones.text, { bold: true })])];
+		const rows: Row[] = [];
 		const wide = Math.max(...form.questions.map((question) => question.name.length)) + 3;
 		const room = Math.max(10, inner - wide);
 		for (const answer of form.answers()) {
@@ -169,26 +190,23 @@ export class FormView implements Component, Focusable {
 		["Send", "Change an answer"].forEach((label, index) => {
 			rows.push(...choiceRows(context, { label }, index, form.row === index, () => form.take(index), "review"));
 		});
-		return { rows, chosen: { from, to: rows.length - 1 } };
+		return { asks, rows, chosen: { from, to: rows.length - 1 } };
 	}
 
-	#question(tones: Paint["tones"], inner: number): { rows: Row[]; chosen: { from: number; to: number } } {
+	#question(tones: Paint["tones"], inner: number): Asked {
 		const form = this.#form;
 		const question = form.question;
-		if (!question) return { rows: [], chosen: { from: 0, to: 0 } };
-		const rows: Row[] = [
-			...question.asks
-				.split("\n")
-				.flatMap((line, at) => wrapped([run(line, at === 0 ? tones.text : tones.soft, { bold: at === 0 })], inner))
-				.map((line) => row(line)),
-			blank(),
-		];
-		const first = rows.length;
+		if (!question) return { asks: [], rows: [], chosen: { from: 0, to: 0 } };
+		const asks = question.asks
+			.split("\n")
+			.flatMap((line, at) => wrapped([run(line, at === 0 ? tones.text : tones.soft, { bold: at === 0 })], inner))
+			.map((line) => row(line));
+		const rows: Row[] = [];
 		const hasSamples = question.options.some((option) => option.sample);
 		const isBeside = inner >= BESIDE && hasSamples;
 		const column = isBeside ? Math.floor(inner * 0.5) : inner;
 		const context = { tones, motion: this.#motion, room: column };
-		const chosen = { from: first, to: first };
+		const chosen = { from: 0, to: 0 };
 		const add = (index: number, drawn: Row[]) => {
 			if (form.row === index) [chosen.from, chosen.to] = [rows.length, rows.length + drawn.length - 1];
 			rows.push(...drawn);
@@ -240,23 +258,22 @@ export class FormView implements Component, Focusable {
 				`at:${form.at}`,
 			),
 		);
-		if (isBeside) this.#beside(rows, first, { column, inner }, question.options[form.row]?.sample, tones);
-		return { rows, chosen };
+		if (isBeside) this.#beside(rows, { column, inner }, question.options[form.row]?.sample, tones);
+		return { asks, rows, chosen };
 	}
 
 	/** What the answer you are on would look like, beside the answers. */
 	#beside(
 		rows: Row[],
-		first: number,
 		{ column, inner }: { column: number; inner: number },
 		sample: string | undefined,
 		tones: Paint["tones"],
 	): void {
 		const lines = sample ? this.#sample(sample, inner - column - 2) : [];
 		const fresh = this.#motion.settled(`sample:${this.#form.at}`, this.#form.row, 260);
-		while (rows.length < first + lines.length) rows.push(blank());
-		for (let at = first; at < rows.length; at++) {
-			const shown = (lines[at - first] ?? []).map((one) => ({
+		while (rows.length < lines.length) rows.push(blank());
+		for (let at = 0; at < rows.length; at++) {
+			const shown = (lines[at] ?? []).map((one) => ({
 				...one,
 				fg: mixed(tones.line, one.fg ?? tones.text, fresh),
 			}));

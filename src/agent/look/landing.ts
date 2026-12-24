@@ -171,14 +171,9 @@ export class Landing {
 			].slice(0, Math.max(1, room));
 		}
 		const hasBegun = tasks.length > 0 || recent.length > 0;
-		const greeting: Written[] = [
-			{
-				line: under([
-					run(`${time}${you ? `, ${you}` : ""}.`, tones.text, { bold: true }),
-					run(`  ${hasBegun ? "Where do we go on?" : "Where do we start?"}`, tones.muted),
-				]),
-			},
-		];
+		const hello = under([run(`${time}${you ? `, ${you}` : ""}.`, tones.text, { bold: true })]);
+		const asks = run(`  ${hasBegun ? "Where do we go on?" : "Where do we start?"}`, tones.muted);
+		const greeting: Written[] = [{ line: width([...hello, asks]) < wide ? [...hello, asks] : hello }];
 		const names = Math.min(NAME, Math.max(12, ...tasks.map((task) => task.name.length)) + 2);
 		const steps = Math.max(0, ...tasks.map((task) => squares(task.done, task.total).length)) + 2;
 		const listed = tasks.map((task, index): Written => {

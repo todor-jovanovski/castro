@@ -10,6 +10,8 @@ import { limitsModel, type Model, routedModel } from "../routed-model.ts";
 
 /** How long what was gathered holds. */
 const HOLDS_MS = 250;
+/** The provider of the model pi has while there is none to use. */
+const NO_PROVIDER = "unknown";
 
 export interface ModelFacts {
 	id: string;
@@ -18,8 +20,9 @@ export interface ModelFacts {
 	/** Under a virtual model, the one that answered last. */
 	routed?: string;
 	thinking?: string;
-	/** How full the context is, from 0 to 1, against the threshold it hands off at; unknown after a compaction. */
-	share?: number;
+	/** How full the context is, from 0 to 1, against the threshold it hands off at; null while pi cannot tell, as after
+	 * a compaction, and left out where there is no model. */
+	share?: number | null;
 	/** Whether pi's experimental features are on. */
 	isExperimental: boolean;
 }
@@ -87,13 +90,14 @@ export class Facts {
 	}
 
 	#gathered(pi: ExtensionAPI, ctx: ExtensionContext, providers: number, now: number): SessionFacts {
-		const { model } = ctx;
+		// pi has a model that stands for none, as before you log in anywhere.
+		const model = ctx.model?.provider === NO_PROVIDER ? undefined : ctx.model;
 		const limited = limitsModel(ctx);
 		const isSubscription = limited !== undefined && onSubscription(ctx, limited);
 		const usage = ctx.getContextUsage();
 		// While handoffs are automatic it measures against the threshold, so you see a handoff coming.
 		const limit = usage && (handoffLimit(usage.contextWindow) ?? usage.contextWindow);
-		const share = usage?.tokens === null || usage?.tokens === undefined || !limit ? undefined : usage.tokens / limit;
+		const share = typeof usage?.tokens === "number" && limit ? usage.tokens / limit : null;
 		const account = model && (accountNameOf(model.provider) ?? (providers > 1 ? model.provider : undefined));
 		const routed = routedModel(ctx)?.id;
 		const thinking = model?.reasoning ? pi.getThinkingLevel() : undefined;
@@ -105,7 +109,7 @@ export class Facts {
 				...(account ? { account } : {}),
 				...(routed ? { routed } : {}),
 				...(thinking ? { thinking: thinking === "off" ? "no thinking" : thinking } : {}),
-				...(share === undefined ? {} : { share }),
+				...(model ? { share } : {}),
 				isExperimental: process.env.PI_EXPERIMENTAL === "1",
 			},
 			...(cost > 0 ? { cost } : {}),

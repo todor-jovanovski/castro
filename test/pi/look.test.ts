@@ -6,6 +6,7 @@ import type { JsonObject } from "@earendil-works/pi-ai";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
 import { AGENT_READY, type CastroSandbox, STARTUP_MS } from "../support/sandbox.ts";
+import type { TerminalSession } from "../support/terminal.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
@@ -15,6 +16,14 @@ interface Entry {
 	customType?: string;
 	data?: { thoughts?: Record<string, number[][]> };
 	message?: { toolName?: string; content?: unknown };
+}
+
+/** Clicks the first place the screen shows a text at, as a terminal reports it. */
+function click(agent: TerminalSession, text: string): void {
+	const lines = agent.screen().split("\n");
+	const row = lines.findIndex((line) => line.includes(text));
+	const at = `${(lines[row] ?? "").indexOf(text) + 1};${row + 1}`;
+	agent.write(`\x1b[<0;${at}M\x1b[<0;${at}m`);
 }
 
 /** The entries of the sandbox's one session. */
@@ -62,7 +71,15 @@ describe("the agent's terminal UI", () => {
 			expect(opened).toMatch(/^ │ Looking around\n │ The folder may be empty\.\n ├╴[\d.]+s$/m);
 			agent.write(CTRL_T + CTRL_O);
 			await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);
-			agent.write(CTRL_O + CTRL_D);
+			agent.write(CTRL_O);
+			await agent.waitForScreen(/● \$ printf .* 2 lines\n\n/);
+			// A click opens what it is on, and only that.
+			click(agent, "$ printf");
+			const clicked = await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);
+			expect(clicked).not.toContain("The folder may be empty.");
+			click(agent, "Thought for");
+			await agent.waitForScreen("The folder may be empty.");
+			agent.write(CTRL_D);
 			await agent.waitForExit();
 
 			// What it took is kept in the session, by the message each thought is in.

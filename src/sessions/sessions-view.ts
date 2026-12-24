@@ -74,7 +74,8 @@ export interface SessionsViewOptions {
 
 const FLASH_MS = 1400;
 const APPEAR_MS = 500;
-/** From how much room on a row says what it does beside what it is. */
+/** How much room what a row is needs at least, and from how much on what it does stands beside that. */
+const ROOM_FOR_ONE = 18;
 const ROOM_FOR_BOTH = 40;
 
 /** What a row is, by which the selection stays on it as the list reorders. */
@@ -407,7 +408,10 @@ export class SessionsView implements Component {
 	#row(paint: Paint, key: string, lead: Line, what: string, about: string, facts: Line, width: number): Line {
 		const { accent, text, soft, faint } = paint.tones;
 		const isHere = key === this.#selected;
-		const room = Math.max(10, width - 2 - widthOf(lead) - widthOf(facts) - 2);
+		const roomBeside = (shown: Line) => width - 2 - widthOf(lead) - widthOf(shown) - 2;
+		// In a narrow pane what it is comes before all that is known of it, but for how long ago that was.
+		const shown = roomBeside(facts) < ROOM_FOR_ONE ? facts.slice(-1) : facts;
+		const room = Math.max(10, roomBeside(shown));
 		// Both get what they need where there is room, or half of it each; with little, what it is goes alone.
 		const both = about && room >= ROOM_FOR_BOTH;
 		const named = truncateToWidth(
@@ -418,7 +422,7 @@ export class SessionsView implements Component {
 		const line: Line = [isHere ? mark("❯ ", accent) : mark("  "), ...lead];
 		line.push(run(named, isHere ? text : soft, { bold: isHere }));
 		if (both) line.push(run(`  ${about}`, faint));
-		return spread(line, facts, width);
+		return spread(line, shown, width);
 	}
 
 	#sessionLine(paint: Paint, record: OpenSessionRecord, width: number, now: number): Line {

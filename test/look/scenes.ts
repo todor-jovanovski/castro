@@ -189,7 +189,7 @@ export const SCENES: Record<string, Scene> = {
 			await stage.shot("about");
 			await stage.press("ctrl+o");
 			await stage.send("Write down what is open.");
-			await stage.until("with two ideas", 20_000);
+			await stage.until(/two\s+ideas/, 20_000);
 			await stage.wait(1500);
 			await stage.shot("tasks");
 			await stage.send("/new");
@@ -317,7 +317,7 @@ export const SCENES: Record<string, Scene> = {
 		replies: [...TASKS, ...SLIDING],
 		play: async (stage) => {
 			await stage.send("Write down what is open.");
-			await stage.until("with two ideas", 20_000);
+			await stage.until(/two\s+ideas/, 20_000);
 			await stage.send("The limit counts calls by the clock. Let the minute slide.");
 			await stage.until("boundary with a test", 30_000);
 			await stage.wait(900);

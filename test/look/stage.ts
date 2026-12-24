@@ -223,7 +223,8 @@ export async function play(
 	const named = [name, ...(theme.name === "dusk" ? [] : [theme.name]), ...(size ? [cols] : [])];
 	const stage = new Stage(terminal, painter, theme, named.join("-"));
 	try {
-		await terminal.waitForScreen(AGENT_READY, STARTUP_MS);
+		// In a pane too narrow for how full the context is, the commands stand there.
+		await terminal.waitForScreen(new RegExp(`${AGENT_READY}|/ commands`), STARTUP_MS);
 		await scene.play(stage);
 	} catch (error) {
 		await stage.shot("failed");

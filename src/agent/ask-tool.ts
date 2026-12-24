@@ -8,7 +8,7 @@ import type { Answer, Question } from "../tui/form.ts";
 import { answerText, FormView } from "../tui/form-view.ts";
 import type { AskDetails } from "./look/ask-part.ts";
 import { highlighted, look } from "./look/look.ts";
-import { askWithComponent } from "./own-overlays.ts";
+import { askWithComponent, roomOverPage } from "./own-overlays.ts";
 
 const MOST_QUESTIONS = 4;
 const MOST_OPTIONS = 8;
@@ -83,7 +83,7 @@ function askInForm(
 					paint: () => look().paint,
 					isStill: look().isStill,
 					requestRender: () => tui.requestRender(),
-					height: () => tui.terminal.rows,
+					height: () => roomOverPage(tui.terminal.rows),
 					highlight: highlighted,
 					done: (answers) => {
 						signal?.removeEventListener("abort", leave);
