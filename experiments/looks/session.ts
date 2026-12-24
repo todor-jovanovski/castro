@@ -3,7 +3,7 @@
 import { type Answer, Form, type Question } from "./form.ts";
 
 export interface Diff {
-	kind: " " | "+" | "-" | "…";
+	kind: " " | "+" | "-";
 	number?: number;
 	text: string;
 }
@@ -160,7 +160,12 @@ export class Session {
 		const turn = this.turn;
 		this.#run++;
 		this.form = undefined;
-		for (const entry of turn.entries) if (entry.kind !== "end") entry.end ??= this.time;
+		for (const entry of turn.entries) {
+			if (entry.kind === "end" || entry.end !== undefined) continue;
+			entry.end = this.time;
+			// It never came to the rest of what it was about to write.
+			if (entry.kind === "thought" || entry.kind === "say") entry.text = entry.text.slice(0, entry.shown);
+		}
 		new Director(this, turn, this.#run).end(true);
 	}
 
