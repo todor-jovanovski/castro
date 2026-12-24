@@ -39,7 +39,7 @@ const askParameters = Type.Object({
 });
 
 /** What the agent is told of your answers. */
-export function answersText(questions: readonly Question[], answers: readonly Answer[]): string {
+function answersText(questions: readonly Question[], answers: readonly Answer[]): string {
 	return answers
 		.map((answer, index) => {
 			const { asks } = questions[index] as Question;

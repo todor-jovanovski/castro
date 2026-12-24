@@ -11,9 +11,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
 import { type Line, mark, run } from "../tui/ink.ts";
-import { ago } from "../tui/meters.ts";
 import { Motion } from "../tui/motion.ts";
 import { Asker, listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
 import type { Paint } from "../tui/tones.ts";
 import { asTaskName, goal, isStale, progress, type Task } from "./tasks.ts";
 

@@ -13,6 +13,8 @@ export interface StepWords {
 	target?: string;
 	/** The file the target names, and the line in it. */
 	file?: { path: string; line?: number };
+	/** Where it looks, as the folder of a search. */
+	within?: { name: string; path?: string }[];
 	/** What came of it, once it is over. */
 	figure?: string;
 	/** `run` for a command, shown as one, and `change` for what changes a file, whose mark lasts. */
@@ -47,6 +49,12 @@ function fileOf(args: Args, cwd: string, line?: number): Pick<StepWords, "target
 	if (!path) return {};
 	const full = path.startsWith("~/") ? resolve(homedir(), path.slice(2)) : resolve(cwd, path.replace(/^@/, ""));
 	return { target: shownPath(full, cwd), file: { path: full, ...(line ? { line } : {}) } };
+}
+
+/** The folder a search is in, where it is not the session's own. */
+function folderOf(args: Args, cwd: string): { name: string; path: string }[] {
+	const { target: name = ".", file } = fileOf(args, cwd);
+	return file && name !== "." ? [{ name, path: file.path }] : [];
 }
 
 /** The lines a read asked for, as :12-40. */
@@ -160,27 +168,25 @@ const WORDS: Record<string, Teller> = {
 		};
 	},
 	grep: (args, { cwd, output, result }) => {
-		const pattern = string(args.pattern);
-		const where = [string(args.path) && shownPath(args.path as string, cwd), string(args.glob)].filter(
-			(each) => each && each !== ".",
-		);
+		const glob = string(args.glob);
 		const found = lines(output.replace(PI_NOTE, "")).filter((line) => /^.+?:\d+:/.test(line)).length;
 		const isCut = (result?.details as { matchLimitReached?: number })?.matchLimitReached;
 		return {
 			doing: "Searching for",
 			did: "Searched for",
-			target: pattern && `${pattern}${where.length > 0 ? ` in ${where.join(", ")}` : ""}`,
+			target: string(args.pattern),
+			within: [...folderOf(args, cwd), ...(glob ? [{ name: glob }] : [])],
 			figure: `${count(found, "match", "matches")}${isCut ? " and more" : ""}`,
 			kind: "look",
 		};
 	},
 	find: (args, { cwd, output }) => {
-		const where = string(args.path) && shownPath(args.path as string, cwd);
 		const files = /^No files found/.test(output.trim()) ? 0 : lines(output.replace(PI_NOTE, "")).length;
 		return {
 			doing: "Looking for",
 			did: "Looked for",
-			target: string(args.pattern) && `${args.pattern}${where && where !== "." ? ` in ${where}` : ""}`,
+			target: string(args.pattern),
+			within: folderOf(args, cwd),
 			figure: count(files, "file"),
 			kind: "look",
 		};

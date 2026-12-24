@@ -9,7 +9,7 @@ import { describe, expect } from "vitest";
 import { EditorConnection } from "../../src/editor/rpc.ts";
 import { liveEditorServers } from "../../src/editor/server.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { seedSearchTools } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import { castroPackage, install, test } from "./installed.ts";
@@ -65,7 +65,7 @@ describe("the agent and the editor", () => {
 			await editor.waitForScreen("const second", 30_000);
 			agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 			// The status line shows where the next message points.
-			await agent.waitForScreen("editor: src/app.ts:2", 30_000);
+			await agent.waitForScreen("src/app.ts:2", 30_000);
 
 			agent.write("Explain this\r");
 			await agent.waitForScreen("First reply.", 30_000);
@@ -79,7 +79,7 @@ describe("the agent and the editor", () => {
 			).toBe('Explain this\n\nEditor: src/app.ts:2:7 on "second"');
 
 			agent.write(TOGGLE_UNFOCUSED);
-			await agent.waitForScreen("editor: unfocused");
+			await agent.waitForScreen("unfocused");
 			agent.write("Something else\r");
 			await agent.waitForScreen("Second reply.", 30_000);
 			agent.write("And more\r");
@@ -188,11 +188,11 @@ describe("the agent and the editor", () => {
 		const castro = join(sandbox.home, ".local", "bin", "castro");
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Change it\r");
 			await agent.waitForScreen("Changed it.", 30_000);
 			agent.write("/review\r");
-			await agent.waitForScreen("last turn: Change it", 30_000);
+			await agent.waitForScreen("Last turn: Change it", 30_000);
 			agent.write("\r");
 			await agent.waitForScreen("Opened it in this workspace's editor", 60_000);
 			const [server] = liveEditorServers(sandbox.home);
@@ -234,7 +234,7 @@ describe("the agent and the editor", () => {
 		const agent = TerminalSession.start(castro, model.args, { cwd: sandbox.cwd, env: { ...env, ...model.env } });
 		let editor: EditorConnection | undefined;
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("/ask on\r");
 			await agent.waitForScreen("Ask before editing is on");
 			agent.write("Shorten it\r");
@@ -328,9 +328,12 @@ describe("the agent and the editor", () => {
 			env: { ...model.env, TERM_PROGRAM: "herdr" },
 		});
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Look\r");
 			await agent.waitForScreen("but not src/gone.ts:3", 30_000);
+			// What the steps found is shown once they are opened.
+			agent.write("\x0f");
+			await agent.waitForScreen("src/app.ts:1:", 10_000);
 			const links = agent
 				.output()
 				.split("\x1b]8;;")
@@ -340,7 +343,7 @@ describe("the agent and the editor", () => {
 				);
 			const file = pathToFileURL(join(sandbox.cwd, "src", "app.ts")).href.replace(/^file:/, "castro:");
 			const screen = agent.screen();
-			// read's header at the line it starts at, grep's folder and the line it found, edit's header at its change,
+			// The file read at the line it starts at, grep's folder and the line it found, the file edited at its change,
 			// and the text's references.
 			expect(links, screen).toContain(`${file}#L3`);
 			expect(links, screen).toContain(pathToFileURL(join(sandbox.cwd, "src")).href.replace(/^file:/, "castro:"));

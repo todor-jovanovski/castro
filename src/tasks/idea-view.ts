@@ -9,9 +9,9 @@ import {
 	type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
-import { ago } from "../tui/meters.ts";
 import { Motion } from "../tui/motion.ts";
 import { Asker, listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
 import type { Paint } from "../tui/tones.ts";
 import type { Idea } from "./ideas.ts";
 import type { ActionDone } from "./task-view.ts";

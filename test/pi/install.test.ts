@@ -20,7 +20,7 @@ import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-se
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import { test } from "./fixtures.ts";
@@ -134,7 +134,7 @@ describe.concurrent("castro update --from", { timeout: 2 * INSTALL_MS + 120_000 
 			env: { ...sandbox.env, ...env, ...model.env },
 		});
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Hi\r");
 			await agent.waitForScreen("Hello there.", 30_000);
 			const [before] = openSessions(sandbox.home);
@@ -154,7 +154,7 @@ describe.concurrent("castro update --from", { timeout: 2 * INSTALL_MS + 120_000 
 			}, "the agent restarting on the other build");
 			expect(after?.pid).toBe(before?.pid);
 			expect(after?.session.id).toBe(before?.session.id);
-			await agent.waitForScreen(`castro ${build}.other`, 30_000);
+			await agent.waitForScreen(`Restarted on Castro ${build}.other, from ${build}`, 30_000);
 			await agent.waitForScreen("Hello there.");
 			expect(agent.screen()).not.toContain("is now the current version");
 

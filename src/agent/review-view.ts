@@ -11,8 +11,8 @@ import {
 } from "@earendil-works/pi-tui";
 import type { TurnRecord } from "../checkpoints/checkpoints.ts";
 import { type KeyHint, Sheet } from "../tui/hollow.ts";
-import { ago } from "../tui/meters.ts";
 import { listRow, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
 import type { Paint } from "../tui/tones.ts";
 
 /** What a review can show. */

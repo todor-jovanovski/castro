@@ -11,7 +11,7 @@ import { ASK_GUIDELINE } from "../../src/agent/ask-before-editing.ts";
 import { settingsFile } from "../../src/settings.ts";
 import { ideasDir } from "../../src/tasks/ideas.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
@@ -118,16 +118,14 @@ describe("handoffs", () => {
 			env: { ...model.env, CASTRO_TEST_PROBE: "system-prompt", CASTRO_TEST_RESULTS: results },
 		});
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
-			// While handoffs are automatic, the meter measures against the threshold, at most 3/4 of the model's window.
-			await agent.waitForScreen(/\/96k/, 10_000);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Build the login form\r");
 			await agent.waitForScreen("Wrote the form.", 30_000);
 			// Switches the continued session keeps, as it goes on with the same work.
 			agent.write("/ask on\r");
 			await agent.waitForScreen("Ask before editing is on");
 			agent.write(TOGGLE_UNFOCUSED);
-			await agent.waitForScreen("editor: unfocused");
+			await agent.waitForScreen("unfocused");
 			agent.write("/handoff the validation\r");
 			await agent.waitForScreen("handed off as you asked", 30_000);
 			const screen = agent.screen();
@@ -137,7 +135,7 @@ describe("handoffs", () => {
 			agent.write("Carry on\r");
 			await agent.waitForScreen("Carrying on with the validation.", 30_000);
 			expect(agent.screen()).toContain("ask before editing");
-			expect(agent.screen()).toContain("editor: unfocused");
+			expect(agent.screen()).toContain("unfocused");
 
 			const [first, continued] = sessions(sandbox);
 			expect(first && continued).toBeTruthy();
@@ -184,7 +182,7 @@ describe("handoffs", () => {
 		try {
 			// The long message pushes the handoff's line off the screen, so the session files and the meter tell.
 			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
-			await agent.waitForScreen(/ctx .* \d(\.\d)?k\/40k/, 30_000);
+			await agent.waitForScreen(/ \d{1,2}% full/, 30_000);
 			const [, continued] = sessions(sandbox);
 			if (!continued) throw new Error("no continued session");
 			const handoff = continued.entries.find((entry) => entry.customType === "castro-handoff") as
@@ -224,7 +222,7 @@ describe("handoffs", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Hello\r");
 			await agent.waitForScreen("Hi.", 30_000);
 			agent.write("/handoff\r");
@@ -286,8 +284,8 @@ describe("the finishing dialog", () => {
 		try {
 			// The handoff reads the prompt cache while it is warm, before the dialog waits for you, which needs no model.
 			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
-			await agent.waitForScreen("castro finish login", 30_000);
-			await agent.waitForScreen("[x] branch feat/login", 30_000);
+			await agent.waitForScreen("╭─ Finish login", 30_000);
+			await agent.waitForScreen("● branch feat/login", 30_000);
 			agent.write("\r");
 			await agent.waitForScreen("Deleted the branch feat/login", 30_000);
 			expect(hasBranch(sandbox, "feat/login")).toBe(false);
@@ -328,17 +326,17 @@ describe("the finishing dialog", () => {
 		try {
 			await agent.waitForScreen("Created the task login for this session", STARTUP_MS);
 			agent.write("Ship it\r");
-			await agent.waitForScreen("castro finish login", 30_000);
-			await agent.waitForScreen("[x] branch feat/login", 30_000);
+			await agent.waitForScreen("╭─ Finish login", 30_000);
+			await agent.waitForScreen("● branch feat/login", 30_000);
 			agent.write(" ");
-			await agent.waitForScreen("[ ] branch feat/login", 10_000);
+			await agent.waitForScreen("○ branch feat/login", 10_000);
 			writeFileSync(go, "");
 			await eventually(() => sessionFiles(sandbox).length === 2, "the continued session", 60_000);
 			// The dialog closed as the handoff began, so this is the one the continued session opened again.
-			await agent.waitForScreen("[ ] branch feat/login", 30_000);
+			await agent.waitForScreen("○ branch feat/login", 30_000);
 			agent.write("\r");
 			await agent.waitForScreen("Finished login", 30_000);
-			expect(agent.screen()).not.toContain("castro finish login");
+			expect(agent.screen()).not.toContain("╭─ Finish login");
 			expect(hasBranch(sandbox, "feat/login")).toBe(true);
 			agent.write("\x04");
 			await agent.waitForExit();
@@ -363,7 +361,7 @@ describe("a handoff's background commands", () => {
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Start the build\r");
 			await agent.waitForScreen("Started the build.", 30_000);
 			agent.write("/handoff\r");
@@ -416,10 +414,13 @@ describe("briefings", () => {
 		const briefedSession = sessions(sandbox).at(-1);
 		expect(briefedSession?.entries.some((entry) => entry.customType === "castro-briefing")).toBe(true);
 
-		// It shows folded atop a new session's transcript.
+		// The landing shows what it tells of, and it stands folded atop the transcript once that begins.
 		const agent = sandbox.startTerminal(second.args, { env: second.env });
 		try {
-			await agent.waitForScreen("◆ briefing 1 open task · 1 recent session · 1 open idea", 30_000);
+			await agent.waitForScreen(/◇ notes .*Write the release notes/, 30_000);
+			await agent.waitForScreen(/just now +What now\?/, 10_000);
+			agent.write("And now?\r");
+			await agent.waitForScreen("◇ Briefing  1 open task · 1 recent session · 1 open idea", 30_000);
 			agent.write("\x04");
 			await agent.waitForExit();
 		} finally {

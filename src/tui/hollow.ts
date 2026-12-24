@@ -71,7 +71,7 @@ export function hints(tones: Tones, keys: readonly KeyHint[]): Line {
 }
 
 /** Key hints on as many lines as the width needs, breaking only between keys. */
-export function hintLines(tones: Tones, keys: readonly KeyHint[], most: number): Line[] {
+function hintLines(tones: Tones, keys: readonly KeyHint[], most: number): Line[] {
 	const lines: KeyHint[][] = [];
 	for (const key of keys) {
 		const last = lines.at(-1);

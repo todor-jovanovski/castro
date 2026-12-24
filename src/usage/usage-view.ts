@@ -12,9 +12,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { Sheet } from "../tui/hollow.ts";
 import { type Line, run } from "../tui/ink.ts";
-import { ago, resetText } from "../tui/meters.ts";
 import { breath, Motion } from "../tui/motion.ts";
 import { twoEnds } from "../tui/overlay-parts.ts";
+import { ago, resetText } from "../tui/times.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
 import { meterLines } from "../tui/usage-meters.ts";
 import { isLimited, type ProviderLimits } from "./limit-windows.ts";

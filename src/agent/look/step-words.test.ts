@@ -9,8 +9,8 @@ const result = (text: string, more: Partial<ToolResult> = {}): ToolResult => ({
 
 function said(toolName: string, args: Record<string, unknown>, output = "", more: Partial<ToolResult> = {}) {
 	const tool = { toolName, args, cwd: "/p/shop", isPartial: false, result: result(output, more) };
-	const { did, target, figure } = wordsOf(tool as ToolData);
-	return [did, target, figure].filter(Boolean).join(" | ");
+	const { did, target, within = [], figure } = wordsOf(tool as ToolData);
+	return [did, target, ...within.map(({ name }) => `in ${name}`), figure].filter(Boolean).join(" | ");
 }
 
 describe("what came of a command", () => {
@@ -56,7 +56,7 @@ describe("what a step is called", () => {
 	it("names what pi's and Castro's tools did, to what, and what came of it", () => {
 		expect(said("read", { path: "src/a.ts", offset: 5, limit: 3 }, "a\nb\nc")).toBe("Read | src/a.ts:5-7 | 3 lines");
 		expect(said("grep", { pattern: "seen", path: "src" }, "src/a.ts:3: seen\nsrc/a.ts-4- x")).toBe(
-			"Searched for | seen in src | 1 match",
+			"Searched for | seen | in src | 1 match",
 		);
 		expect(said("find", { pattern: "*.ts" }, "No files found matching pattern")).toBe("Looked for | *.ts | 0 files");
 		expect(said("diagnostics", { paths: ["a.ts"] }, "", { details: { files: [{ diagnostics: [] }] } })).toBe(

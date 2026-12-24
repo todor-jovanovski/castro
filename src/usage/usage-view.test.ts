@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { plainLines } from "../../test/support/framed.ts";
-import { resetText } from "../tui/meters.ts";
+import { resetText } from "../tui/times.ts";
 import { Paint, tonesOf } from "../tui/tones.ts";
 import { SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "./limit-windows.ts";
 import { type UsageEntry, UsageView, usageLines } from "./usage-view.ts";

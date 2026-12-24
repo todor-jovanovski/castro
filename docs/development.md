@@ -12,6 +12,15 @@ What working on Castro itself teaches that its code and its errors do not say.
   nvim-dap reports through `vim.notify`, which `:messages` does not always show.
   An adapter that exits at once shows there as "command ... of adapter ... exited with 1"; run that command by hand to see why.
 
+## The terminal UI
+
+- `npm run look` builds castro and takes pictures of its terminal UI into `.build/look`, each scene of `test/look/scenes.ts` played by the built castro with a model that answers from a script: `npm run look -- turn ask --theme all --size 64x24`, with `--list` for the scenes.
+  Look at the pictures before and after a change; an agent can read them.
+  They need Chrome, which draws them, and use Casterm's font where its checkout is beside this one.
+- The look relies on parts of pi that its types keep to themselves, named in `src/agent/look/pi-screen.ts` ([ADR-0028](adr/0028-castro-draws-the-agents-screen-over-an-unforked-pi.md)); when `pi-screen.test.ts` fails after an upgrade of pi, read what changed there before mending the test.
+- A part of the page is drawn again only when its `key` changes or something in it asked for another frame, so what a part shows has to be in its key.
+- `Motion.keep`, `flow` and `breathe` ask for one more frame each, so whatever moves asks again as it is drawn, and nothing has to be stopped.
+
 ## Phones
 
 - Android experiments and tests run on a throwaway emulator, made and deleted for them, never on yours, with the SDK's `cmdline-tools/<version>/bin` and `emulator` on the `PATH`:

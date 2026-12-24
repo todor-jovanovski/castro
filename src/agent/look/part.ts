@@ -79,7 +79,7 @@ export abstract class Part {
 }
 
 /** What the gutter before the words takes. */
-export const GUTTER = 3;
+const GUTTER = 3;
 
 export const marked = (sign: Line, line: Line): Line => [
 	mark(" "),

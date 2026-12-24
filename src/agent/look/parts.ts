@@ -60,6 +60,8 @@ const FILE_LINES = 5;
 const LIVE_LINES = 4;
 const FAILED_LINES = 6;
 const SHELL_LINES = 20;
+/** What pi's tools fail with where you stopped them. */
+const STOPPED = /^\s*(?:Operation|Command) aborted\s*$/;
 
 const highlight = (code: string, lang: string | undefined) => highlightCode(code, lang);
 
@@ -425,7 +427,8 @@ export class StepPart extends Part {
 		const isUndone = !isLive && tool.result?.isError === true;
 		// An edit you rejected did not fail: it is as you had it.
 		const rejected = isUndone && step.kind === "change" ? rejectedWith(outputOf(tool.result)) : undefined;
-		const isFailed = isUndone && rejected === undefined;
+		const isStopped = isUndone && step.kind !== "run" && STOPPED.test(outputOf(tool.result));
+		const isFailed = isUndone && rejected === undefined && !isStopped;
 		const isChange = step.kind === "change";
 		const isRun = step.kind === "run";
 		const command = isRun ? commandOutput(tool.result, !isLive) : undefined;
@@ -450,7 +453,15 @@ export class StepPart extends Part {
 			if (added || !removed) head.push(run(`  +${added}`, tones.done));
 			if (removed) head.push(run(`${added ? " " : "  "}−${removed}`, tones.failed));
 		}
-		const figure = isRun ? command?.figure : isFailed ? "failed" : isUndone ? "you rejected it" : step.figure;
+		const figure = isRun
+			? command?.figure
+			: isFailed
+				? "failed"
+				: isStopped
+					? "stopped"
+					: isUndone
+						? "you rejected it"
+						: step.figure;
 		if (!isLive && figure) head.push(run(`  ${plain(figure)}`, isFailed ? tones.failed : tones.faint));
 		if (!isLive && isRun && took > 900) head.push(run(`  ${lasted(took)}`, tones.faint));
 
@@ -461,8 +472,9 @@ export class StepPart extends Part {
 				: isChange && !isUndone
 					? ramp(mixed(tones.line, tones.done, 0.6), tones.line)
 					: ramp(tones.faint, tones.line);
-		const { lines, isBeside } =
-			rejected === undefined
+		const { lines, isBeside } = isStopped
+			? { lines: [] }
+			: rejected === undefined
 				? this.#body(view, step, command, falls, isFailed)
 				: { lines: rejected ? wrapped([run(`“${plain(rejected)}”`, tones.accent)], measure(view.width) - 1) : [] };
 		const body = lines.map((line): Line => [mark(" "), ...line]);
@@ -492,11 +504,19 @@ export class StepPart extends Part {
 				...(more > 0 && !this.#tool.expanded ? [run(`  and ${many(more, "more line")}`, tones.faint)] : []),
 			];
 		}
-		if (isLive) return shimmering(`${step.doing}${target ? ` ${target}` : " …"}`, now, tones.soft, tones.text);
+		const within = step.within ?? [];
+		if (isLive) {
+			const where = within.length > 0 ? ` in ${within.map(({ name }) => name).join(", ")}` : "";
+			return shimmering(`${step.doing}${target ? ` ${target}${where}` : " …"}`, now, tones.soft, tones.text);
+		}
 		const named = run(target, isChange ? tones.text : tones.soft);
 		return [
 			run(`${isUndone ? step.doing : step.did}${target ? " " : ""}`, tones.muted),
 			...(target ? [step.file ? linkedTo(named, step.file.path, step.file.line) : named] : []),
+			...within.flatMap(({ name, path }, at) => {
+				const place = run(plain(name), tones.soft);
+				return [run(at === 0 ? " in " : ", ", tones.muted), path ? linkedTo(place, path) : place];
+			}),
 		];
 	}
 

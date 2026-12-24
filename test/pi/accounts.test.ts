@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { settingsFile } from "../../src/settings.ts";
-import { STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { addLogin, answers, sessions } from "./account-sessions.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
@@ -65,7 +65,7 @@ describe("accounts", () => {
 		const model = scriptedModel(sandbox, [{ text: "From the work key." }, { text: "Still the work key." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("/login castro-test\r");
 			await agent.waitForScreen("You have an account at Castro test");
 			agent.write("\x1b[B\r");
@@ -106,11 +106,11 @@ describe("accounts", () => {
 		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("/login\r");
 			await agent.waitForScreen("Where you have an account");
 			agent.write("castro-test");
-			await agent.waitForScreen("→ Castro test");
+			await agent.waitForScreen("❯ Castro test");
 			agent.write("\r");
 			await agent.waitForScreen("You have an account at Castro test");
 			agent.write("\x1b[B\r");
@@ -137,7 +137,7 @@ describe("accounts", () => {
 
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
-			await agent.waitForScreen("ctx", STARTUP_MS);
+			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("/account\r");
 			await agent.waitForScreen("castro-test-2: Castro test, API key, in default");
 			agent.write("\x1b[B\r");
@@ -177,19 +177,19 @@ describe("accounts", () => {
 		const agent = sandbox.startTerminal([...model.args], { env: model.env });
 		try {
 			// The status line names the session's account beside its model.
-			await agent.waitForScreen("castro-test scripted", 30_000);
+			await agent.waitForScreen("scripted castro-test", 30_000);
 			agent.write("Hello\r");
 			await agent.waitForScreen("From the personal key.", 30_000);
 			// The session's model on its account first, and on the other account one key down.
 			agent.write("/model\r");
 			await agent.waitForScreen("Models of the accounts the default list names");
-			await agent.waitForScreen(/→ ✓ scripted .* castro-test +Castro test API key/);
-			await agent.waitForScreen(/ {4}scripted .* castro-test-2 +Castro test API key/);
+			await agent.waitForScreen(/❯ scripted .* castro-test +Castro test API key +this session's/);
+			await agent.waitForScreen(/ {2}scripted .* castro-test-2 +Castro test API key/);
 			agent.write("\x1b[B\r");
-			await agent.waitForScreen("castro-test-2 scripted");
+			await agent.waitForScreen("scripted castro-test-2");
 			// /model with a model's exact name takes it without the picker.
 			agent.write("/model castro-test/scripted\r");
-			await agent.waitForScreen("castro-test scripted");
+			await agent.waitForScreen("scripted castro-test");
 			agent.write("Hello again\r");
 			await agent.waitForScreen("Still the personal key.", 30_000);
 			// Chosen with pi's model key while the agent works, the other account takes over as the turn ends.
@@ -229,7 +229,7 @@ describe("accounts", () => {
 			await agent.waitForScreen("Read it.", 30_000);
 			agent.write("/model castro-test-2/scripted\r");
 			// The long message pushes the handoff's line off the screen, so the status line and the session files tell.
-			await agent.waitForScreen("castro-test-2 scripted", 30_000);
+			await agent.waitForScreen("scripted castro-test-2", 30_000);
 			expect(sessions(sandbox.agentDir)).toHaveLength(2);
 			agent.write("Go on\r");
 			await agent.waitForScreen("On the work key.", 30_000);

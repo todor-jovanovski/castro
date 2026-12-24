@@ -3,8 +3,8 @@
 import { elapsedShare, type LimitWindow, windowAt } from "../usage/limit-windows.ts";
 import { type Line, run, toText } from "./ink.ts";
 import { bar } from "./light.ts";
-import { resetText } from "./meters.ts";
 import type { Motion } from "./motion.ts";
+import { resetText } from "./times.ts";
 import { fuel, type Paint } from "./tones.ts";
 
 export interface MeterOptions {

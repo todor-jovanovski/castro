@@ -21,9 +21,9 @@ import {
 import { asTaskName, goal, type Task, taskLabel } from "../tasks/tasks.ts";
 import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
 import { cut, type Line, mark, run, spread, toText, width as widthOf } from "../tui/ink.ts";
-import { ago } from "../tui/meters.ts";
 import { breath, Motion } from "../tui/motion.ts";
 import { fieldOf, Notes, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
 import { mixed, type Paint } from "../tui/tones.ts";
 import { meterLines } from "../tui/usage-meters.ts";
 import type { ProviderLimits } from "../usage/limit-windows.ts";

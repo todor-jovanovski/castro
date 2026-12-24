@@ -31,7 +31,7 @@ export function answerText({ picked, own }: Pick<Answer, "picked" | "own">): str
 }
 
 /** A sample's lines, and its language where it is given in a fence. */
-export function sampleOf(sample: string): { code: string; lang: string | undefined } {
+function sampleOf(sample: string): { code: string; lang: string | undefined } {
 	const fenced = /^\s*(?:```|~~~)(\S*)[^\n]*\n([\s\S]*?)\n?(?:```|~~~)?\s*$/.exec(sample);
 	return fenced
 		? { code: fenced[2] ?? "", lang: fenced[1] || undefined }

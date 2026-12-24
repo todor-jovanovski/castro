@@ -1,5 +1,4 @@
-// Figures as Castro's terminal UI writes them: when a limit window begins anew, counts of tokens, and how long ago
-// something was.
+// Times as Castro's terminal UI writes them: when a limit window begins anew, and how long ago something was.
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -17,15 +16,6 @@ export function resetText(resetsAt: number, now: number): string {
 	const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 	if (left < 6 * DAY) return `${date.toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
 	return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${time}`;
-}
-
-/** A count of tokens, as pi's footer writes them: 950, 1.2k, 34k, 1.2M. */
-export function tokens(count: number): string {
-	if (count < 1000) return String(count);
-	if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
-	if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
-	if (count < 10_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-	return `${Math.round(count / 1_000_000)}M`;
 }
 
 /** How long ago a time was, briefly: 12s, 4m, 2h, 3d. */

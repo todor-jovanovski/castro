@@ -76,7 +76,7 @@ export function worthRenewing(state: { tokens: number; idleThreshold: number; th
 	return state.tokens >= Math.min(state.idleThreshold, state.threshold);
 }
 
-/** Tokens as the footer shows them: 312k. */
+/** Tokens as a handoff tells of them: 312k. */
 export function tokensText(tokens: number): string {
 	return tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens);
 }

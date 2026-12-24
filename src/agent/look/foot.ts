@@ -3,7 +3,7 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { between, cut, type Line, mark, type Piece, type Row, raw, row, run } from "../../tui/ink.ts";
 import { bar, ramp } from "../../tui/light.ts";
-import { resetText } from "../../tui/meters.ts";
+import { resetText } from "../../tui/times.ts";
 import { fuel } from "../../tui/tones.ts";
 import { elapsedShare, type LimitWindow } from "../../usage/limit-windows.ts";
 import { ASK_STATUS, EDITOR_STATUS } from "../statuses.ts";

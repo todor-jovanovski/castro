@@ -165,7 +165,7 @@ function ended(ctx?: ExtensionContext): void {
 	if (ctx) askWaiting(ctx);
 }
 
-/** The threshold the footer's context meter measures against, while handoffs are automatic. */
+/** The threshold the message box measures the context against, while handoffs are automatic. */
 export function handoffLimit(contextWindow: number | undefined): number | undefined {
 	const { automatic, threshold } = shared.settings.handoff;
 	return automatic ? effectiveThreshold(threshold, contextWindow) : undefined;

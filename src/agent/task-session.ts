@@ -319,7 +319,7 @@ class TaskSession {
 		this.#publish();
 	}
 
-	/** Has the footer, herdr and the orchestrator show the session's task. */
+	/** Has the message box, herdr and the orchestrator show the session's task. */
 	#publish(): void {
 		const task = this.current();
 		setSessionTask(

@@ -26,7 +26,7 @@ export function ramp(from: Color, to: Color): Ramp {
 }
 
 /** Text whose letters each take a color of their own, joined where they are the same. */
-export function lettered(text: string, colorAt: (index: number) => Color, more: Omit<Run, "t" | "fg"> = {}): Line {
+function lettered(text: string, colorAt: (index: number) => Color, more: Omit<Run, "t" | "fg"> = {}): Line {
 	const line: Line = [];
 	[...text].forEach((letter, index) => {
 		const fg = colorAt(index);
@@ -84,7 +84,7 @@ const SHADES = [
 	{ shade: "░", covers: 0.25, cells: 6 },
 ];
 /** The cells in which a light runs out. */
-export const TAIL = SHADES.reduce((sum, each) => sum + each.cells, 0);
+const TAIL = SHADES.reduce((sum, each) => sum + each.cells, 0);
 
 /** Lines that lie in a light, which falls from their left and runs out behind the last word; `light` is its color by
  * how strong it is, from `near` at its source to `far` at that word. */

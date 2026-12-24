@@ -16,9 +16,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { type KeyHint, Sheet } from "../tui/hollow.ts";
 import { mark } from "../tui/ink.ts";
-import { ago } from "../tui/meters.ts";
 import { Motion } from "../tui/motion.ts";
 import { listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import { ago } from "../tui/times.ts";
 import type { Paint } from "../tui/tones.ts";
 import { INDEX_TOKEN_CAP, indexTokens, type Lesson, type PreferenceChange, type PreviewLine } from "./lessons.ts";
 import type { ActionDone } from "./task-view.ts";

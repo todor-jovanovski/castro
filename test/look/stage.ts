@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JsonObject } from "@earendil-works/pi-ai";
 import { packageDir, workDir } from "../../build/paths.ts";
-import { CastroSandbox, STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, CastroSandbox, STARTUP_MS } from "../support/sandbox.ts";
 import { TerminalSession } from "../support/terminal.ts";
 import type { ScreenPainter, TerminalTheme } from "./terminal-image.ts";
 
@@ -223,7 +223,7 @@ export async function play(
 	const named = [name, ...(theme.name === "dusk" ? [] : [theme.name]), ...(size ? [cols] : [])];
 	const stage = new Stage(terminal, painter, theme, named.join("-"));
 	try {
-		await terminal.waitForScreen("% full", STARTUP_MS);
+		await terminal.waitForScreen(AGENT_READY, STARTUP_MS);
 		await scene.play(stage);
 	} catch (error) {
 		await stage.shot("failed");

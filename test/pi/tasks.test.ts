@@ -76,7 +76,7 @@ describe("tasks", () => {
 			expect(readTask(project, "login")?.branches).toEqual(["feat/login"]);
 			agent.write("Plan it\r");
 			await agent.waitForScreen("Planned.", 30_000);
-			await agent.waitForScreen("login 1/3", 10_000);
+			await agent.waitForScreen("login ▪▫▫", 10_000);
 			const deadline = Date.now() + 10_000;
 			while (openSessions(sandbox.home)[0]?.task?.label !== "login 1/3") {
 				if (Date.now() > deadline) throw new Error(JSON.stringify(openSessions(sandbox.home)));
@@ -86,7 +86,7 @@ describe("tasks", () => {
 			agent.write("/idea A dark mode for the orchestrator\r");
 			await agent.waitForScreen('Added the idea "A dark mode for the orchestrator"', 10_000);
 			agent.write("/idea\r");
-			await agent.waitForScreen("castro ideas", 10_000);
+			await agent.waitForScreen("╭─ Ideas", 10_000);
 			agent.write("\r");
 			await agent.waitForScreen(/^.*A dark mode for the orchestrator\s*$/m, 10_000);
 			expect(listIdeas(ideasDir(project))).toMatchObject([{ status: "taken", tasks: ["login"] }]);
@@ -101,8 +101,8 @@ describe("tasks", () => {
 
 			// Finishing asks what becomes of the idea, and offers the branch, whose work is all on main.
 			agent.write("Ship it\r");
-			await agent.waitForScreen("castro finish login", 30_000);
-			await agent.waitForScreen("[x] branch feat/login", 30_000);
+			await agent.waitForScreen("╭─ Finish login", 30_000);
+			await agent.waitForScreen("● branch feat/login", 30_000);
 			await agent.waitForScreen("A dark mode for the orchestrator", 10_000);
 			agent.write("\r");
 			await agent.waitForScreen("Deleted the branch feat/login", 30_000);

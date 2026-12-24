@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, resetText, tokens } from "./meters.ts";
+import { ago, resetText } from "./times.ts";
 
 describe("resetText", () => {
 	const now = new Date(2026, 11, 4, 8, 0).getTime();
@@ -14,9 +14,8 @@ describe("resetText", () => {
 	});
 });
 
-describe("tokens and ago", () => {
-	it("are brief", () => {
-		expect([950, 1200, 34_000, 1_200_000, 12_000_000].map(tokens)).toEqual(["950", "1.2k", "34k", "1.2M", "12M"]);
+describe("ago", () => {
+	it("is brief", () => {
 		expect([5_000, 4 * 60_000, 2 * 3_600_000, 3 * 86_400_000].map((elapsed) => ago(0, elapsed))).toEqual([
 			"5s",
 			"4m",
