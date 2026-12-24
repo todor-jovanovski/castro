@@ -1,8 +1,8 @@
-# What every macOS job of Castro's CI starts from on a clean Mac: Castro's pinned Node for the build and the tests,
-# the .NET SDK and the herdr that build/ci-tools.json pins, each checked, Go, and Castro's npm packages from its lockfile.
-# Python and Rust, which the debugger's tests also use, come with GitHub's Macs.
+# What every job that tests Castro starts from on a clean Mac: Castro's pinned Node for the build and the tests, the .NET
+# SDK and the herdr that build/ci-tools.json pins, each checked, and Castro's npm packages from its lockfile. Python and
+# Rust, which the debugger's tests also use, come with GitHub's Macs.
 name: Set up Castro's CI
-description: Node, the .NET SDK, herdr, Go and npm packages, as build/ci-tools.json, the Go fixture and package-lock.json pin them
+description: Node, the .NET SDK, herdr and npm packages, as build/ci-tools.json and package-lock.json pin them
 inputs:
   minimum-herdr:
     description: Install the oldest herdr the plugin supports rather than herdr's newest release
@@ -27,18 +27,10 @@ runs:
           node build/ci-tools.ts github-output
         fi
 
-    # The SDK Roslyn builds the C# fixture's projects with.
+    # The SDK that builds MAUI's debugger for the package, and Roslyn the C# fixture's projects.
     - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ steps.pins.outputs.dotnet-sdk }}
-
-    # Go, at the version the Go debugger's fixture names, which builds the fixture and Delve; GitHub's Macs keep it off
-    # the PATH.
-    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-      with:
-        go-version-file: test/fixtures/debug/go/go.mod
-        # No cache, as for npm.
-        cache: false
 
     - name: Install herdr ${{ steps.pins.outputs.herdr-version }}
       shell: bash

@@ -28,6 +28,7 @@
 		"test:pi": "npm run build && vitest run --project pi",
 		"test:nvim": "npm run build && vitest run --project nvim",
 		"test:e2e": "npm run build && vitest run --project e2e",
+		"test:release": "vitest run --project pi test/pi/install test/pi/update test/pi/smoke",
 		"test:reproduce": "node build/reproduce.ts",
 		"pin-node": "node build/pin-node.ts",
 		"install-build": "npm run build && node build/install-build.ts",

@@ -1,10 +1,10 @@
 // node build/merge-queue.ts: moves the queue of pull requests that merge themselves once CI passes (ADR-0021).
 // The rule on main has CI pass on a branch up to date with main, so each merge leaves the others behind. This brings the
 // oldest of them up to date, one at a time, as Castro's GitHub App, whose push starts CI on it, while none up to date
-// is still being tested. It also runs again the jobs GitHub cancelled because no runner took them, a pull request's,
-// main's last CI run's and the last release's, so a release publishes and main passes once a runner is found; a job
-// that failed, timed out or that someone cancelled leaves its run failed. And it turns auto-merge off and on again on a
-// pull request that passed minutes ago without merging, since GitHub's auto-merge now and then never acts on a pass.
+// is still being tested. It also runs again the jobs GitHub cancelled because no runner took them, a pull request's and
+// the last release's, so a release publishes once a runner is found; a job that failed, timed out or that someone
+// cancelled leaves its run failed. And it turns auto-merge off and on again on a pull request that passed minutes ago
+// without merging, since GitHub's auto-merge now and then never acts on a pass.
 // merge-queue.yml runs it after each push to main, after each CI and release run, and hourly.
 // It uses Node's built-ins alone, and gh with the App's token.
 import { spawnSync } from "node:child_process";
@@ -35,8 +35,8 @@ export interface QueueGithub {
 	/** Its required checks, or undefined while none is reported. */
 	requiredChecks(pull: QueuedPullRequest): Check[] | undefined;
 	committedAt(commit: string): Date;
-	/** The last run of CI for a push to main, and the last run of the Release workflow. */
-	watchedRuns(): WatchedRun[];
+	/** The last run of the Release workflow, if there is one. */
+	lastRelease(): ReleaseRun | undefined;
 	/** The jobs of a run's latest attempt. */
 	jobs(run: string): Job[];
 	/** What a job's annotations say. */
@@ -48,10 +48,9 @@ export interface QueueGithub {
 	renewAutoMerge(pull: QueuedPullRequest): void;
 }
 
-export interface WatchedRun {
+export interface ReleaseRun {
 	id: string;
-	/** What it is, as "CI on main" or "the release of v0.4.0". */
-	name: string;
+	tag: string;
 	completed: boolean;
 }
 
@@ -94,7 +93,8 @@ export async function advanceQueueThroughMerges(
 	sleep: (ms: number) => Promise<void>,
 	clock: () => Date = () => new Date(),
 ): Promise<void> {
-	for (const said of rerunWatchedRuns(github)) report(said);
+	const release = rerunRelease(github);
+	if (release) report(release);
 	let step = advanceQueue(github, clock());
 	report(step.said);
 	for (let waited = 0; step.merging !== undefined && waited < MERGE_WAIT_MS; waited += MERGE_POLL_MS) {
@@ -126,25 +126,23 @@ export function advanceQueue(github: QueueGithub, now: Date = new Date()): Queue
 	return { said: "No pull request waits to be brought up to date with main." };
 }
 
-/** Runs again the jobs of main's last CI run and of the last release that GitHub cancelled because no runner took them. */
-export function rerunWatchedRuns(github: QueueGithub): string[] {
-	const said: string[] = [];
-	for (const run of github.watchedRuns().filter((watched) => watched.completed)) {
-		try {
-			const outcome = outcomeOf(github, run.id);
-			if (outcome.kind !== "runnerless") continue;
-			if (outcome.attempt >= MAX_ATTEMPTS) {
-				said.push(`No runner took ${run.name}'s jobs in ${outcome.attempt} attempts; running them again is yours.`);
-				continue;
-			}
-			github.rerunFailedJobs(run.id);
-			said.push(`Ran ${run.name}'s jobs again that no runner took: ${outcome.jobs.join(", ")}.`);
-		} catch (error) {
-			// As when GitHub refuses to run it again: the next watched run and the queue of pull requests go on.
-			console.error(`Could not run ${run.name}'s jobs again: ${(error as Error).message}`);
+/** Runs again the jobs of the last release that GitHub cancelled because no runner took them, and says so. */
+export function rerunRelease(github: QueueGithub): string | undefined {
+	const release = github.lastRelease();
+	if (!release?.completed) return undefined;
+	try {
+		const outcome = outcomeOf(github, release.id);
+		if (outcome.kind !== "runnerless") return undefined;
+		if (outcome.attempt >= MAX_ATTEMPTS) {
+			return `No runner took the jobs of ${release.tag}'s release in ${outcome.attempt} attempts; running them again is yours.`;
 		}
+		github.rerunFailedJobs(release.id);
+		return `Ran the jobs of ${release.tag}'s release again that no runner took: ${outcome.jobs.join(", ")}.`;
+	} catch (error) {
+		// As when GitHub refuses to run it again: the queue of pull requests goes on.
+		console.error(`Could not run the jobs of ${release.tag}'s release again: ${(error as Error).message}`);
+		return undefined;
 	}
-	return said;
 }
 
 /**
@@ -280,10 +278,19 @@ function ghGithub(): QueueGithub {
 				gh<{ commit: { committer: { date: string } } }>("api", `repos/{owner}/{repo}/commits/${commit}`).commit
 					.committer.date,
 			),
-		watchedRuns: () => [
-			...lastRun("ci.yml", "--branch", "main", "--event", "push").map((run) => ({ ...run, name: "CI on main" })),
-			...lastRun("release.yml").map((run) => ({ ...run, name: `the release of ${run.headBranch}` })),
-		],
+		lastRelease: () => {
+			const [run] = gh<{ databaseId: number; status: string; headBranch: string }[]>(
+				"run",
+				"list",
+				"--workflow",
+				"release.yml",
+				"--limit",
+				"1",
+				"--json",
+				"databaseId,status,headBranch",
+			);
+			return run && { id: String(run.databaseId), tag: run.headBranch, completed: run.status === "completed" };
+		},
 		jobs: (run) =>
 			gh<{ jobs: GithubJob[] }>("api", `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`).jobs.map(
 				(job) => ({
@@ -328,21 +335,6 @@ interface GithubJob {
 	runner_name: string | null;
 	steps?: unknown[];
 	run_attempt: number;
-}
-
-/** A workflow's last run, of those the filters pick, if it has one. */
-function lastRun(workflow: string, ...filters: string[]): { id: string; completed: boolean; headBranch: string }[] {
-	return gh<{ databaseId: number; status: string; headBranch: string }[]>(
-		"run",
-		"list",
-		"--workflow",
-		workflow,
-		...filters,
-		"--limit",
-		"1",
-		"--json",
-		"databaseId,status,headBranch",
-	).map((run) => ({ id: String(run.databaseId), completed: run.status === "completed", headBranch: run.headBranch }));
 }
 
 function run(command: string, args: string[]) {

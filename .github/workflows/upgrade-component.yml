@@ -18,7 +18,8 @@ permissions: {}
 jobs:
   prepare:
     name: prepare
-    runs-on: macos-15
+    # Intel, since GitHub has too few Apple silicon Macs to run every job (ADR-0029).
+    runs-on: macos-15-intel
     timeout-minutes: 30
     permissions:
       contents: read

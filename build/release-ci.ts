@@ -1,7 +1,7 @@
-// Whether CI passed on the commit a release is cut from (ADR-0021). It passed when a run of CI on that commit did, or
-// when the commit is a pull request's merge with the very files a passing run tested: a merge that auto-merge makes
-// with a workflow's token starts no CI on main, but the rule on main had CI pass on the pull request's head, up to date
-// with main, so the merge commit holds the very files of the head it merged.
+// Whether CI passed on the commit a release is cut from (ADR-0021). It passed when the commit is a pull request's merge
+// with the very files a passing run tested, as merges are: the rule on main had CI pass on the pull request's head, up
+// to date with main, and main has no run of its own (ADR-0029). It passed too when a run started by hand on the commit
+// did, which is how one pushed to main itself is tested.
 
 export interface CiRun {
 	status: string;
@@ -36,7 +36,12 @@ export function ciVerdict(commit: string, source: CiSource): CiVerdict {
 	}
 	const pending = runs.find((run) => run.status !== "completed");
 	if (pending) return { passed: false, message: `CI is still running on ${short}: ${pending.url}` };
-	return { passed: false, message: `CI has not passed on ${short}${runs[0] ? `: ${runs[0].url}` : "."}` };
+	const failed = runs[0];
+	if (failed) return { passed: false, message: `CI has not passed on ${short}: ${failed.url}` };
+	return {
+		passed: false,
+		message: `CI has not passed on ${short}, and has no run on it; gh workflow run ci.yml --ref main starts one.`,
+	};
 }
 
 function succeeded(run: CiRun): boolean {

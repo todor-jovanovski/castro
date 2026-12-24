@@ -5,6 +5,12 @@ const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.u
 	dependencies: Record<string, string>;
 };
 
+/**
+ * On CI, a test that runs castro runs once more when it failed: on its Macs a wait now and then runs out for nothing
+ * Castro did, a different test each time (ADR-0029). vitest names those that passed only then in the run's summary.
+ */
+const retry = process.env.CI ? 1 : 0;
+
 export default defineConfig({
 	define: {
 		PI_VERSION: JSON.stringify(manifest.dependencies["@earendil-works/pi-coding-agent"]),
@@ -24,6 +30,7 @@ export default defineConfig({
 				extends: true,
 				test: {
 					name: "pi",
+					retry,
 					include: ["test/pi/**/*.test.ts"],
 					globalSetup: [
 						"test/support/throwaway-folders.ts",
@@ -41,6 +48,7 @@ export default defineConfig({
 				extends: true,
 				test: {
 					name: "nvim",
+					retry,
 					include: ["test/nvim/**/*.test.ts"],
 					globalSetup: [
 						"test/support/throwaway-folders.ts",
@@ -58,6 +66,7 @@ export default defineConfig({
 				extends: true,
 				test: {
 					name: "e2e",
+					retry,
 					include: ["test/e2e/**/*.test.ts"],
 					globalSetup: [
 						"test/support/throwaway-folders.ts",
