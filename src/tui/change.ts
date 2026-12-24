@@ -209,8 +209,8 @@ function trimmed(diff: readonly DiffLine[]): readonly DiffLine[] {
 	return diff.slice(Math.max(0, diff.findIndex(isLine)), diff.findLastIndex(isLine) + 1);
 }
 
-/** Runs with some parts of their text lying on a color. */
-function lit(line: Line, spans: readonly Span[], bg: Color): Line {
+/** Runs with some parts of their text lying on a color, and in an ink of their own if one is given. */
+function lit(line: Line, spans: readonly Span[], style: { bg: Color; fg?: Color }): Line {
 	if (spans.length === 0) return line;
 	let at = 0;
 	return line.flatMap((one): Run[] => {
@@ -222,7 +222,7 @@ function lit(line: Line, spans: readonly Span[], bg: Color): Line {
 			const [start, end] = [Math.max(place, span.from), Math.min(to, span.to)];
 			if (end <= start) continue;
 			if (start > place) parts.push({ ...one, t: one.t.slice(place - from, start - from) });
-			parts.push({ ...one, t: one.t.slice(start - from, end - from), bg });
+			parts.push({ ...one, ...style, t: one.t.slice(start - from, end - from) });
 			place = end;
 		}
 		if (place < to) parts.push({ ...one, t: one.t.slice(place - from) });
@@ -271,10 +271,10 @@ class Drawn {
 		const plainInk = line.kind === "-" ? mixed(failed, ground, 0.38) : line.kind === "+" ? this.#tones.text : faint;
 		const text = this.#code.get(line) ?? [run(shownText(line), plainInk)];
 		const wide = Math.max(1, room - this.margin);
-		const parts =
-			line.kind === " "
-				? [cut(text, wide)]
-				: folded(lit(text, changed, mixed(ground, line.kind === "-" ? failed : done, 0.26)), wide);
+		// The rest of a line that went is dimmed, but not the words that changed, which are what you look for.
+		const light =
+			line.kind === "-" ? { bg: mixed(ground, failed, 0.2), fg: failed } : { bg: mixed(ground, done, 0.26) };
+		const parts = line.kind === " " ? [cut(text, wide)] : folded(lit(text, changed, light), wide);
 		const number = String((side === "was" ? line.was : line.is) ?? "").padStart(this.#digits);
 		return parts.map((part, index) =>
 			index === 0
