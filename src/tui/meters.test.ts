@@ -1,25 +1,5 @@
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { ago, bar, resetText, tokens } from "./meters.ts";
-import { Paint, palette } from "./palette.ts";
-
-const paint = new Paint(palette("dark"), "truecolor");
-const plain = (text: string) => stripTerminalSequences(text);
-
-describe("bar", () => {
-	it("fills in half cells and keeps its width", () => {
-		expect(plain(bar(paint, 0.25, 10))).toBe("━━╸━━━━━━━");
-		expect(plain(bar(paint, 1.5, 4))).toBe("━━━━");
-		expect(visibleWidth(bar(paint, 0.33, 12, { pace: 0.8 }))).toBe(12);
-		expect(bar(paint, 0.5, 0)).toBe("");
-	});
-
-	it("draws the time gone lighter behind the bar", () => {
-		const behind = paint.fg(paint.colors.highlightHigh, "━━━");
-		expect(bar(paint, 0.2, 10, { pace: 0.5 })).toContain(behind);
-		expect(bar(paint, 0.6, 10, { pace: 0.5 })).not.toContain(paint.fg(paint.colors.highlightHigh, "━"));
-	});
-});
+import { ago, resetText, tokens } from "./meters.ts";
 
 describe("resetText", () => {
 	const now = new Date(2026, 11, 4, 8, 0).getTime();

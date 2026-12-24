@@ -100,14 +100,13 @@ async function decidePlaces(runtime: KeysRuntime, yes: boolean): Promise<void> {
 		);
 		return;
 	}
-	const agreed = yes || (await askPlaces(runtime, question, "No; castro keys asks again"));
+	const agreed = yes || (await askPlaces(question, "No; castro keys asks again"));
 	updateKeysState(runtime.paths, (state) => ({ ...state, places: agreed ? "agreed" : "declined" }));
 }
 
-async function askPlaces(runtime: KeysRuntime, question: string, no: string): Promise<boolean> {
+async function askPlaces(question: string, no: string): Promise<boolean> {
 	prepareForPi();
-	const { ask, useCastroTheme } = await import("../setup/import/terminal-ui.ts");
-	useCastroTheme(dirname(runtime.paths.piKeybindings));
+	const { ask } = await import("../setup/import/terminal-ui.ts");
 	const answer = await ask(question, [
 		{ value: "yes", label: "Yes, add them" },
 		{ value: "no", label: no },
@@ -144,7 +143,7 @@ export async function offerPlaces(): Promise<void> {
 		const runtime = thisKeysRuntime(callersEnvironment(process.env));
 		const question = placesQuestion(runtime);
 		if (!question) return;
-		const agreed = await askPlaces(runtime, question, "No; castro keys asks again");
+		const agreed = await askPlaces(question, "No; castro keys asks again");
 		updateKeysState(runtime.paths, (state) => ({ ...state, places: agreed ? "agreed" : "declined" }));
 		if (!agreed) return;
 		const written = await writeKeys(runtime, { refuse: false });

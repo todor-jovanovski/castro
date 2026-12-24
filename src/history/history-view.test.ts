@@ -1,6 +1,6 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { Paint, palette } from "../tui/palette.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 import { HistoryView } from "./history-view.ts";
 import type { HistoryMessage } from "./messages.ts";
 import { historyQuery } from "./query.ts";
@@ -8,7 +8,7 @@ import type { HistoryResults, SessionHit } from "./search.ts";
 import { emptyDigest } from "./session-facts.ts";
 import type { SessionMatches } from "./session-index.ts";
 
-const paint = new Paint(palette("dark"), "truecolor");
+const paint = new Paint(tonesOf({}), "truecolor");
 const NOW = 10 * 3_600_000;
 
 function hit(id: string, line: string, hours: number, entries: string[]): SessionHit {
@@ -91,12 +91,12 @@ describe("/history", () => {
 		await settle();
 		const shown = screen();
 		expect(searches).toEqual([{ words: "connection reset", all: false }]);
-		expect(shown).toContain("castro history");
+		expect(shown).toContain("History");
 		expect(shown).toContain("shop · 2 sessions");
 		expect(shown).toMatch(/1h ago {2}deploy {2}Fixed the deploy +2 matches/);
-		expect(shown).toMatch(/▌ output {2}connection reset in a2/);
+		expect(shown).toMatch(/❯ output {2}connection reset in a2/);
 		expect(shown).toMatch(/yesterday {2}Looked at the cart +1 match/);
-		expect(shown).toContain("enter resume");
+		expect(shown).toContain("↵ resume");
 	});
 
 	it("shows the messages around the selected match, and moves between matches", async () => {
@@ -105,9 +105,9 @@ describe("/history", () => {
 		screen();
 		await settle();
 		const shown = screen();
-		expect(shown).toMatch(/call {5}bash: npm run deploy/);
-		expect(shown).toMatch(/output {3}Error: connection reset by peer/);
-		expect(shown).toMatch(/agent {4}The deploy failed; retrying/);
+		expect(shown).toMatch(/call {4}bash: npm run deploy/);
+		expect(shown).toMatch(/output {2}Error: connection reset by peer/);
+		expect(shown).toMatch(/agent {3}The deploy failed; retrying/);
 		await press("\x1b[B");
 		expect(component.selected?.match.entry).toBe("a0");
 		await press("\x1b[B");

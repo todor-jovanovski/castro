@@ -1,41 +1,5 @@
-// Meters for Castro's terminal UI: thin bars for how much of a limit window or of the context is used, in half-cell
-// steps, with the part of a limit window's time already gone shown lighter behind the bar, so a bar past it says you are
-// using the window faster than it lasts.
-import type { Color } from "@earendil-works/pi-tui";
-import type { Paint } from "./palette.ts";
-
-export interface BarOptions {
-	/** The bar's color; by default the color of how full it is. */
-	color?: Color;
-	/** How far into its window the time is, from 0 to 1, drawn lighter behind the bar. */
-	pace?: number;
-}
-
-/** A bar of a share from 0 to 1, a given number of cells wide. */
-export function bar(paint: Paint, share: number, width: number, options: BarOptions = {}): string {
-	if (width <= 0) return "";
-	const clamped = Math.min(1, Math.max(0, share));
-	const halves = Math.round(clamped * width * 2);
-	const fill = options.color ?? paint.fill(clamped);
-	const pace = options.pace === undefined ? 0 : Math.round(Math.min(1, Math.max(0, options.pace)) * width);
-	const full = Math.floor(halves / 2);
-	const half = halves % 2;
-	const filledCells = full + half;
-	const behind = Math.max(0, pace - filledCells);
-	const track = width - filledCells - behind;
-	// Each run of one color is one styled run, so a bar costs three escapes at most rather than one a cell.
-	return (
-		paint.fg(fill, `${"━".repeat(full)}${half ? "╸" : ""}`) +
-		paint.fg(paint.colors.highlightHigh, "━".repeat(behind)) +
-		paint.fg(paint.colors.highlightMed, "━".repeat(track))
-	);
-}
-
-/** A share as a percentage, whole. */
-export function percent(share: number): string {
-	return `${Math.round(share * 100)}%`;
-}
-
+// Figures as Castro's terminal UI writes them: when a limit window begins anew, counts of tokens, and how long ago
+// something was.
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

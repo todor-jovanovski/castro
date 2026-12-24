@@ -1,6 +1,6 @@
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { Paint, palette } from "../tui/palette.ts";
+import { plainLines } from "../../test/support/framed.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 import { BackgroundView } from "./background-view.ts";
 import type { BackgroundCommand } from "./commands.ts";
 
@@ -44,7 +44,7 @@ function view() {
 			},
 			watch: () => () => {},
 		},
-		paint: () => new Paint(palette("dark"), "truecolor"),
+		paint: () => new Paint(tonesOf({}), "truecolor"),
 		requestRender: () => {},
 		close: () => {
 			closed = true;
@@ -56,7 +56,7 @@ function view() {
 		shown,
 		stopped,
 		closed: () => closed,
-		screen: () => shown.render(90).map((line) => stripTerminalSequences(line).trimEnd()),
+		screen: () => plainLines(shown, 90),
 	};
 }
 
@@ -65,13 +65,13 @@ describe("BackgroundView", () => {
 		const { shown, screen } = view();
 		const lines = screen();
 		shown.dispose();
-		expect(lines[0]).toMatch(/◆ castro background +1 running · 2 ended$/);
-		expect(lines).toContainEqual(expect.stringMatching(/^ {3}✗ bg3 +exited 1 +\$ npm test +3m 11s$/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ ▌ . bg2 +running +\$ gh pr checks 23 --watch +3m 12s$/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ {3}■ bg1 +stopped +\$ npm run dev +moved · 3m 11s$/));
-		expect(lines).toContain("   CI running");
-		expect(lines).toContain("   waiting 90%");
-		expect(lines.at(-1)).toBe(" ↑↓ select · s stop · q close");
+		expect(lines[0]).toMatch(/In the background ─+ 1 running · 2 ended/);
+		expect(lines).toContainEqual(expect.stringMatching(/^ {2}● bg3 +exited 1 +\$ npm test +3m 11s$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^❯ ● bg2 +running +\$ gh pr checks 23 --watch +3m 12s$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^ {2}● bg1 +stopped +\$ npm run dev +moved · 3m 11s$/));
+		expect(lines).toContain("  CI running");
+		expect(lines).toContain("  waiting 90%");
+		expect(lines.at(-1)).toContain("↑↓ choose  s stop it  esc close");
 	});
 
 	it("moves the selection, stops only a running command, and closes on q", async () => {
@@ -80,10 +80,10 @@ describe("BackgroundView", () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(stopped).toEqual(["bg2"]);
 		shown.handleInput("k");
-		expect(screen()).toContain("   FAIL src/x.test.ts");
+		expect(screen()).toContain("  FAIL src/x.test.ts");
 		shown.handleInput("s");
 		expect(stopped).toEqual(["bg2"]);
-		expect(screen().at(-1)).toMatch(/bg3 is not running$/);
+		expect(screen().at(-1)).toContain("bg3 is not running");
 		shown.handleInput("q");
 		expect(closed()).toBe(true);
 		shown.dispose();

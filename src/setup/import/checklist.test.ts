@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type ChecklistTheme, ImportChecklist } from "./checklist.ts";
+import { plainLines } from "../../../test/support/framed.ts";
+import { Paint, tonesOf } from "../../tui/tones.ts";
+import { ImportChecklist } from "./checklist.ts";
 import type { ImportItem, ImportPlan } from "./model.ts";
 
-const plain: ChecklistTheme = {
-	label: (text) => text,
-	value: (text) => text,
-	description: (text) => text,
-	cursor: "> ",
-	hint: (text) => text,
-};
-
+const paint = new Paint(tonesOf({}), "truecolor");
 const KEYS = { up: "\x1b[A", down: "\x1b[B", space: " ", enter: "\r", escape: "\x1b" };
 
 function plan(count: number): ImportPlan {
@@ -32,32 +27,36 @@ function plan(count: number): ImportPlan {
 	};
 }
 
-function checklist(count: number, maxRows = 20) {
+function checklist(count: number, height = 30) {
 	let result: ImportItem[] | undefined | "pending" = "pending";
-	const list = new ImportChecklist(plan(count), plain, maxRows, (ticked) => {
-		result = ticked;
+	const list = new ImportChecklist(plan(count), {
+		paint: () => paint,
+		height: () => height,
+		done: (ticked) => {
+			result = ticked;
+		},
 	});
-	return { list, result: () => result };
+	return { list, result: () => result, lines: () => plainLines(list, 80) };
 }
 
 describe("ImportChecklist", () => {
 	it("groups the items, ticked as the plan says, with the selected one's detail and what is left out", () => {
-		const { list } = checklist(3);
-		expect(list.render(100)).toEqual([
-			"Import into Castro: space ticks or unticks, a ticks all, n none, enter imports, esc cancels",
+		const lines = checklist(3).lines();
+		expect(lines[0]).toMatch(/Import into Castro ─+ 2 of 3 ticked/);
+		expect(lines.slice(1, -1)).toEqual([
 			"",
 			"From pi, for you",
-			"> [x] Item 0",
-			"  [ ] Item 1",
+			"❯ ● Item 0",
+			"  ○ Item 1",
 			"From Claude Code, for you",
-			"  [x] Item 2",
+			"  ● Item 2",
 			"",
 			"What item 0 does",
 			"",
 			"Not imported: Keybindings (castro keys writes them).",
 			"",
-			"2 of 3 ticked",
 		]);
+		expect(lines.at(-1)).toContain("space ticks  a all  n none  ↵ import  esc cancel");
 	});
 
 	it("ticks and unticks, and imports what is ticked", () => {
@@ -71,22 +70,20 @@ describe("ImportChecklist", () => {
 	});
 
 	it("ticks all, none, and cancels", () => {
-		const { list, result } = checklist(3);
+		const { list, result, lines } = checklist(3);
 		list.handleInput("a");
-		expect(list.render(100)).toContain("3 of 3 ticked");
+		expect(lines()[0]).toContain("3 of 3 ticked");
 		list.handleInput("n");
-		expect(list.render(100)).toContain("0 of 3 ticked");
+		expect(lines()[0]).toContain("0 of 3 ticked");
 		list.handleInput(KEYS.escape);
 		expect(result()).toBeUndefined();
 	});
 
-	it("scrolls a long list around the selected item", () => {
-		const { list } = checklist(30, 6);
+	it("scrolls a long list to the selected item", () => {
+		const { list, lines } = checklist(30, 16);
 		for (let step = 0; step < 15; step++) list.handleInput(KEYS.down);
-		const lines = list.render(100);
-		expect(lines).toContain("> [x] Item 15");
-		expect(lines.some((line) => /↑ \d+ more/.test(line))).toBe(true);
-		expect(lines.some((line) => /↓ \d+ more/.test(line))).toBe(true);
-		expect(lines.filter((line) => line.includes("] Item"))).toHaveLength(6);
+		expect(lines()).toContain("❯ ● Item 15");
+		expect(lines()).not.toContain("  ● Item 0");
+		expect(lines().length).toBeLessThanOrEqual(16);
 	});
 });

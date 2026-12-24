@@ -1,22 +1,44 @@
-// Parts Castro's list overlays share: a line along the foot that asks for some text or a yes, a note that fades, and a
-// window onto a list that keeps the selected row in view.
+// Parts Castro's sheets share: a line that asks for some text or a yes, a note that fades, a row of a list with facts at
+// its right, and a window onto a list that keeps the selected row in view.
 import { decodePrintableKey, Input, matchesKey, visibleWidth } from "@earendil-works/pi-tui";
-import { noteLines } from "./frame.ts";
-import { type Frames, fadeAt } from "./motion.ts";
-import type { Paint } from "./palette.ts";
+import type { KeyHint } from "./hollow.ts";
+import { type Line, mark, raw, run, spread, toText } from "./ink.ts";
+import type { Motion } from "./motion.ts";
+import { mixed, type Paint } from "./tones.ts";
 
 const NOTE_MS = 4000;
+const FADES_MS = 1200;
+
+/** A line you write into, which shows what belongs in it while it is empty. */
+export function fieldOf(paint: () => Paint, placeholder: string): Input {
+	const placeholderStyle = (text: string) => paint().fg(paint().tones.faint, text);
+	return new Input({ prompt: "", placeholder, placeholderStyle });
+}
 
 type Asking =
 	| { kind: "text"; label: string; field: Input; submit: (text: string) => void }
 	| { kind: "yes"; question: string; yes: () => void };
 
-/** Asks along an overlay's foot for some text, or for a yes, taking the keys while it asks. */
+/** Asks at the end of a sheet for some text, or for a yes, taking the keys while it asks. */
 export class Asker {
 	#asking: Asking | undefined;
 
 	get asking(): boolean {
 		return this.#asking !== undefined;
+	}
+
+	/** The keys it takes while it asks, which the sheet names in place of its own. */
+	get keys(): KeyHint[] | undefined {
+		if (!this.#asking) return undefined;
+		return this.#asking.kind === "yes"
+			? [
+					["y", "yes"],
+					["esc", "no"],
+				]
+			: [
+					["↵", "done"],
+					["esc", "leave it"],
+				];
 	}
 
 	text(label: string, initial: string, submit: (text: string) => void): void {
@@ -57,53 +79,61 @@ export class Asker {
 		return true;
 	}
 
-	/** The lines along the foot while asking. */
-	render(paint: Paint, width: number): string[] | undefined {
+	/** The lines it asks with, below a sheet's own. */
+	lines(paint: Paint, width: number): string[] {
 		const asking = this.#asking;
-		if (!asking) return undefined;
-		const { text, subtle, muted, foam, gold } = paint.colors;
-		if (asking.kind === "yes") {
-			return [
-				` ${paint.fg(gold, asking.question)}`,
-				` ${paint.fg(text, "y")} ${paint.fg(muted, "yes")}  ${paint.fg(text, "esc")} ${paint.fg(muted, "no")}`,
-			];
-		}
-		const prompt = ` ${paint.fg(subtle, asking.label)} ${paint.fg(foam, "›")} `;
-		const field = asking.field.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "";
-		return [
-			prompt + field,
-			` ${paint.fg(text, "enter")} ${paint.fg(muted, "done")}  ${paint.fg(text, "esc")} ${paint.fg(muted, "cancel")}`,
-		];
+		if (!asking) return [];
+		const { text, muted, asks } = paint.tones;
+		if (asking.kind === "yes") return ["", `${paint.fg(asks, "❯")} ${paint.bold(text, asking.question)}`];
+		const prompt = `${paint.fg(asks, "❯")} ${paint.fg(muted, asking.label)}  `;
+		return ["", prompt + (asking.field.render(Math.max(10, width - visibleWidth(prompt)))[0] ?? "")];
 	}
 }
 
 /** A line that says what happened, fading out after a few seconds. */
 export class Notes {
-	readonly #frames: Frames;
-	readonly #now: () => number;
+	readonly #motion: Motion;
 	#note: { text: string; at: number; error: boolean } | undefined;
 
-	constructor(frames: Frames, now: () => number) {
-		this.#frames = frames;
-		this.#now = now;
+	constructor(motion: Motion) {
+		this.#motion = motion;
 	}
 
 	say(text: string, error = false): void {
-		const now = this.#now();
-		this.#note = { text, at: now, error };
-		this.#frames.until(now + NOTE_MS);
+		this.#note = { text, at: this.#motion.now, error };
 	}
 
-	/** The note's lines, as many as the width needs, or one empty line, which keeps its place, while there is none. */
-	render(paint: Paint, width: number): string[] {
+	/** What it says now, or nothing. */
+	text(paint: Paint): string {
 		const note = this.#note;
-		const now = this.#now();
-		if (!note || now - note.at >= NOTE_MS) return [""];
-		const { highlightMed, love, gold } = paint.colors;
-		const left = 1 - fadeAt(note.at + NOTE_MS - 1200, 1200, now);
-		return noteLines(paint, paint.mix(highlightMed, note.error ? love : gold, left), note.text, width);
+		if (!note) return "";
+		const left = NOTE_MS - (this.#motion.now - note.at);
+		if (left <= 0) {
+			this.#note = undefined;
+			return "";
+		}
+		if (left > FADES_MS) this.#motion.breathe(left - FADES_MS + 1);
+		else this.#motion.keep();
+		const { line, asks, failed } = paint.tones;
+		return paint.fg(mixed(line, note.error ? failed : asks, Math.min(1, left / FADES_MS)), note.text);
 	}
 }
+
+/** A row of a list: a mark before the one you are on, what it is, and facts at its right, which are styled already. */
+export function listRow(paint: Paint, width: number, isHere: boolean, says: Line, facts: string): string {
+	const { tones, mode } = paint;
+	const left: Line = [isHere ? mark("❯ ", tones.accent) : mark("  "), ...says];
+	return toText(spread(left, facts ? [raw(facts)] : [], width), mode);
+}
+
+/** A line with something at each end. */
+export const twoEnds = ({ mode }: Paint, left: Line, right: Line, width: number): string =>
+	toText(spread(left, right, width), mode);
+
+/** The name of what a row is, lit where you are on it. */
+export const named = ({ tones }: Paint, text: string, isHere: boolean): Line => [
+	run(text, isHere ? tones.text : tones.soft, { bold: isHere }),
+];
 
 /** The rows of a list that fit in its room, scrolled so the selected one shows, with the row above it when it can. */
 export function scrolled<T>(

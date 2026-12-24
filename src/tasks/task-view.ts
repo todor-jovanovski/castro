@@ -2,12 +2,19 @@
 // they were last worked on, stale ones marked, each with its goal, progress, branches and the open sessions on it.
 // Enter makes one the session's task, n creates one, r renames, f finishes, e opens its task state in the editor, d
 // deletes one after one confirmation, and a shows the finished ones, from which o reopens one.
-import { type Component, decodePrintableKey, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { framed, keyHints, overlayHeader } from "../tui/frame.ts";
+import {
+	type Component,
+	decodePrintableKey,
+	matchesKey,
+	type TuiMouseEvent,
+	type TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { type KeyHint, Sheet, type SheetLine } from "../tui/hollow.ts";
+import { type Line, mark, run } from "../tui/ink.ts";
 import { ago } from "../tui/meters.ts";
-import { Frames } from "../tui/motion.ts";
-import { Asker, Notes, scrolled } from "../tui/overlay-parts.ts";
-import type { Paint } from "../tui/palette.ts";
+import { Motion } from "../tui/motion.ts";
+import { Asker, listRow, Notes, named, scrolled } from "../tui/overlay-parts.ts";
+import type { Paint } from "../tui/tones.ts";
 import { asTaskName, goal, isStale, progress, type Task } from "./tasks.ts";
 
 export interface TaskListSource {
@@ -50,8 +57,9 @@ export interface TaskViewOptions {
 
 export class TaskView implements Component {
 	readonly #options: TaskViewOptions;
+	readonly #sheet = new Sheet();
 	readonly #now: () => number;
-	readonly #frames: Frames;
+	readonly #motion: Motion;
 	readonly #notes: Notes;
 	readonly #asker = new Asker();
 	readonly #stopWatching: () => void;
@@ -64,8 +72,8 @@ export class TaskView implements Component {
 	constructor(options: TaskViewOptions) {
 		this.#options = options;
 		this.#now = options.now ?? Date.now;
-		this.#frames = new Frames(options.requestRender, this.#now);
-		this.#notes = new Notes(this.#frames, this.#now);
+		this.#motion = new Motion(options.requestRender);
+		this.#notes = new Notes(this.#motion);
 		this.#refresh();
 		this.#stopWatching = options.source.watch(() => {
 			this.#refresh();
@@ -75,10 +83,14 @@ export class TaskView implements Component {
 
 	dispose(): void {
 		this.#stopWatching();
-		this.#frames.dispose();
+		this.#motion.dispose();
 	}
 
 	invalidate(): void {}
+
+	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+		return this.#sheet.handleMouse(event, (key) => this.handleInput(key));
+	}
 
 	/** The tasks shown: the open ones, the session's first, or the finished ones, the latest first. */
 	#refresh(): void {
@@ -171,93 +183,86 @@ export class TaskView implements Component {
 
 	render(width: number): string[] {
 		const paint = this.#options.paint();
-		return framed(paint, width, (inner) => this.#content(paint, inner, this.#options.height() - 2));
-	}
-
-	#content(paint: Paint, width: number, rows: number): string[] {
-		const now = this.#now();
-		const { subtle, muted, highlightMed } = paint.colors;
+		const { muted } = paint.tones;
 		const open = this.#options.source.tasks().filter((task) => task.status === "open").length;
-		const header = overlayHeader(
-			paint,
-			width,
-			this.#finished ? "finished tasks" : "tasks",
-			paint.fg(subtle, `${this.#options.project} · ${open} open`),
-		);
-		const keys = this.#finished
-			? keyHints(paint, width, [
+		const keys: KeyHint[] = this.#finished
+			? [
 					["o", "reopen"],
 					["e", "edit"],
 					["d", "delete"],
 					["a", "open ones"],
-					["q", "close"],
-				])
-			: keyHints(paint, width, [
-					["enter", "work on"],
+					["esc", "close"],
+				]
+			: [
+					["↵", "work on it"],
 					["n", "new"],
 					["r", "rename"],
 					["f", "finish"],
 					["e", "edit"],
 					["d", "delete"],
 					["a", "finished"],
-					["q", "close"],
-				]);
-		const footer = [
-			paint.fg(highlightMed, "─".repeat(width)),
-			...(this.#asker.render(paint, width) ?? [...this.#notes.render(paint, width), ...keys]),
-		];
-		const room = Math.max(2, rows - header.length - footer.length);
-		let body: string[];
-		if (this.#tasks.length === 0) {
-			body = [
-				"",
-				`   ${paint.fg(subtle, this.#finished ? "No finished tasks." : "No open tasks.")}`,
-				`   ${paint.fg(muted, this.#finished ? "" : "n creates one, and the agent creates one as work with a goal starts.")}`,
-			];
-		} else {
-			const lines = this.#tasks.flatMap((task) => this.#rows(paint, task, width, now));
-			// Its second line in view, with its first above it.
-			const first = lines.findIndex((line) => line.id === this.#selected);
-			const shown = scrolled(lines, first === -1 ? -1 : first + 1, room, this.#scroll);
-			this.#scroll = shown.scroll;
-			body = shown.rows.map((line) => line.text);
-		}
-		while (body.length < room) body.push("");
-		return [...header, ...body.slice(0, room), ...footer].map((line) => truncateToWidth(line, width, ""));
+					["esc", "close"],
+				];
+		return this.#sheet.draw(
+			paint,
+			width,
+			{
+				title: this.#finished ? "Finished tasks" : "Tasks",
+				right: paint.fg(muted, `${this.#options.project} · ${open} open`),
+				keys: this.#asker.keys ?? keys,
+				said: this.#notes.text(paint),
+				most: this.#options.height(),
+			},
+			(inner, room) => {
+				const asks = this.#asker.lines(paint, inner);
+				return ["", ...this.#list(paint, inner, Math.max(2, room - 2 - asks.length)), ...asks, ""];
+			},
+		);
 	}
 
-	/** A task's two lines: its name, progress and marks, then its goal or outcome, branches and sessions. */
-	#rows(paint: Paint, task: Task, width: number, now: number): { id?: string; text: string }[] {
-		const { iris, text, subtle, muted, gold, foam, pine } = paint.colors;
-		const selected = task.id === this.#selected;
-		const current = task.id === this.#options.source.current();
-		const mark = selected ? paint.fg(iris, "▌") : " ";
+	#list(paint: Paint, width: number, room: number): SheetLine[] {
+		const { soft, faint } = paint.tones;
+		if (this.#tasks.length === 0)
+			return this.#finished
+				? [paint.fg(soft, "No finished tasks.")]
+				: [
+						paint.fg(soft, "No open tasks."),
+						paint.fg(faint, "n creates one, and the agent creates one as work with a goal starts."),
+					];
+		const now = this.#now();
+		const lines = this.#tasks.flatMap((task) => this.#rows(paint, task, width, now));
+		// Its second line in view, with its first above it.
+		const first = lines.findIndex((line) => line.id === this.#selected);
+		const shown = scrolled(lines, first === -1 ? -1 : first + 1, room, this.#scroll);
+		this.#scroll = shown.scroll;
+		return shown.rows;
+	}
+
+	/** A task's two lines: its name, its plan and marks, then its goal or outcome, with its branches and sessions. */
+	#rows(paint: Paint, task: Task, width: number, now: number): { id?: string; text: string; go: () => void }[] {
+		const { muted, faint, accent, asks, done: fresh, works } = paint.tones;
+		const isHere = task.id === this.#selected;
 		const { done, total } = progress(task);
-		const marks = [
-			total > 0 ? paint.fg(foam, `${done}/${total}`) : "",
-			current ? paint.fg(iris, "this session's") : "",
-			isStale(task, now) ? paint.fg(gold, "stale") : "",
-		]
-			.filter(Boolean)
-			.join("  ");
+		const says: Line = [...named(paint, task.name, isHere)];
+		if (total > 0) says.push(run(`  ${done}/${total}`, done === total ? fresh : muted));
+		if (task.id === this.#options.source.current()) says.push(run("  this session's", accent));
+		if (isStale(task, now)) says.push(run("  stale", asks));
 		const when = this.#finished
 			? `finished ${ago(task.finished ?? task.worked, now)} ago`
 			: `${ago(task.worked, now)} ago`;
-		const left = ` ${mark} ${paint.style(task.name, { fg: selected ? text : subtle, bold: selected })}  ${marks}`;
-		const right = paint.fg(muted, when);
-		const first = `${left}${" ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 1))}${right}`;
 		const others = this.#options.source.sessionsOn(task);
 		const about = this.#finished ? (task.state.sections.outcome ?? goal(task)) : goal(task) || "no goal yet";
-		const details = [
-			task.branches.length > 0 ? paint.fg(pine, task.branches.join(", ")) : "",
-			others > 0 ? paint.fg(foam, `${others} open ${others === 1 ? "session" : "sessions"}`) : "",
-		]
-			.filter(Boolean)
-			.join(paint.fg(muted, " · "));
-		const second = `     ${paint.fg(muted, truncateToWidth(about, Math.max(10, width - 8 - visibleWidth(details)), "…"))}${details ? `  ${details}` : ""}`;
+		const facts = [
+			others > 0 ? paint.fg(works, `${others} open ${others === 1 ? "session" : "sessions"}`) : "",
+			task.branches.length > 0 ? paint.fg(faint, task.branches.join(", ")) : "",
+		].filter(Boolean);
+		const go = () => {
+			this.#selected = task.id;
+		};
+		const second: Line = [mark("  "), run(about, isHere ? muted : faint)];
 		return [
-			{ id: task.id, text: first },
-			{ id: undefined, text: second },
+			{ id: task.id, text: listRow(paint, width, isHere, says, paint.fg(faint, when)), go },
+			{ text: listRow(paint, width, false, second, facts.join("  ")), go },
 		];
 	}
 }

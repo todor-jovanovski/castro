@@ -1,7 +1,7 @@
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
+import { plainLines } from "../../test/support/framed.ts";
 import { resetText } from "../tui/meters.ts";
-import { Paint, palette } from "../tui/palette.ts";
+import { Paint, tonesOf } from "../tui/tones.ts";
 import { SESSION_WINDOW_MS, WEEKLY_WINDOW_MS } from "./limit-windows.ts";
 import { type UsageEntry, UsageView, usageLines } from "./usage-view.ts";
 
@@ -57,7 +57,7 @@ function view(shown: UsageEntry[] = entries) {
 			refresh: (force) => refreshes.push(force),
 			watch: () => () => {},
 		},
-		paint: () => new Paint(palette("dark"), "truecolor"),
+		paint: () => new Paint(tonesOf({}), "truecolor"),
 		requestRender: () => {},
 		close: () => {
 			closed = true;
@@ -69,7 +69,7 @@ function view(shown: UsageEntry[] = entries) {
 		usage,
 		refreshes,
 		closed: () => closed,
-		screen: () => usage.render(100).map((line) => stripTerminalSequences(line).trimEnd()),
+		screen: () => plainLines(usage, 100),
 	};
 }
 
@@ -78,14 +78,14 @@ describe("UsageView", () => {
 		const { screen, usage } = view();
 		const lines = screen();
 		usage.dispose();
-		expect(lines[0]).toMatch(/◆ castro usage +3 subscriptions/);
-		expect(lines).toContainEqual(expect.stringMatching(/^ work-claude · Anthropic +this session · 2m ago$/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ {3}5h {6}━+ +0% 1h 59m$/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ {3}Fable {3}━/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ GitHub Copilot · individual +. asking$/));
-		expect(lines).toContainEqual(expect.stringMatching(/^ {3}premium ━/));
-		expect(lines).toContain("   Castro cannot ask xAI for its usage; its responses tell none yet.");
-		expect(lines.at(-1)).toBe(" r ask again · q close");
+		expect(lines[0]).toMatch(/Usage ─+ 3 subscriptions/);
+		expect(lines).toContainEqual(expect.stringMatching(/^work-claude · Anthropic +this session's {2}2m ago$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^5h {6}━+ +0% 1h 59m$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^Fable {3}━/));
+		expect(lines).toContainEqual(expect.stringMatching(/^GitHub Copilot · individual +asking$/));
+		expect(lines).toContainEqual(expect.stringMatching(/^premium ━/));
+		expect(lines).toContain("Castro cannot ask xAI for its usage; its responses tell none yet.");
+		expect(lines.at(-1)).toContain("r ask again  esc close");
 	});
 
 	it("asks the providers as it opens, all of them again on r, and closes on q", () => {
@@ -100,7 +100,7 @@ describe("UsageView", () => {
 
 	it("says how to log in when there is no subscription, and as text where no screen can show it", () => {
 		const { screen, usage } = view([]);
-		expect(screen()).toContain("   You are logged in to no subscription.");
+		expect(screen()).toContain("You are logged in to no subscription.");
 		usage.dispose();
 		expect(usageLines([], NOW)).toEqual(["You are logged in to no subscription; /login adds one."]);
 		const week = resetText(NOW + 30 * HOUR, NOW);
