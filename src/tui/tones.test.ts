@@ -1,6 +1,6 @@
-import { colorToRgb } from "@earendil-works/pi-tui";
+import { colorToRgb, indexedColor, rgbColor } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { contrast, tonesOf } from "./tones.ts";
+import { asked, contrast, tonesOf } from "./tones.ts";
 
 const rgb = (hex: string) => ({
 	r: Number.parseInt(hex.slice(1, 3), 16),
@@ -35,5 +35,16 @@ describe("the tones of a terminal's colors", () => {
 		expect(tonesOf(THEMES["Solarized Dark"]).dark).toBe(true);
 		expect(tonesOf({}, "light").dark).toBe(false);
 		expect(colorToRgb(tonesOf({}).text)).not.toEqual(colorToRgb(tonesOf({}, "light").text));
+	});
+});
+
+describe("a color in a terminal of 256", () => {
+	it("is the nearest of them, a gray for what is almost one, and as it is where there are more", () => {
+		const soft = rgbColor(198, 190, 188);
+		expect(asked(soft, "truecolor")).toBe(soft);
+		expect(asked(soft, "256color")).toEqual(indexedColor(250));
+		expect(asked(rgbColor(144, 231, 182), "256color")).toEqual(indexedColor(115));
+		expect(asked(rgbColor(0, 0, 0), "256color")).toEqual(indexedColor(16));
+		expect(asked(indexedColor(4), "256color")).toEqual(indexedColor(4));
 	});
 });

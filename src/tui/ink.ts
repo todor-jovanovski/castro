@@ -10,6 +10,7 @@ import {
 	type TerminalColorMode,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+import { asked } from "./tones.ts";
 
 export interface Run {
 	t: string;
@@ -89,11 +90,12 @@ export function toText(line: Line, mode: TerminalColorMode): string {
 				continue;
 			}
 			// What it resets, it goes back to the color it lies on.
-			const under = backgroundAnsi(one.bg, mode);
+			const under = backgroundAnsi(asked(one.bg, mode), mode);
 			out += `${under}${one.t.replace(BACKGROUND_RESETS, (reset) => reset + under)}\x1b[49m`;
 			continue;
 		}
-		const { fg, bg, bold, italic, under, strike } = one;
+		const { bold, italic, under, strike } = one;
+		const [fg, bg] = [one.fg && asked(one.fg, mode), one.bg && asked(one.bg, mode)];
 		out += styleText(one.t, { fg, bg, bold, italic, underline: under, strikethrough: strike }, mode);
 	}
 	return link === undefined ? out : `${out}\x1b]8;;\x07`;

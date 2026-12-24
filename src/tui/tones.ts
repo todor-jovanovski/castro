@@ -4,6 +4,7 @@
 import {
 	type Color,
 	colorToRgb,
+	indexedColor,
 	mixColors,
 	parseColor,
 	rgbColor,
@@ -117,6 +118,33 @@ export function fuel(tones: Tones, share: number): Color {
 	return share >= 0.85 ? tones.failed : share >= 0.6 ? tones.asks : tones.soft;
 }
 
+/** The levels of red, green and blue in the first of a terminal's 256 colors, and the 24 grays that come last. */
+const LEVELS = [0, 95, 135, 175, 215, 255];
+const GRAYS = Array.from({ length: 24 }, (_, at) => 8 + 10 * at);
+const nearest = new WeakMap<Color, Color>();
+
+/**
+ * A color as the terminal is asked for it. Where that has 256, it is the nearest of them, which for what is almost gray
+ * is a gray; pi takes the nearest that has a tint for any but a perfect one, by which soft words turn pink.
+ */
+export function asked(color: Color, mode: TerminalColorMode): Color {
+	if (mode === "truecolor" || color.kind === "indexed") return color;
+	let near = nearest.get(color);
+	if (near) return near;
+	const { r, g, b } = colorToRgb(color);
+	const closest = (all: readonly number[], to: number) =>
+		all.reduce((best, each, at) => (Math.abs(each - to) < Math.abs((all[best] ?? 0) - to) ? at : best), 0);
+	const away = (red: number, green: number, blue: number) =>
+		0.299 * (red - r) ** 2 + 0.587 * (green - g) ** 2 + 0.114 * (blue - b) ** 2;
+	const [red, green, blue] = [r, g, b].map((channel) => closest(LEVELS, channel)) as [number, number, number];
+	const at = closest(GRAYS, 0.299 * r + 0.587 * g + 0.114 * b);
+	const gray = GRAYS[at] ?? 0;
+	const isGray = away(gray, gray, gray) < away(LEVELS[red] ?? 0, LEVELS[green] ?? 0, LEVELS[blue] ?? 0);
+	near = indexedColor(isGray ? 232 + at : 16 + 36 * red + 6 * green + blue);
+	nearest.set(color, near);
+	return near;
+}
+
 /** Writes text in the tones, in the color mode the terminal takes. */
 export class Paint {
 	readonly tones: Tones;
@@ -128,7 +156,9 @@ export class Paint {
 	}
 
 	style(text: string, style: TextStyle): string {
-		return text ? styleText(text, style, this.mode) : "";
+		const { fg, bg } = style;
+		const colors = { ...(fg ? { fg: asked(fg, this.mode) } : {}), ...(bg ? { bg: asked(bg, this.mode) } : {}) };
+		return text ? styleText(text, { ...style, ...colors }, this.mode) : "";
 	}
 
 	fg(color: Color, text: string): string {

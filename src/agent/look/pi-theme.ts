@@ -2,8 +2,14 @@
 // extensions draw themselves, as /settings or highlighted code, is drawn in the tones Castro makes of the same colors.
 // A theme you chose by name stays as it is, and the tones are made from it instead.
 import { Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { colorToHex, colorToRgb, type TerminalColorMode, type TerminalColors } from "@earendil-works/pi-tui";
-import { mixed, type Tones, tonesOf } from "../../tui/tones.ts";
+import {
+	type Color,
+	colorToHex,
+	colorToRgb,
+	type TerminalColorMode,
+	type TerminalColors,
+} from "@earendil-works/pi-tui";
+import { asked, mixed, type Tones, tonesOf } from "../../tui/tones.ts";
 
 /** Where pi keeps the theme all of its modules draw with. */
 const THEME_KEY = Symbol.for("@earendil-works/pi-coding-agent:theme");
@@ -54,7 +60,10 @@ type ThemeBackgrounds = ConstructorParameters<typeof Theme>[1];
 /** pi's own theme in the look's colors. */
 export function lookTheme(tones: Tones, mode: TerminalColorMode): Theme {
 	const { text, soft, muted, faint, line, accent, works, asks, done, failed, link, ground } = tones;
-	const hex = colorToHex;
+	const hex = (color: Color) => {
+		const kept = asked(color, mode);
+		return kept.kind === "indexed" ? kept.index : colorToHex(kept);
+	};
 	const colors: ThemeColors = {
 		accent: hex(accent),
 		border: hex(line),
