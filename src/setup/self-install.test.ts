@@ -37,13 +37,19 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-/** A package whose installer records its arguments and its Node mirror, and exits as EXIT says. */
+/**
+ * A package whose installer records its arguments and its Node mirror, and exits as EXIT says. The record is there only
+ * once it is whole, as a test may stop the installer as soon as it is.
+ */
 function fakePackage(castro: Record<string, unknown>, sha256 = "0".repeat(64)): string {
 	const dir = join(root, "package", "castro");
 	mkdirSync(join(dir, "bin"), { recursive: true });
 	writeFileSync(
 		join(dir, "bin", "castro.js"),
-		`require("node:fs").writeFileSync(process.env.RECORD, JSON.stringify({ args: process.argv.slice(2), mirror: process.env.CASTRO_NODE_MIRROR ?? null }));
+		`const { renameSync, writeFileSync } = require("node:fs");
+const { RECORD, CASTRO_NODE_MIRROR: mirror = null } = process.env;
+writeFileSync(RECORD + ".part", JSON.stringify({ args: process.argv.slice(2), mirror }));
+renameSync(RECORD + ".part", RECORD);
 if (process.env.WAIT) setInterval(() => {}, 1000);
 else process.exit(Number(process.env.EXIT ?? 0));
 `,
