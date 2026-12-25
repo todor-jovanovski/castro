@@ -7,6 +7,8 @@ What working on Castro itself teaches that its code and its errors do not say.
 - The package, pi, nvim and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
 - A pi test that drives the terminal and needs an editor server, as the debug and editor tools do, starts the installed `castro`: `install(sandbox)`, then `TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ...)`, as `test/pi/debug.test.ts` does.
   `sandbox.startTerminal` runs the development launcher, whose editor tools refuse to start an editor server.
+- Installing Castro writes some 16,000 files, and on CI's Macs four installs at once have taken over two minutes each.
+  Tests that only look at what an install left share one, through a fixture for the whole file, as `test/package/update.test.ts` does.
 - Try Neovim Lua against the Neovim Castro pins, the newest folder in `.build/neovim`, not the installed Castro's, which may be older.
 - When nvim-dap does nothing in an editor server, start it with `CASTRO_DAP_LOG_LEVEL=TRACE` and read `stdpath('log')/dap.log`.
   nvim-dap reports through `vim.notify`, which `:messages` does not always show.

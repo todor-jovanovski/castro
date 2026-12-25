@@ -13,6 +13,11 @@ import { throwawayFolder } from "./throwaway-folders.ts";
  * seconds on a loaded Intel runner.
  */
 export const STARTUP_MS = 60_000;
+/**
+ * How long installing Castro from a folder may take, its plugins seeded, which only bounds a hang: on CI's Intel Macs,
+ * with other test files running, one has taken over two minutes.
+ */
+export const INSTALL_MS = 180_000;
 /** What the message box shows at its edge once an agent is ready for what you type: how full its context is. */
 export const AGENT_READY = "% full";
 

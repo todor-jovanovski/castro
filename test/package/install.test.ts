@@ -22,7 +22,7 @@ import { test } from "../pi/fixtures.ts";
 import { scriptedModel } from "../pi/scripted-model.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
+import { AGENT_READY, INSTALL_MS, STARTUP_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 
@@ -55,12 +55,6 @@ function herdrProgram(): string {
 	if (!found) throw new Error("The tests need herdr on the PATH");
 	return found;
 }
-
-/**
- * How long an install may take before a test calls it a hang: on CI's Intel Macs, with every test file running at
- * once, one has taken over two minutes.
- */
-const INSTALL_MS = 180_000;
 
 /** Installs the built package as you first would, by running it from its folder. */
 async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {

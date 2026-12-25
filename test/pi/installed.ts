@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { test as base, expect, inject } from "vitest";
 import { liveEditorServers } from "../../src/editor/server.ts";
-import { CastroSandbox } from "../support/sandbox.ts";
+import { CastroSandbox, INSTALL_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 export const castroPackage = inject("castroPackage");
@@ -33,7 +33,7 @@ export async function install(sandbox: CastroSandbox): Promise<Record<string, st
 		CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
 	};
 	await seedEditorPlugins(sandbox.home, castroPackage);
-	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: 120_000 });
+	const installed = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: INSTALL_MS });
 	expect(installed.status, installed.stderr).toBe(0);
 	return { ...sandbox.env, ...env };
 }

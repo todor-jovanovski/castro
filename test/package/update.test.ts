@@ -2,35 +2,38 @@
 // release in the agent. Installing a release whose provenance verifies needs a real attestation by Castro's release
 // workflow, which only a published release has, so these cover what castro update decides before downloading; the
 // download and its checks are covered by src/setup/releases.test.ts and src/setup/attestation.test.ts.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, inject } from "vitest";
+import { test as base, describe, expect } from "vitest";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
 import { compareVersions } from "../../src/setup/versions.ts";
-import { test } from "../pi/fixtures.ts";
+import { useSandbox } from "../pi/fixtures.ts";
+import { castroPackage, install } from "../pi/installed.ts";
 import { scriptedModel } from "../pi/scripted-model.ts";
 import { startReleasesServer } from "../support/releases-server.ts";
-import type { CastroSandbox } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
+import { type CastroSandbox, INSTALL_MS } from "../support/sandbox.ts";
 
-const castroPackage = inject("castroPackage");
 const pkg = readCastroPackage(castroPackage);
 const repository = pkg.releases?.repository ?? "";
 
-async function install(sandbox: CastroSandbox): Promise<void> {
-	await seedEditorPlugins(sandbox.home, castroPackage);
-	const installed = await sandbox.run(["update", "--from", castroPackage], {
-		env: { CASTRO_NODE_MIRROR: inject("nodeMirror"), CASTRO_NEOVIM_MIRROR: inject("neovimMirror") },
-		timeoutMs: 120_000,
-	});
-	expect(installed.status, installed.stderr).toBe(0);
-}
+/** One sandbox with Castro installed for the whole file, whose tests take their turns in it: installing is the slow part. */
+const test = base.extend<{ $file: { sandbox: CastroSandbox } }>({
+	sandbox: [
+		// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
+		({}, use) =>
+			useSandbox(async (sandbox) => {
+				await install(sandbox);
+				await use(sandbox);
+			}),
+		{ scope: "file" },
+	],
+});
 
-describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
+// The first test's time counts the install.
+describe("castro update from releases", { timeout: INSTALL_MS + 120_000 }, () => {
 	test("keeps a version as new as the newest release, saying how to install the release anyway", async ({
 		sandbox,
 	}) => {
-		await install(sandbox);
 		/** What castro update says with a newest release, which the version installed is as new as. */
 		const check = async (latest: string) => {
 			const server = await startReleasesServer({ repository, latestTag: `v${latest}` });
@@ -57,7 +60,6 @@ describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
 	});
 
 	test("says when there is no release, and fails when GitHub shows none", async ({ sandbox }) => {
-		await install(sandbox);
 		const none = await startReleasesServer({ repository });
 		try {
 			const updated = await sandbox.run(["update"], { env: { CASTRO_RELEASES_URL: none.url } });
@@ -77,14 +79,12 @@ describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
 	});
 
 	test("an agent checks the releases, logs what it found and says only a newer one is out", async ({ sandbox }) => {
-		await install(sandbox);
-		const castroLog = join(sandbox.home, ".castro", "logs", "castro.log");
-		const logged = (line: string) =>
-			existsSync(castroLog) && readFileSync(castroLog, "utf8").includes(`update: ${line}\n`);
+		const castroLog = () => readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8");
 		const releaseCheck = join(sandbox.home, ".castro", "install", "release-check.json");
 		/** Runs an agent that finds the newest release on GitHub, until it logs what it found; returns all it wrote. */
 		const agentFinding = async (latest: string, found: string): Promise<string> => {
 			rmSync(releaseCheck, { force: true });
+			const loggedBefore = castroLog().length;
 			const server = await startReleasesServer({ repository, latestTag: `v${latest}` });
 			const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 			const agent = sandbox.startTerminal(model.args, {
@@ -92,7 +92,7 @@ describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
 			});
 			try {
 				const deadline = Date.now() + 30_000;
-				while (!logged(`an agent checked the releases: ${found}`)) {
+				while (!castroLog().slice(loggedBefore).includes(`update: an agent checked the releases: ${found}\n`)) {
 					if (Date.now() > deadline) throw new Error(`Castro never logged that ${found}:\n${agent.screen()}`);
 					await new Promise((resolve) => setTimeout(resolve, 100));
 				}
@@ -116,7 +116,6 @@ describe.concurrent("castro update from releases", { timeout: 240_000 }, () => {
 	});
 
 	test("an agent says a newer release is out, from what the last check found", async ({ sandbox }) => {
-		await install(sandbox);
 		writeFileSync(
 			join(sandbox.home, ".castro", "install", "release-check.json"),
 			JSON.stringify({ checkedAt: new Date().toISOString(), latest: "99.0.0" }),
