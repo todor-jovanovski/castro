@@ -44,6 +44,7 @@ import { trailingLocationLine } from "../location-line.ts";
 import type { Note } from "./noted.ts";
 import { burning, GUTTER, goneDark, many, marked, measure, Part, partId, rowsOf, under, type View } from "./part.ts";
 import { type AssistantMessage, dataOf } from "./pi-screen.ts";
+import { pictureLines } from "./pictures.ts";
 import {
 	type CommandOutput,
 	commandOutput,
@@ -525,11 +526,11 @@ export class StepPart extends Part {
 		// Its line and what hangs below it are on one thread, which a line alone needs none of.
 		const below = body.length > 0 ? hanging([...others, ...body], gutter) : others.map((line) => under(line));
 		const rows = [marked([light], first), ...below].map((line) => row(cut(line, view.width - 1), act));
-		for (const image of tool.imageComponents) {
-			// A picture is drawn by the terminal, over the empty lines below the one that holds it.
-			rows.push(blank(), ...image.render(view.width - 5).map((line) => row([mark("   "), raw(line, 0)])));
-		}
-		this.#isAlone = body.length === 0 && tool.imageComponents.length === 0;
+		const pictures = tool.imageComponents
+			.map((picture) => pictureLines(picture, view.width - 5))
+			.filter((lines) => lines.length > 0);
+		rows.push(...pictures.flatMap((lines) => [blank(), ...lines.map((line) => row([mark("   "), raw(line, 0)]))]));
+		this.#isAlone = body.length === 0 && pictures.length === 0;
 		return rows;
 	}
 

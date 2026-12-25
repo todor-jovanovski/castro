@@ -1,10 +1,11 @@
 // The terminal UI Castro draws over pi's (ADR-0028), in the built castro: a session from its landing through a turn, as
 // it is seen while it goes on, opened, and again once the session is resumed; and the form the agent asks you in.
-import { globSync, readFileSync } from "node:fs";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonObject } from "@earendil-works/pi-ai";
 import { describe, expect } from "vitest";
 import { openSessions } from "../../src/sessions/open-sessions.ts";
+import { plainPng } from "../support/png.ts";
 import { AGENT_READY, type CastroSandbox, STARTUP_MS } from "../support/sandbox.ts";
 import type { TerminalSession } from "../support/terminal.ts";
 import { test } from "./fixtures.ts";
@@ -111,6 +112,51 @@ describe("the agent's terminal UI", () => {
 			expect(screen).not.toContain("Where do we");
 		} finally {
 			again.dispose();
+		}
+	});
+
+	test("makes room for a picture by its form and the letters', and none where the terminal shows no pictures", async ({
+		sandbox,
+	}) => {
+		writeFileSync(join(sandbox.cwd, "wide.png"), plainPng(600, 300));
+		writeFileSync(join(sandbox.cwd, "icon.png"), plainPng(32, 32));
+		const read = (path: string) => ({ toolCalls: [{ name: "read", arguments: { path } }] });
+		const model = scriptedModel(sandbox, [read("wide.png"), read("icon.png"), { text: "Both are black." }]);
+		/** Waits until so many lines lie between the steps that read them, and after the second. */
+		const room = (agent: TerminalSession, wide: number, icon: number) =>
+			agent.waitForScreen(
+				new RegExp(
+					`Read wide\\.png  a picture\\n(?: *\\n){${wide}} {3}Read icon\\.png  a picture\\n(?: *\\n){${icon}} ◆ Both`,
+				),
+				30_000,
+			);
+		const env = { ...model.env, TERM_PROGRAM: "casterm" };
+
+		// As Casterm was: it said nothing of what it refused, and every picture was a hole in the page.
+		const cell = { width: 10, height: 20 };
+		const refusing = sandbox.startTerminal(model.args, { env, pictures: { shown: false, cell } });
+		try {
+			await refusing.waitForScreen(AGENT_READY, STARTUP_MS);
+			refusing.write("What is on them?\r");
+			await room(refusing, 0, 1);
+			expect(refusing.output()).not.toContain("a=T");
+			refusing.write(CTRL_D);
+			await refusing.waitForExit();
+		} finally {
+			refusing.dispose();
+		}
+
+		const pictures = { shown: true, cell };
+		const showing = sandbox.startTerminal([...model.args, "-c"], { env, pictures });
+		try {
+			// 60 letters wide, and the icon twice its size, with an empty line before and after each.
+			await room(showing, 1 + 15 + 1, 1 + 4 + 1);
+			expect(showing.output()).toMatch(/a=T,f=100,q=2,C=1,c=60,r=15/);
+			pictures.cell = { width: 10, height: 30 };
+			showing.resize(120, 41);
+			await room(showing, 1 + 10 + 1, 1 + 2 + 1);
+		} finally {
+			showing.dispose();
 		}
 	});
 

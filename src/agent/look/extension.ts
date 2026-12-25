@@ -27,6 +27,7 @@ import { Noted } from "./noted.ts";
 import { TURN_ENTRY } from "./page.ts";
 import type { TurnEnd } from "./parts.ts";
 import type { AssistantMessage } from "./pi-screen.ts";
+import { askAboutPictures } from "./pictures.ts";
 import type { KeptThoughts } from "./thoughts.ts";
 
 /** At most how many open tasks and latest sessions the landing shows. */
@@ -248,6 +249,7 @@ export function castroLook(pi: ExtensionAPI): void {
 				look.landing.home = { ...look.landing.home, recent };
 				render();
 			}),
+			askAboutPictures(look.screen, (listen) => ctx.ui.onTerminalInput(listen)),
 			ctx.ui.onTerminalInput((data) => {
 				look.motion.touch();
 				return landingKeys(look, data) ? { consume: true } : undefined;
