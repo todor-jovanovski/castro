@@ -62,6 +62,9 @@ jobs:
         level: [package, pi, nvim, e2e]
     env:
       LEVEL: ${{ matrix.level }}
+      # The debugger for MAUI apps on phones, whose .NET build takes a minute or more here and which only tests with a
+      # phone use, goes into the package only where the package itself is tested.
+      CASTRO_BUILD_WITHOUT_MAUI: ${{ matrix.level != 'package' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,17 +72,16 @@ jobs:
 
       - uses: $/.github/actions/setup
 
-      # At the version the Go debugger's fixture names, which builds the fixture and Delve; GitHub's Macs keep theirs off
-      # the PATH.
+      # Go, which builds Delve and the Go debugger's fixture: one GitHub's Macs come with, though off the PATH.
       - if: matrix.level == 'nvim'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: test/fixtures/debug/go/go.mod
+          go-version: "1.27"
           # No cache: every run installs from scratch, so a broken install cannot hide (docs/phase-1-plan.md).
           cache: false
 
-      # The unit tests, before the package they are of, as they take under a minute.
-      - if: matrix.level == 'package'
+      # The unit tests, beside the level that takes the least.
+      - if: matrix.level == 'pi'
         run: npm test
 
       - run: npm run "test:$LEVEL"

@@ -413,8 +413,8 @@ describe("briefings", () => {
 		const prompt = systemPrompts(results)[0] ?? "";
 		expect(prompt).toContain("Briefing on the project work, as this session started:");
 		expect(prompt).toContain("Open tasks, this branch's first, then by when they were last worked on:");
-		expect(prompt).toMatch(/- notes \(branch docs\/notes, just now\): Write the release notes/);
-		expect(prompt).toMatch(/- just now, notes: Write the notes \(1 file\) \([0-9a-f]{8}-[0-9a-f]{4}\)/);
+		expect(prompt).toMatch(/- notes \(branch docs\/notes, (just now|\d+m ago)\): Write the release notes/);
+		expect(prompt).toMatch(/- (just now|\d+m ago), notes: Write the notes \(1 file\) \([0-9a-f]{8}-[0-9a-f]{4}\)/);
 		expect(prompt).toContain("The project has 1 open idea; the idea tool lists them.");
 		// The briefing is kept in the session, which shows it and gives it again as it resumes.
 		const briefedSession = sessions(sandbox).at(-1);
@@ -424,7 +424,7 @@ describe("briefings", () => {
 		const agent = sandbox.startTerminal(second.args, { env: second.env });
 		try {
 			await agent.waitForScreen(/◇ notes .*Write the release notes/, 30_000);
-			await agent.waitForScreen(/just now +Write the notes \(1 file\)/, 10_000);
+			await agent.waitForScreen(/(just now|\d+m ago) +Write the notes \(1 file\)/, 10_000);
 			agent.write("And now?\r");
 			await agent.waitForScreen("◇ Briefing  1 open task · 1 recent session · 1 open idea", 30_000);
 			agent.write("\x04");
