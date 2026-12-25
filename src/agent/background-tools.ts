@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { type BackgroundCommand, BackgroundCommands, type CommandSpec } from "../background/commands.ts";
 import { describeCommand, lastLines, plainOutput } from "../background/describe.ts";
 import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../history/entries.ts";
-import { agentActionKeys } from "./agent-keys.ts";
+import { MOVE_TO_BACKGROUND } from "./agent-keys.ts";
 import { offerBackground } from "./look/look.ts";
 
 let commands: BackgroundCommands | undefined;
@@ -44,7 +44,7 @@ const HINT_AFTER_MS = 2000;
 const LAST_LINES = 20;
 const DEFAULT_WAIT_SECONDS = 600;
 
-export interface ShellSettings {
+interface ShellSettings {
 	settings: () => SettingsManager;
 	/** The environment a command runs in, from the one pi gives it. */
 	environment: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
@@ -56,11 +56,6 @@ function text(value: string, structured?: JsonObject): AgentToolResult<BashToolD
 		details: undefined,
 		...(structured ? { structuredContent: structured } : {}),
 	};
-}
-
-/** The key that moves a command to the background, as the agent's key file has it. */
-function moveKey(): string | undefined {
-	return agentActionKeys("move-to-background")[0];
 }
 
 function movedText(command: BackgroundCommand): string {
@@ -76,47 +71,30 @@ function movedText(command: BackgroundCommand): string {
 const BACKGROUND_PARAMETER =
 	"Run the command in the background, for a command that takes long, such as a test suite, a build, a dev server or a wait on CI: the call returns at once with the command's id, and its end reaches you as a message";
 
-/** What a caller adds to how a command runs, as the debug tool's run adds the debugger's environment. */
-export interface CommandHooks {
-	/** Changes the environment the command runs in, after it was made the one castro was started with. */
-	environment?: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
-	/** Called once the command's shell started, with its process. */
-	started?: (pid: number) => void;
-	/** Called once the command runs in the background, started there or moved there by you. */
-	inBackground?: (command: BackgroundCommand) => void;
-	/** Called once the command ended, wherever it ran. */
-	ended?: () => void;
-}
-
 type BashExecute = ToolDefinition<ReturnType<typeof bashParameters>, BashToolDetails | undefined>["execute"];
 
 /**
  * Runs a command as the bash tool does: through pi's bash tool, in the environment castro was started with, in the
  * foreground until you move it to the background, or in the background from the start.
  */
-export async function runCommand(
+async function runCommand(
 	shell: ShellSettings,
 	toolCallId: string,
 	params: { command: string; timeout?: number; run_in_background?: boolean },
 	signal: Parameters<BashExecute>[2],
 	onUpdate: Parameters<BashExecute>[3],
 	ctx: Parameters<BashExecute>[4],
-	hooks: CommandHooks = {},
 ): Promise<AgentToolResult<BashToolDetails | undefined>> {
 	const { run_in_background: inBackground, ...bashParams } = params;
 	const settings = shell.settings();
 	const shellConfig = getShellConfig(settings.getShellPath());
 	const session = ctx.sessionManager.getSessionId();
-	const environment = (env: NodeJS.ProcessEnv) => {
-		const callers = shell.environment(env);
-		return hooks.environment ? hooks.environment(callers) : callers;
-	};
 	const bash = (operations: BashOperations) =>
 		// Built for each command, from the settings as they are, as pi builds its own bash tool.
 		createBashToolDefinition(ctx.cwd, {
 			commandPrefix: settings.getShellCommandPrefix(),
 			shellPath: settings.getShellPath(),
-			spawnHook: (context) => ({ ...context, env: environment(context.env) }),
+			spawnHook: (context) => ({ ...context, env: shell.environment(context.env) }),
 			operations,
 		});
 	const spec = (run: string, cwd: string, env: NodeJS.ProcessEnv | undefined): CommandSpec => ({
@@ -140,11 +118,6 @@ export async function runCommand(
 		if (!prepared) throw new Error("The command could not be prepared to run in the background");
 		const started = backgroundCommands().start(prepared, bashParams.timeout);
 		if (started.state === "failed") throw new Error(`The command did not start: ${started.error}`);
-		if (started.pid) hooks.started?.(started.pid);
-		hooks.inBackground?.(started);
-		void backgroundCommands()
-			.whenEnded(started.id)
-			?.then(() => hooks.ended?.());
 		const said = [
 			`${BACKGROUND_STARTED}${started.id}; its end will reach you as a message.`,
 			"Go on with your work, or end your turn; use the background tool to read its output, wait on it or stop it.",
@@ -162,17 +135,8 @@ export async function runCommand(
 	const operations: BashOperations = {
 		exec: (run, cwd, options) => {
 			const foreground = backgroundCommands().runForeground(spec(run, cwd, options.env), options);
-			if (foreground.pid) hooks.started?.(foreground.pid);
-			void foreground.moved.then((command) => {
-				hooks.inBackground?.(command);
-				movedResolve(command);
-			});
-			const ended = () => hooks.ended?.();
-			void foreground.done.then(ended, ended);
-			const key = moveKey();
-			if (ctx.mode === "tui" && key) {
-				hint = setTimeout(() => offerBackground(key), HINT_AFTER_MS);
-			}
+			void foreground.moved.then(movedResolve);
+			if (ctx.mode === "tui") hint = setTimeout(() => offerBackground(MOVE_TO_BACKGROUND), HINT_AFTER_MS);
 			return foreground.done;
 		},
 	};

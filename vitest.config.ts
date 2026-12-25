@@ -5,7 +5,7 @@ const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.u
 	dependencies: Record<string, string>;
 };
 
-/** A test level that runs the built castro, or the Neovim it installs, from its folder in test/. */
+/** A test level that runs the built castro, from its folder in test/. */
 function castroLevel(name: string, testTimeout: number): TestProjectInlineConfiguration {
 	return {
 		extends: true,
@@ -16,8 +16,6 @@ function castroLevel(name: string, testTimeout: number): TestProjectInlineConfig
 				"test/support/throwaway-folders.ts",
 				"test/support/castro-package.ts",
 				"test/support/runtime-releases.ts",
-				"test/support/editor-plugins.ts",
-				"test/support/herdr-registry-guard.ts",
 			],
 			testTimeout,
 			// On CI's Macs a wait now and then runs out for nothing Castro did, a different test each time (ADR-0029), so a
@@ -41,18 +39,12 @@ export default defineConfig({
 					name: "unit",
 					include: ["src/**/*.test.ts", "build/**/*.test.ts"],
 					setupFiles: ["test/support/unit-home.ts"],
-					globalSetup: ["test/support/herdr-registry-guard.ts"],
 				},
 			},
 			// castro runs of up to 90 seconds each and waits of up to a minute, which only bound a hang: on a loaded Intel
 			// runner one agent run alone has taken over 30 seconds.
 			castroLevel("package", 180_000),
 			castroLevel("pi", 180_000),
-			// Waits of up to 30 seconds, as long as an agent lets an editor server take to answer, which only bound a hang: on
-			// a loaded Intel runner, tests of under a second have taken 15.
-			castroLevel("nvim", 60_000),
-			// Several waits of up to a minute each, which only bound a hang.
-			castroLevel("e2e", 180_000),
 		],
 	},
 });

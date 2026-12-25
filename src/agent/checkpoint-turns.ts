@@ -16,11 +16,11 @@ import {
 	SessionCheckpoints,
 	type TurnRecord,
 } from "../checkpoints/checkpoints.ts";
-import { folderOnly, type Workspace, workspaceOf } from "../editor/workspace.ts";
 import { textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { processFolder } from "../processes.ts";
 import { findTask } from "../tasks/tasks.ts";
+import { folderOnly, type Workspace, workspaceOf } from "../workspace.ts";
 import { taskSession } from "./task-session.ts";
 
 /** How long checkpoints are kept after the task they belong to finishes, or a session's last turn without one. */

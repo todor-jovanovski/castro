@@ -1,42 +1,11 @@
 // Casterm's socket (https://github.com/todor-jovanovski/casterm): one JSON request a line, answered by its id. Castro
-// asks it what an environment gives an agent: to show its state, open panes, and go to one.
+// asks it what the terminal gives an agent: to show its state, open files and sessions, and go to a pane.
 import { connect } from "node:net";
 
 /** The Casterm pane this process runs in: its daemon's socket, which names the Casterm, and the pane's id. */
 export interface CastermPlace {
 	socket: string;
 	pane: number;
-}
-
-export interface CastermPane {
-	id: number;
-	title: string;
-	cwd: string;
-	exited?: number;
-}
-
-export type CastermLayout = number | { children: CastermLayout[] };
-
-export interface CastermSession {
-	id: number;
-	name: string;
-	root: string;
-	tabs: { id: number; layout: CastermLayout }[];
-}
-
-export interface CastermState {
-	sessions: CastermSession[];
-	panes: CastermPane[];
-}
-
-/** What a new terminal pane runs. */
-export interface CastermTerminal {
-	command: string[];
-	cwd: string;
-	env?: Record<string, string>;
-	/** Names it as a run, which opens among the session's other runs. */
-	run?: string;
-	background?: boolean;
 }
 
 export function castermPlace(env: NodeJS.ProcessEnv = process.env): CastermPlace | undefined {
@@ -94,31 +63,17 @@ export class CastermApi {
 		});
 	}
 
-	state(): Promise<CastermState> {
-		return this.request<CastermState>("state");
-	}
-
-	async pane(id: number): Promise<CastermPane | undefined> {
-		return (await this.state()).panes.find((pane) => pane.id === id);
-	}
-
-	/** The session a pane is in now, wherever it was moved. */
-	async sessionOf(pane: number): Promise<CastermSession | undefined> {
-		const holds = (layout: CastermLayout): boolean =>
-			typeof layout === "number" ? layout === pane : layout.children.some(holds);
-		return (await this.state()).sessions.find((session) => session.tabs.some((tab) => holds(tab.layout)));
+	/** Whether a pane is still open, in whichever session it was moved to. */
+	async hasPane(id: number): Promise<boolean> {
+		return (await this.request<{ panes: { id: number }[] }>("state")).panes.some((pane) => pane.id === id);
 	}
 
 	focus(pane: number): Promise<void> {
 		return this.request("focus", { pane });
 	}
 
-	async newTab(session: number, terminal: CastermTerminal, name?: string): Promise<number> {
-		return (await this.request<{ pane: number }>("new-tab", { session, ...(name ? { name } : {}), ...terminal })).pane;
-	}
-
 	/** Opens a file beside a pane, in the editor that is there if one is. */
-	open(target: string, pane: number, line?: number): Promise<void> {
-		return this.request("open", { target, pane, ...(line ? { line } : {}) });
+	open(target: string, pane: number): Promise<void> {
+		return this.request("open", { target, pane });
 	}
 }

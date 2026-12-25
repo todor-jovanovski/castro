@@ -1,5 +1,7 @@
 # Neovim plugins belong to an installed version, and tools are locked and stored once per version
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 Castro keeps its Neovim plugins in one folder per plugin lockfile, `~/.castro/install/nvim-plugins/<lockfile hash>`, which `castro update` fills before the version becomes current.
 Tools are stored one per folder, `~/.castro/tools/<name>@<version>+<hash>`, where the hash is of the tool's entry in the lockfile, so a tool locked again at the same version with other files never reuses the earlier install; an editor server runs those its version names.
 We chose this because editor servers live for hours, so after an update old and new versions run side by side, and a folder shared between them would have one reinstalling what the other is running, such as Roslyn.

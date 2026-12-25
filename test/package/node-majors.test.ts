@@ -15,7 +15,6 @@ import { test } from "../pi/fixtures.ts";
 import { scriptedModel } from "../pi/scripted-model.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import { type CastroSandbox, INSTALL_MS } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 const castroPackage = inject("castroPackage");
 const { build } = (
@@ -36,7 +35,6 @@ async function variant(sandbox: CastroSandbox, suffix: string, node?: RuntimePin
 	manifest.castro.build = `${build}.${suffix}`;
 	if (node) manifest.castro.node = node;
 	writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
-	await seedEditorPlugins(sandbox.home, dir);
 	return dir;
 }
 
@@ -52,10 +50,11 @@ test("castro update and castro rollback keep each Node major version's pi packag
 		},
 	]);
 	try {
+		// Beside the pinned Node's, in the same mirror.
+		await keepRelease(NODE, otherNode);
 		const env = {
 			PATH: `${join(sandbox.home, ".local", "bin")}:/usr/bin:/bin`,
-			CASTRO_NODE_MIRROR: await keepRelease(NODE, otherNode),
-			CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
+			...inject("runtimeMirrors"),
 			npm_config_registry: registry.url,
 			npm_config_cache: join(sandbox.root, "npm-cache"),
 		};
@@ -74,7 +73,6 @@ test("castro update and castro rollback keep each Node major version's pi packag
 		mkdirSync(sandbox.agentDir, { recursive: true });
 		writeFileSync(join(sandbox.agentDir, "settings.json"), JSON.stringify({ packages: [PROBE] }));
 
-		await seedEditorPlugins(sandbox.home, castroPackage);
 		const first = await sandbox.run(["update", "--from", castroPackage], { env: online, timeoutMs: INSTALL_MS });
 		expect(first.status, first.stderr).toBe(0);
 		expect(first.stdout).toContain(`Installing ${PROBE} for Node ${pinnedMajor}`);

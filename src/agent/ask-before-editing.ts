@@ -1,9 +1,9 @@
-// Ask before editing (docs/phase-3-plan.md step 6, the spec's "Edits and review"): a switch of each session, /ask or its
-// key in the agent, shown in the foot and kept in the session, as unfocused is, and off in every new session. While it is
-// on, each edit and write of the agent's is a proposed edit: a form shows what it changes, and you accept it, reject it
-// with what you say to the agent, or open it in the editor and change it there, where what you leave is what you accept,
-// in the form or in the editor itself. The orchestrator and the environment show the session waiting on you meanwhile,
-// with the file as the question, and the system prompt has the agent change files only with edit and write.
+// Ask before editing (the spec's "Edits and review"): a switch of each session, /ask or its key in the agent, shown in
+// the foot and kept in the session, as unfocused is, and off in every new session. While it is on, each edit and write of
+// the agent's is a proposed edit: a form shows what it changes, and you accept it, reject it with what you say to the
+// agent, or in Casterm open it in the editor and change it there, where what you leave is what you accept, in the form or
+// in the editor itself. The orchestrator and Casterm show the session waiting on you meanwhile, with the file as the
+// question, and the system prompt has the agent change files only with edit and write.
 import {
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -11,15 +11,15 @@ import {
 	generateDiffString,
 	getLanguageFromPath,
 } from "@earendil-works/pi-coding-agent";
+import { castermPlace } from "../casterm/api.ts";
 import { log } from "../log.ts";
 import { type DiffLine, parseDiff } from "../tui/change.ts";
-import { registerAgentKeys } from "./agent-keys.ts";
+import { TOGGLE_ASK } from "./agent-keys.ts";
 import { carrySwitch } from "./carried-switches.ts";
-import type { EditorLink } from "./editor-link.ts";
 import { diffText, type EditAnswer, type EditAsker, type ProposedEdit } from "./file-tools.ts";
 import { highlighted } from "./look/look.ts";
 import { askWithComponent, sheetHeight, sheetPaint } from "./own-overlays.ts";
-import { deleteProposedEditFiles, IN_THE_EDITOR, ProposedEditFiles } from "./proposed-edit-files.ts";
+import { deleteProposedEditFiles, IN_THE_EDITOR, ProposedEditFile } from "./proposed-edit-files.ts";
 import { type EditChoice, ProposedEditView } from "./proposed-edit-view.ts";
 import { ASK_STATUS } from "./statuses.ts";
 
@@ -52,7 +52,6 @@ const aborted = () => new Error("Operation aborted");
 /** Asks you about a proposed edit in its form, until you answer it or the call stops. */
 async function propose(
 	ctx: ExtensionContext,
-	link: EditorLink | undefined,
 	edit: ProposedEdit,
 	signal: AbortSignal | undefined,
 ): Promise<EditAnswer> {
@@ -63,15 +62,18 @@ async function propose(
 	let view: ProposedEditView | undefined;
 	let render = () => {};
 	let rereading: NodeJS.Timeout | undefined;
-	const files = new ProposedEditFiles(edit, link, {
-		answer: (choice) => {
-			log("agent", `you answered its edit to ${edit.path} in the editor`);
-			view?.answer(choice);
-		},
-		say: (text, warning) => view?.say(text, warning),
-	});
+	const casterm = castermPlace();
+	const file =
+		casterm &&
+		new ProposedEditFile(edit, casterm, {
+			answer: (choice) => {
+				log("agent", `you answered its edit to ${edit.path} in the editor`);
+				view?.answer(choice);
+			},
+			say: (text, warning) => view?.say(text, warning),
+		});
 	const reread = async () => {
-		const read = await files.read();
+		const read = await file?.read();
 		if (read && !read.equals(current)) {
 			current = read;
 			if (read.equals(edit.after)) view?.say(IN_THE_EDITOR);
@@ -81,11 +83,11 @@ async function propose(
 	};
 	/** Opening the edit in the editor, while it is under way, which a second e leaves alone. */
 	let opening: Promise<void> | undefined;
-	const open = async () => {
+	const open = async (file: ProposedEditFile) => {
 		view?.say("Opening it in the editor…");
 		try {
-			const said = await files.open(ctx.cwd);
-			view?.say(said ?? IN_THE_EDITOR);
+			await file.open();
+			view?.say(IN_THE_EDITOR);
 			rereading ??= setInterval(() => void reread(), REREAD_MS);
 		} catch (error) {
 			log("agent", `could not open the proposed edit to ${edit.path} in the editor: ${(error as Error).message}`);
@@ -109,9 +111,11 @@ async function propose(
 					paint: sheetPaint,
 					requestRender: render,
 					height: () => sheetHeight(tui.terminal.rows, 14),
-					openInEditor: () => {
-						opening ??= open();
-					},
+					openInEditor:
+						file &&
+						(() => {
+							opening ??= open(file);
+						}),
 					done: (choice) => {
 						signal?.removeEventListener("abort", stopped);
 						done(choice);
@@ -129,20 +133,20 @@ async function propose(
 			log("agent", `you rejected its edit to ${edit.path}`);
 			return { rejected: choice.reject };
 		}
-		const accepted = (await files.take()) ?? current;
+		const accepted = (await file?.read()) ?? current;
 		log("agent", `you accepted its edit to ${edit.path}${accepted.equals(edit.after) ? "" : ", as you changed it"}`);
 		return { accepted };
 	} finally {
 		clearInterval(rereading);
 		// Answered while it was still opening in the editor, it is closed there once it opened, without holding the call.
 		const pending = opening;
-		if (pending) void pending.then(() => files.close());
-		else await files.close();
+		if (pending) void pending.then(() => file?.close());
+		else await file?.close();
 	}
 }
 
 /** What asks you about the agent's edits in a session while it asks before editing, or nothing while it does not. */
-export function editAsker(ctx: ExtensionContext, link: EditorLink | undefined): EditAsker | undefined {
+export function editAsker(ctx: ExtensionContext): EditAsker | undefined {
 	if (!asking) return undefined;
 	if (ctx.mode !== "tui") {
 		return {
@@ -155,7 +159,7 @@ export function editAsker(ctx: ExtensionContext, link: EditorLink | undefined): 
 		};
 	}
 	return {
-		propose: (edit, signal) => propose(ctx, link, edit, signal),
+		propose: (edit, signal) => propose(ctx, edit, signal),
 		tell: (message) => ctx.ui.notify(message, "warning"),
 	};
 }
@@ -172,14 +176,14 @@ export function askBeforeEditing(pi: ExtensionAPI): void {
 		showStatus();
 		ctx.ui.notify(
 			on
-				? "Ask before editing is on: each edit and write of the agent's waits for you to accept, change or reject it"
+				? "Ask before editing is on: each edit and write of the agent's waits for your answer"
 				: "Ask before editing is off",
 			"info",
 		);
 	};
 
 	pi.registerCommand("ask", {
-		description: "Ask before editing: each edit and write of the agent's waits for you to accept, change or reject it",
+		description: "Ask before editing: each edit and write of the agent's waits for your answer",
 		getArgumentCompletions: (prefix) =>
 			["on", "off"].filter((value) => value.startsWith(prefix.trim())).map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
@@ -192,7 +196,10 @@ export function askBeforeEditing(pi: ExtensionAPI): void {
 		},
 	});
 
-	registerAgentKeys(pi, { "toggle-ask": (ctx) => turn(!asking, ctx) });
+	pi.registerShortcut(TOGGLE_ASK, {
+		description: "Toggle ask before editing, which has each edit of the agent's wait for you to accept it",
+		handler: (ctx) => turn(!asking, ctx),
+	});
 	carrySwitch(ASK_ENTRY, () => (asking ? { on: true } : undefined));
 
 	pi.on("session_start", (_event, ctx) => {

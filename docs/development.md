@@ -4,15 +4,11 @@ What working on Castro itself teaches that its code and its errors do not say.
 
 ## Tests
 
-- The package, pi, nvim and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
-- A pi test that drives the terminal and needs an editor server, as the debug and editor tools do, starts the installed `castro`: `install(sandbox)`, then `TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ...)`, as `test/pi/debug.test.ts` does.
-  `sandbox.startTerminal` runs the development launcher, whose editor tools refuse to start an editor server.
-- Installing Castro writes some 16,000 files, and on CI's Macs four installs at once have taken over two minutes each.
+- The package and pi tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
+- Installing Castro writes thousands of files, which CI's Macs are slow at.
   Tests that only look at what an install left share one, through a fixture for the whole file, as `test/package/update.test.ts` does.
-- Try Neovim Lua against the Neovim Castro pins, the newest folder in `.build/neovim`, not the installed Castro's, which may be older.
-- When nvim-dap does nothing in an editor server, start it with `CASTRO_DAP_LOG_LEVEL=TRACE` and read `stdpath('log')/dap.log`.
-  nvim-dap reports through `vim.notify`, which `:messages` does not always show.
-  An adapter that exits at once shows there as "command ... of adapter ... exited with 1"; run that command by hand to see why.
+- A castro run from the package's folder rather than installed links no ripgrep or fd, so a pi test whose agent searches links them itself, as `test/pi/links.test.ts` does.
+- `test/package/update-across-versions.test.ts` updates to Castro's newest release and back, from GitHub, so it also shows when that release or GitHub is at fault.
 
 ## The terminal UI
 
@@ -24,17 +20,14 @@ What working on Castro itself teaches that its code and its errors do not say.
 - `Motion.keep`, `flow`, `breath` and `wake` ask for one more frame each, so whatever moves asks again as it is drawn, and nothing has to be stopped.
   What goes on and on, `flow` and `breath`, rests half a minute after the last `touch`, unless the motion's `rests` is off, as the look's is while the agent works.
 
-## Phones
+## pi
 
-- Android experiments and tests run on a throwaway emulator, made and deleted for them, never on yours, with the SDK's `cmdline-tools/<version>/bin` and `emulator` on the `PATH`:
-
-  ```sh
-  avdmanager create avd -n castro_<name> -k "system-images;android-35;google_apis_playstore;arm64-v8a" -d pixel_7
-  emulator -avd castro_<name> -no-window -no-audio -no-boot-anim -no-snapshot
-  adb -s emulator-5554 emu kill; avdmanager delete avd -n castro_<name>
-  ```
-
-  Raise `disk.dataPartition.size` to 8G and `hw.ramSize` to 4096 in its `config.ini` before it starts.
+- pi runs its `input` handlers before it expands a prompt template, whose arguments run to the end of the message, so nothing can follow them there.
+- pi's TUI draws a user message from `message_start`, so a message that `message_end` replaces keeps showing as it was.
+- `ctx.ui.getAllThemes()` and `ctx.ui.getTheme()` return nothing outside pi's interactive mode, so tests of themes drive Castro in a pseudo-terminal.
+- pi's default tools leave `grep`, `find` and `ls` out unless `--tools` names them.
+- pi writes a session's file only after its first message, so a session is resumed by its path, which starts one there, rather than by its id, which fails until then.
+- Setting `process.title`, as pi and Castro do, replaces the command line `ps` shows, so Castro tells which versions run from the records agents keep in `~/.castro/install/running`.
 
 ## CI and releases
 
@@ -46,4 +39,9 @@ What working on Castro itself teaches that its code and its errors do not say.
   GitHub looks at a pull request's auto-merge as a check ends, not as the rule changes: once the settings are set, run its `lint` job again, which takes half a minute, and it merges itself.
 - A job that "failed" after 15 to 20 minutes with no runner and no steps never got a runner, and the merge queue runs it again; check with `gh api repos/todor-jovanovski/castro/actions/jobs/<id> -q '[.conclusion,.runner_name,(.steps|length)]'` before reading logs.
 - CodeQL is not a required check, so a pull request can merge before its alerts are read: look at `gh pr checks` early, and push a fix while the Mac checks still run; once merged, a fix needs a pull request of its own.
+  An `Analyze` job that "could not process any code" means the last file in that language is gone: take the language out of `CODEQL_LANGUAGES` in `build/github-settings.ts`, and ask the user to apply it.
 - A release run whose check fails on a flaky test is run again with `gh run rerun <run id> --failed`, since the tag never moves; the flaky test is fixed on a branch of its own.
+- Pushing a release's tag prints "Cannot create ref due to creations being restricted" and creates it anyway, since the ruleset that keeps release tags to the repository's admin lets the admin by.
+- A release's build is its version alone, so a test that expects a local build's id, `<version>+<commit>`, fails only on a tag's run; tests that read the build id accept both.
+- `actions/download-artifact` extracts a single artifact without its folder, even when `pattern` finds it, and one named by `artifact-ids` lands directly in `path`.
+- Dependabot's security updates read every manifest in the repository, pi's installer lockfile included, whatever the `directory` entries say; an entry for that folder that ignores every dependency stops their pull requests, though each alert's job still runs about once a day and fails.

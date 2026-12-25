@@ -1,5 +1,7 @@
 # Run configurations are discovered, and a small run file holds only what shared formats cannot express
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 Castro reads run configurations live from the files projects already have: `launchSettings.json`, npm scripts, Makefile and just targets, `.vscode/launch.json` and `tasks.json`, and docker compose services.
 It never copies them.
 A small run file per project holds only what those formats cannot express: run groups, readiness signals, dependencies and MAUI device targets.

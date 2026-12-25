@@ -3,11 +3,11 @@
 // from GitHub, so a tampered download is caught even if one of the two hosts is compromised.
 // Needs gpg; Castro's installs only compare downloads against these pinned hashes.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NODE, PLATFORMS, type Platform, type RuntimePin } from "../src/setup/runtimes.ts";
-import { pinnedNodeVersion, pinsDir } from "./runtimes.ts";
+import { NODE, PLATFORMS, type RuntimePin } from "../src/setup/runtimes.ts";
+import { pinnedNodeVersion, writePin } from "./runtimes.ts";
 
 const RELEASE_KEYRING = "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx";
 
@@ -35,12 +35,8 @@ const downloads = Object.fromEntries(
 		if (!sha256) throw new Error(`SHASUMS256.txt for Node ${version} lists no ${file}`);
 		return [platform, { file, sha256 }];
 	}),
-) as Record<Platform, { file: string; sha256: string }>;
-const pin: RuntimePin = { version, downloads };
-
-for (const file of readdirSync(pinsDir(NODE))) rmSync(join(pinsDir(NODE), file));
-writeFileSync(join(pinsDir(NODE), `${version}.json`), `${JSON.stringify(pin, null, "\t")}\n`);
-console.log(`Pinned Node ${version}'s macOS downloads in build/node/${version}.json`);
+) as RuntimePin["downloads"];
+writePin(NODE, { version, downloads });
 
 async function download(url: string): Promise<Buffer> {
 	const response = await fetch(url);

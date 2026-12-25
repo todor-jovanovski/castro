@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Versions
-      description: What `castro --version` prints, your macOS version, and your terminal and herdr versions.
+      description: What `castro --version` prints, your macOS version, and your terminal and its version.
       render: text
     validations:
       required: true

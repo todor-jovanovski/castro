@@ -110,7 +110,13 @@ function discoverPiFolder(paths: ImportPaths, scope: ImportScope, from: string, 
 		discoverAuth(from, to, add, plan);
 		discoverMcpSignIns(from, to, add, plan);
 		discoverSessions(from, to, add);
-		if (existsSync(join(from, "keybindings.json"))) leaveOut("Keybindings", "castro keys writes Castro's keybindings");
+		addCopy(
+			add,
+			"keybindings.json",
+			"Keybindings (keybindings.json)",
+			join(from, "keybindings.json"),
+			join(to, "keybindings.json"),
+		);
 		if (existsSync(join(from, "trust.json")))
 			leaveOut("Trusted projects", "Castro asks you to trust each project itself");
 	}

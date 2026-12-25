@@ -1,4 +1,4 @@
-// Ask before editing with Castro as you run it (docs/phase-3-plan.md step 6): /ask turns it on for the session, which
+// Ask before editing with Castro as you run it (the spec's "Edits and review"): /ask turns it on for the session, which
 // the status line shows and the system prompt tells the agent; each edit and write then waits in a dialog, where you
 // reject it with what you say to the agent, accept it, or stop the turn, and its key turns it off again.
 import { globSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
-/** Ctrl+Option+Shift+P as the Kitty keyboard protocol reports it, as WezTerm sends it with Castro's keys. */
+/** Ctrl+Option+Shift+P as the Kitty keyboard protocol reports it. */
 const TOGGLE_ASK = "\x1b[112;8u";
 
 /** The text of each result of a tool in the sandbox's one session. */

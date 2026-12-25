@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, matchesKey, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { piVersion } from "../../build-info.ts";
+import { castermPlace } from "../../casterm/api.ts";
 import { thisBuild } from "../../cli/version.ts";
 import { ago } from "../../history/briefing.ts";
 import { sessionLine } from "../../history/session-facts.ts";
@@ -12,6 +13,8 @@ import { goToSession } from "../../sessions/actions.ts";
 import { titleOf } from "../../sessions/overview.ts";
 import { goal, openTasks, progress, type Task } from "../../tasks/tasks.ts";
 import { counted, parseDiff } from "../../tui/change.ts";
+import { keySign } from "../../tui/key-signs.ts";
+import { MOVE_TO_BACKGROUND, TOGGLE_ASK, TOGGLE_UNFOCUSED } from "../agent-keys.ts";
 import { editorHasFocus } from "../agent-tui.ts";
 import { backgroundCommands } from "../background-tools.ts";
 import { Elsewhere } from "../elsewhere.ts";
@@ -131,7 +134,10 @@ function aboutCastro(look: Look): About {
 		[key("app.model.select"), "another model or account"],
 		[key("app.thinking.cycle"), "how much it thinks"],
 		[key("app.editor.external"), "the message in your editor"],
+		[keySign(MOVE_TO_BACKGROUND), "moves the command that runs to the background"],
+		[keySign(TOGGLE_ASK), "asks you before each edit, or no longer"],
 	];
+	if (castermPlace()) keys.push([keySign(TOGGLE_UNFOCUSED), "keeps where you are in the editor to yourself"]);
 	const loaded = screen.loadedResourcesContainer.children.flatMap((child): [string, string][] => {
 		if (!("setExpanded" in child)) return [];
 		// Folded it is a list of names, and else of paths.

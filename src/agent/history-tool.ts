@@ -8,7 +8,6 @@ import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { projectLabel } from "../editor/workspace.ts";
 import {
 	MAX_MATCHES,
 	messagesReading,
@@ -21,6 +20,7 @@ import { scanInBackground } from "../history/scan-in-background.ts";
 import { searchHistory } from "../history/search.ts";
 import { SessionIndex } from "../history/session-index.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
+import { projectLabel } from "../workspace.ts";
 import { taskSession } from "./task-session.ts";
 
 /** At most how many matches of one session a search gives, so it shows more than one session. */

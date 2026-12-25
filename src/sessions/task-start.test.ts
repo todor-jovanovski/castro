@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ensureProjectDir, withoutRepositoryVariables, workspaceOf } from "../editor/workspace.ts";
 import { emptyState } from "../tasks/task-state.ts";
 import { createTask, readTask } from "../tasks/tasks.ts";
+import { ensureProjectDir, withoutRepositoryVariables, workspaceOf } from "../workspace.ts";
 import { planStart, startOnTask, typedPath } from "./task-start.ts";
 
 let root: string;
@@ -54,7 +54,7 @@ describe("starting an agent on a task", () => {
 			branch: "feat/cart",
 			existing: true,
 		});
-		const started = await startOnTask(path, { task, main: app }, undefined);
+		const started = await startOnTask(path, { task, main: app });
 		expect(started.there).toBe(false);
 		expect(started.said).toBe(`Start it with: cd ${path} && castro --task cart`);
 		expect(workspaceOf(path).projectDir).toBe(project);
@@ -71,11 +71,11 @@ describe("starting an agent on a task", () => {
 			existing: false,
 			base: "main",
 		});
-		await startOnTask(path, { name: "login", goal: "Let people in", project, main: app }, undefined);
+		await startOnTask(path, { name: "login", goal: "Let people in", project, main: app });
 		expect(readTask(project, "login")).toMatchObject({ branches: ["login"], fresh: [path] });
 
 		const fresh = join(root, "new", "tool");
-		await startOnTask(fresh, { name: "first", goal: "Start it", project: undefined }, undefined);
+		await startOnTask(fresh, { name: "first", goal: "Start it", project: undefined });
 		expect(existsSync(fresh)).toBe(true);
 		expect(readTask(workspaceOf(fresh).projectDir, "first")?.state.sections.goal).toBe("Start it");
 	});

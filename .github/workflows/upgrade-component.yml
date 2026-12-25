@@ -1,5 +1,5 @@
 # One component's upgrade, for upgrade.yml (ADR-0021).
-# Preparing runs third-party code, such as pi's new lockfile and the plugins' updates, so it can only read. Proposing
+# Preparing runs third-party code, such as the packages of pi's new lockfile, so it can only read. Proposing
 # writes as Castro's GitHub App, and runs no package and nothing the upgrade brought. It takes the very artifact its
 # own preparing job uploaded, by the id that job reported, and the component from this workflow's input, so whatever
 # another component's preparing job ran can never pass for this component's upgrade.
@@ -45,7 +45,7 @@ jobs:
 
       - name: Prepare the upgrade
         env:
-          # For the GitHub API, which lock-tools and pin-neovim read release digests from.
+          # For the GitHub API, which npm run pin-search-tool reads release digests from.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/upgrade"

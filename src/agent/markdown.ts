@@ -2,7 +2,7 @@
 // text. File references become castro: links.
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { getCapabilities } from "@earendil-works/pi-tui";
-import { type LinkWriter, linkerFor, linkMarkdown, type PathResolver } from "./links.ts";
+import { type LinkWriter, linkerFor, linkMarkdown, PathResolver } from "./links.ts";
 
 /**
  * Writes a castro: link into Markdown as an OSC 8 hyperlink, in the color of links when there is a theme. It ends with
@@ -16,20 +16,19 @@ export function hyperlinkWriter(theme: ExtensionUIContext["theme"] | undefined):
 }
 
 /**
- * Registers Castro's Markdown transformer: ui gives the current theme, once there is an interactive session, and cwd
- * the session's folder, which references are relative to. Without hyperlinks in the terminal, pi would print each
- * link's address beside it, so references stay plain text.
+ * Links the file references in messages, which are relative to the session's folder. Without hyperlinks in the terminal,
+ * pi would print each link's address beside it, so references stay plain text.
  */
-export function registerMarkdown(
-	pi: ExtensionAPI,
-	ui: () => ExtensionUIContext | undefined,
-	cwd: () => string,
-	resolver: PathResolver,
-): void {
-	const link = linkerFor(resolver, () => [cwd()]);
+export function linkedMarkdown(pi: ExtensionAPI): void {
+	let ui: ExtensionUIContext | undefined;
+	let cwd = process.cwd();
+	pi.on("session_start", (_event, ctx) => {
+		cwd = ctx.cwd;
+		ui = ctx.mode === "tui" ? ctx.ui : undefined;
+	});
+	const link = linkerFor(new PathResolver(), () => [cwd]);
 	pi.registerMarkdownTransformer(
-		(markdown) =>
-			getCapabilities().hyperlinks ? linkMarkdown(markdown, link, hyperlinkWriter(ui()?.theme)) : markdown,
+		(markdown) => (getCapabilities().hyperlinks ? linkMarkdown(markdown, link, hyperlinkWriter(ui?.theme)) : markdown),
 		{ messageTypes: ["user", "assistant", "assistant-thinking"] },
 	);
 }

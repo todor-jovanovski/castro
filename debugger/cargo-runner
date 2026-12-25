@@ -1,3 +1,0 @@
-#!/bin/sh
-# Cargo's runner of the programs it builds, for a command under the debugger.
-exec "${0%/*}/run-suspended" native "$@"

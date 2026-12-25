@@ -10,7 +10,6 @@ import { packRelease } from "../../build/release-pack.ts";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
 import { test } from "../pi/fixtures.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 const castroPackage = inject("castroPackage");
 const pkg = readCastroPackage(castroPackage);
@@ -45,15 +44,13 @@ function runInstallScript(sandbox: CastroSandbox, script: string) {
 			TMPDIR: sandbox.env.TMPDIR,
 			PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
 			LANG: "en_US.UTF-8",
-			CASTRO_NODE_MIRROR: inject("nodeMirror"),
-			CASTRO_NEOVIM_MIRROR: inject("neovimMirror"),
+			...inject("runtimeMirrors"),
 		},
 	});
 }
 
 describe("install.sh", { timeout: 240_000 }, () => {
 	test("installs the release and Castro's Node on a Mac without Castro", async ({ sandbox }) => {
-		await seedEditorPlugins(sandbox.home, castroPackage);
 		const installed = runInstallScript(sandbox, release(sandbox));
 		expect(installed.status, installed.stderr).toBe(0);
 		expect(installed.stdout).toContain(`Castro ${pkg.build} is now the current version.`);
@@ -65,7 +62,7 @@ describe("install.sh", { timeout: 240_000 }, () => {
 		const entryDir = join(sandbox.home, ".local", "bin");
 		expect(installed.stdout.trim().split("\n").slice(-2)).toEqual([
 			`Add ${entryDir} to your PATH to run castro: export PATH="${entryDir}:$PATH"`,
-			`Castro ${pkg.version} is installed. Run castro in a terminal, best inside herdr: https://herdr.dev`,
+			`Castro ${pkg.version} is installed. Run castro in a terminal.`,
 		]);
 
 		const castro = join(sandbox.home, ".local", "bin", "castro");

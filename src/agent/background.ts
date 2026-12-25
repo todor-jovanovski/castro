@@ -1,6 +1,6 @@
 // Background commands in the agent's interface (the spec's "Background commands"): their end reaches the session that
 // started them as a message, which starts a turn when the agent is idle; Down in an empty message editor, or
-// /background, shows them; the keymap's key moves the command the agent runs to the background; and they stop as the
+// /background, shows them; a key moves the command the agent runs to the background; and they stop as the
 // agent quits, since they are its children (ADR-0011).
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
@@ -9,7 +9,7 @@ import type { BackgroundCommand } from "../background/commands.ts";
 import { lastLines, plainOutput, stateText } from "../background/describe.ts";
 import { BACKGROUND_MESSAGE, type BackgroundEndDetails } from "../history/entries.ts";
 import { log } from "../log.ts";
-import { registerAgentKeys } from "./agent-keys.ts";
+import { MOVE_TO_BACKGROUND } from "./agent-keys.ts";
 import { editorHasFocus } from "./agent-tui.ts";
 import { backgroundCommands, waitedOn } from "./background-tools.ts";
 import { handoffUnderWay, onHandoffEnd } from "./handoff.ts";
@@ -144,8 +144,9 @@ export function backgroundInterface(pi: ExtensionAPI): void {
 		},
 	});
 
-	registerAgentKeys(pi, {
-		"move-to-background": (ctx) => {
+	pi.registerShortcut(MOVE_TO_BACKGROUND, {
+		description: "Move the command the agent runs to the background, where it runs on while the agent goes on",
+		handler: (ctx) => {
 			const moved = backgroundCommands().moveForegroundToBackground();
 			for (const command of moved) log("background", `you moved ${command.command} to the background as ${command.id}`);
 			if (moved.length === 0 && ctx.hasUI)

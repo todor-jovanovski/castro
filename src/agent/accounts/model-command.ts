@@ -1,11 +1,10 @@
-// /model, pi's model key and the global shortcut to switch account (docs/phase-3-plan.md step 2): Castro's picker in place
-// of pi's model selector, listing the models under each account the folder's list names. /model followed by a model's
-// name chooses it without the picker when it names one exactly. Making a model the default records its service, as
-// anthropic, rather than its account, since a new session takes the first account its folder's list names there.
+// /model and pi's model key (the spec's "Providers and accounts"): Castro's picker in place of pi's model selector,
+// listing the models under each account the folder's list names. /model followed by a model's name chooses it without
+// the picker when it names one exactly. Making a model the default records its service, as anthropic, rather than its
+// account, since a new session takes the first account its folder's list names there.
 import { type ExtensionContext, getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { log } from "../../log.ts";
 import { readProviderLimits } from "../../usage/limit-windows.ts";
-import { editorHasFocus } from "../agent-tui.ts";
 import { sheetHeight, sheetPaint } from "../own-overlays.ts";
 import type { Model } from "../routed-model.ts";
 import { onLimitWindowsChange, refreshUsage } from "../usage-tracking.ts";
@@ -221,15 +220,4 @@ export async function modelCommand(runtime: AccountsRuntime, ctx: ExtensionConte
 		}
 	}
 	await pickModel(runtime, ctx, args || undefined);
-}
-
-/** Opens the picker for a global shortcut, when your keys go to the message editor; says why not otherwise. */
-export function pickModelFromShortcut(runtime: AccountsRuntime, ctx: ExtensionContext): string | undefined {
-	if (ctx.mode !== "tui") return "It runs without a terminal interface";
-	if (!editorHasFocus()) return "It has a dialog open; answer it first";
-	void pickModel(runtime, ctx).catch((error: Error) => {
-		log("accounts", `the model picker failed: ${error.message}`);
-		ctx.ui.notify(`The model picker failed: ${error.message}`, "error");
-	});
-	return undefined;
 }

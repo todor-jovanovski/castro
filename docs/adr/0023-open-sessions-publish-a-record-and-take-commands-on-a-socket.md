@@ -1,6 +1,6 @@
 # Open sessions publish a record and take commands on a socket of their own
 
-Every agent running in pi's interactive mode, in herdr or any other terminal, publishes a record of its open session in `~/.castro/open-sessions/<pid>.json`: its state (working, waiting for you, idle, failed), one line of detail, its workspace, herdr pane, title, model and context use.
+Every agent running in pi's interactive mode, in any terminal, publishes a record of its open session in `~/.castro/open-sessions/<pid>.json`: its state (working, waiting for you, idle, failed), one line of detail, its workspace, its pane in Casterm, title, model and context use.
 It writes the record whole on each change, gathering a burst of events into one write, and removes it as it quits or exits; a record its agent left behind, as when it was killed, goes once a reader finds the process gone, telling a reused pid apart by when the agent started.
 Each agent also listens on a socket of its own beside the record, which takes one JSON line per command and answers with one: stop its run, send it a message, or answer its record.
 The orchestrator reads the records, watching their folder, and sends the commands, so it oversees every open session without a process of its own between it and the agents, as ADR-0011 has it.
@@ -14,7 +14,7 @@ The orchestrator reads the records, watching their folder, and sends the command
 
 ## Consequences
 
-- The orchestrator works in herdr and outside it, and any other Castro process can list the open sessions by reading one folder.
+- The orchestrator works in any terminal, and any other Castro process can list the open sessions by reading one folder.
 - A command answers what happened, or that the session is not answering or no longer open, within a few seconds.
-- The socket's folder is yours alone, as an editor server's is, and a long home folder puts the socket under `/tmp/castro-<uid>`, so only you can reach an agent.
+- The socket's folder is yours alone, and a long home folder puts the socket under `/tmp/castro-<uid>`, so only you can reach an agent.
 - The records are a public interface between versions: an orchestrator of one version reads the records of agents another version runs, so fields are only added, never renamed or removed.

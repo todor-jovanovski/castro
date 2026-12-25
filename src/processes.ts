@@ -1,8 +1,8 @@
-// What macOS says about a process by its pid. Castro records the pids of its agents, editors and editor servers, and
-// pids are reused, so it checks what a pid runs, and when it started, before trusting one it recorded.
+// What macOS says about processes. Castro records the pids of its agents, and pids are reused, so it checks what a pid
+// runs before trusting one it recorded.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, rmSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 /** Whether a process with this pid exists, whoever it belongs to. */
 export function processExists(pid: number): boolean {
@@ -37,34 +37,9 @@ export function processCommand(pid: number): string | undefined {
 	return spawnSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).stdout?.trim() || undefined;
 }
 
-/**
- * Whether a process started no later than a time, in milliseconds since the epoch, as one that wrote a record then
- * did; one whose start ps cannot give counts as having started then.
- */
-export function startedBy(pid: number, time: number): boolean {
-	const started = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
-		encoding: "utf8",
-		env: { ...process.env, LC_ALL: "C" },
-	}).stdout?.trim();
-	const startedAt = started ? Date.parse(started) : Number.NaN;
-	// ps gives whole seconds.
-	return Number.isNaN(startedAt) || startedAt <= time + 1000;
-}
-
-/** Where a command is: itself if it names a path, else the first executable of that name on the PATH. */
-export function findExecutable(command: string, path: string | undefined): string | undefined {
-	const candidates = command.includes("/")
-		? [command]
-		: (path ?? "")
-				.split(delimiter)
-				.filter(Boolean)
-				.map((dir) => join(dir, command));
-	return candidates.find((candidate) => {
-		try {
-			accessSync(candidate, constants.X_OK);
-			return statSync(candidate).isFile();
-		} catch {
-			return false;
-		}
-	});
+/** Tells whether a process runs from a folder, by the command lines of all that run now; it does when ps fails. */
+export function runningFrom(): (folder: string) => boolean {
+	const options = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 } as const;
+	const commands = spawnSync("/bin/ps", ["-axo", "command="], options).stdout;
+	return (folder) => !commands || commands.includes(`${folder}/`);
 }

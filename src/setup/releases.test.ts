@@ -9,7 +9,7 @@ import { type ReleasesServer, startReleasesServer } from "../../test/support/rel
 import type { ExpectedProvenance } from "./attestation.ts";
 import type { ReleaseSource } from "./castro-package.ts";
 import { downloadRelease, latestRelease } from "./releases.ts";
-import { NEOVIM, NODE, PLATFORMS, type Runtime, type RuntimePin } from "./runtimes.ts";
+import { NODE, PLATFORMS, type Runtime, type RuntimePin } from "./runtimes.ts";
 
 const source: ReleaseSource = { repository: "todor-jovanovski/castro", workflow: ".github/workflows/release.yml" };
 
@@ -46,8 +46,6 @@ function releasePackage(build: string): { file: Buffer; sha256: string } {
 			castro: {
 				build,
 				node: fakePin(NODE, "24.16.0"),
-				neovim: fakePin(NEOVIM, "0.12.4"),
-				editorPlugins: "0123456789abcdef",
 				releases: source,
 			},
 		}),

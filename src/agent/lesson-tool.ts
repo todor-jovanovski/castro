@@ -9,7 +9,6 @@ import { homedir } from "node:os";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { ensureProjectDir } from "../editor/workspace.ts";
 import {
 	allLessons,
 	changeProblem,
@@ -22,6 +21,7 @@ import {
 	proposeLesson,
 } from "../tasks/lessons.ts";
 import { homePath } from "../tui/home-path.ts";
+import { ensureProjectDir } from "../workspace.ts";
 import { lessonQueue, lessonSession } from "./lesson-session.ts";
 import { taskSession } from "./task-session.ts";
 

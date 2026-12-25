@@ -1,10 +1,8 @@
-// Where installed versions of Castro live (ADR-0004, ADR-0016, ADR-0017):
+// Where installed versions of Castro live (ADR-0004, ADR-0016):
 //   ~/.castro/install/
-//     versions/<build>/        a built Castro package, with `node` linking to the Node it runs on and `neovim` to the
-//                              Neovim it runs
-//     node/<version>-<platform>/  a Node from nodejs.org, shared by the versions that run on it
-//     neovim/<version>-<platform>/  a Neovim from its GitHub releases, shared by the versions that run it
-//     nvim-plugins/<id>/       Neovim plugins for one plugin lockfile, shared by the versions with that lockfile
+//     versions/<build>/        a built Castro package, with a link to each runtime it runs, `node`, `ripgrep` and `fd`
+//     node/<version>-<platform>/  a Node from nodejs.org, shared by the versions that run on it, and as it, from their
+//     ripgrep/, fd/            GitHub releases, the ripgrep and the fd pi searches with
 //     bin/castro               the launcher
 //     current, previous        the build id of the current version, and of the one castro rollback returns to
 //     running/<pid>            the version each running castro loads pi's files from, so pruning keeps it
@@ -13,15 +11,12 @@
 //     sigstore/                Sigstore's trust root, which castro update checks releases against, as TUF keeps it
 //     release-check.json       what the last check for a newer release found, and when
 //   ~/.local/bin/castro        links to the launcher, so `castro` is on the PATH
-//   ~/.castro/tools/<name>@<version>+<hash>/  a tool Castro configures, shared by the versions that pin it (ADR-0018)
-//   ~/.castro/tools/mason/<package>@<version>/  a language server you added, in a mason root of its own
-//   ~/.castro/tools/mason-registry/<tag>/       the mason registry release a version pins
-//   ~/.castro/language-servers.json             the language servers you added
 // The launcher's contract with every version is `current`, versions/<build>/node/bin/node and
 // versions/<build>/bin/castro.js, so any version's launcher starts any other version.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Runtime } from "./runtimes.ts";
 
 /** A build id names a folder and is read by the launcher's shell, so it keeps to the characters versions use. */
 export const BUILD_ID_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
@@ -31,9 +26,6 @@ export interface InstallLayout {
 	home: string;
 	root: string;
 	versionsDir: string;
-	nodeDir: string;
-	neovimDir: string;
-	editorPluginsDir: string;
 	binDir: string;
 	launcher: string;
 	currentFile: string;
@@ -47,8 +39,6 @@ export interface InstallLayout {
 	releaseCheck: string;
 	/** The link on the PATH. */
 	entryPoint: string;
-	toolsDir: string;
-	languageServers: string;
 }
 
 export function installLayout(home: string = homedir()): InstallLayout {
@@ -58,9 +48,6 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		home,
 		root,
 		versionsDir: join(root, "versions"),
-		nodeDir: join(root, "node"),
-		neovimDir: join(root, "neovim"),
-		editorPluginsDir: join(root, "nvim-plugins"),
 		binDir,
 		launcher: join(binDir, "castro"),
 		currentFile: join(root, "current"),
@@ -71,8 +58,6 @@ export function installLayout(home: string = homedir()): InstallLayout {
 		sigstoreDir: join(root, "sigstore"),
 		releaseCheck: join(root, "release-check.json"),
 		entryPoint: join(home, ".local", "bin", "castro"),
-		toolsDir: join(home, ".castro", "tools"),
-		languageServers: join(home, ".castro", "language-servers.json"),
 	};
 }
 
@@ -85,9 +70,9 @@ export function versionNode(layout: InstallLayout, build: string): string {
 	return join(versionDir(layout, build), "node", "bin", "node");
 }
 
-/** The Neovim a version runs, through its `neovim` link. */
-export function versionNeovim(layout: InstallLayout, build: string): string {
-	return join(versionDir(layout, build), "neovim", "bin", "nvim");
+/** Where the installed builds of a runtime are, each in a folder of its version and platform. */
+export function runtimeDir(layout: InstallLayout, runtime: Runtime): string {
+	return join(layout.root, runtime.dir);
 }
 
 export function readCurrent(layout: InstallLayout): string | undefined {

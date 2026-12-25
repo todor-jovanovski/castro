@@ -13,4 +13,4 @@ New pi versions are adopted automatically, but only through a gate: an automated
 - The gate is only as good as the tests, so Castro needs tests that exercise, against the real pi, every part of pi's extension API it uses.
 - An upgrade that fails the gate does not merge, and its pull request shows why.
 - The previous version stays installed, so a bad upgrade can be rolled back with one command.
-- Castro reports its own state and resume command to herdr instead of relying on herdr recognising pi.
+- Castro reports its own state and resume command to Casterm instead of relying on Casterm recognising pi.

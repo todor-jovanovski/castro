@@ -1,8 +1,7 @@
-// castro sessions: the orchestrator, full screen in any terminal, or in a herdr popup from its global shortcut; with
-// --list, one line per open session.
+// castro sessions: the orchestrator, full screen in any terminal; with --list, one line per open session.
 import { getTerminalColorMode, ProcessTerminal, TuiAltScreen } from "@earendil-works/pi-tui";
 import { log } from "../log.ts";
-import { goToSession, outsideHerdr, sessionActions } from "../sessions/actions.ts";
+import { goToSession, outsideCasterm, sessionActions } from "../sessions/actions.ts";
 import { confirmOpenSessions, openSessions } from "../sessions/open-sessions.ts";
 import { listLines } from "../sessions/overview.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";
@@ -60,15 +59,15 @@ async function showSessions(): Promise<void> {
 			async (record) => {
 				const went = await goToSession(record);
 				if (went.there) return { close: true };
-				if (!record.herdr) {
-					// Outside herdr there is no pane to go to: what resumes it is printed as you leave, to copy.
-					printed = outsideHerdr(record);
+				if (!record.casterm) {
+					// Outside Casterm there is no pane to go to: what resumes it is printed as you leave, to copy.
+					printed = outsideCasterm(record);
 					return { close: true };
 				}
 				return { close: false, said: went.said };
 			},
 			(started) => {
-				// Outside herdr, the command that starts the agent is printed as you leave, to copy.
+				// Outside Casterm, the command that starts the agent is printed as you leave, to copy.
 				printed = started.said;
 				return { close: true };
 			},

@@ -81,7 +81,6 @@ describe("what a step is called", () => {
 		expect(status("grep", { pattern: "seen" })).toBe("Searching");
 		expect(status("usages", { symbol: "seen" })).toBe("Finding the usages");
 		expect(status("task", { action: "update", plan: "- [x] it" })).toBe("Updating the task");
-		expect(status("debug", { action: "list" })).toBe("Debugging");
 		expect(status("web_search", { query: "tides" })).toBe("Working");
 	});
 

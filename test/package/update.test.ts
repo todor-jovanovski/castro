@@ -4,15 +4,15 @@
 // download and its checks are covered by src/setup/releases.test.ts and src/setup/attestation.test.ts.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, describe, expect } from "vitest";
+import { test as base, describe, expect, inject } from "vitest";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
 import { compareVersions } from "../../src/setup/versions.ts";
 import { useSandbox } from "../pi/fixtures.ts";
-import { castroPackage, install } from "../pi/installed.ts";
 import { scriptedModel } from "../pi/scripted-model.ts";
 import { startReleasesServer } from "../support/releases-server.ts";
 import { type CastroSandbox, INSTALL_MS, STARTUP_MS } from "../support/sandbox.ts";
 
+const castroPackage = inject("castroPackage");
 const pkg = readCastroPackage(castroPackage);
 const repository = pkg.releases?.repository ?? "";
 
@@ -22,7 +22,11 @@ const test = base.extend<{ $file: { sandbox: CastroSandbox } }>({
 		// biome-ignore lint/correctness/noEmptyPattern: vitest reads a fixture's dependencies from its destructured context
 		({}, use) =>
 			useSandbox(async (sandbox) => {
-				await install(sandbox);
+				const installed = await sandbox.run(["update", "--from", castroPackage], {
+					env: inject("runtimeMirrors"),
+					timeoutMs: INSTALL_MS,
+				});
+				expect(installed.status, installed.stderr).toBe(0);
 				await use(sandbox);
 			}),
 		{ scope: "file" },

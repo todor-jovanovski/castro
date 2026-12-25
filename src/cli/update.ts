@@ -3,14 +3,13 @@ import { styleText } from "node:util";
 // Static rather than imported where used: esbuild gives a CommonJS package imported dynamically no named exports, and
 // this module itself loads only for castro update and castro rollback.
 import { getTrustedRoot } from "@sigstore/tuf";
-import { herdrCli } from "../herdr/plugin.ts";
 import { log as logToFile } from "../log.ts";
 import { verifyProvenance } from "../setup/attestation.ts";
 import { readCastroPackage, thisPackageDir } from "../setup/castro-package.ts";
-import { installLayout, readCurrent } from "../setup/install-layout.ts";
+import { installLayout, readCurrent, runtimeDir } from "../setup/install-layout.ts";
 import { installVersion, rollback } from "../setup/installer.ts";
 import { downloadRelease, latestRelease } from "../setup/releases.ts";
-import { reason } from "../setup/runtimes.ts";
+import { NODE, reason } from "../setup/runtimes.ts";
 import { installItself, isThisPackage, readInstallable } from "../setup/self-install.ts";
 import { compareVersions } from "../setup/versions.ts";
 import { includesCastro, parseUpdateArgs, piUpdateArgs } from "./update-args.ts";
@@ -23,7 +22,7 @@ export const UPDATE_HELP = () => `${bold("Usage:")}
 
 Update Castro, installed packages, or model catalogs.
 Castro updates to its newest release, checked against the build provenance CI published with it, and brings its own
-pi, Node and Neovim, so updating Castro updates them too.
+pi and Node, so updating Castro updates them too.
 
 ${bold("Options:")}
   --self                  Update Castro only (default when no target is given)
@@ -98,10 +97,10 @@ async function updateCastro(from: string | undefined, force: boolean): Promise<v
 	}
 	const dir = resolve(from);
 	if (isThisPackage(dir)) {
-		await installVersion(installLayout(), readCastroPackage(dir), { force, log, herdr: herdrCli() });
+		await installVersion(installLayout(), readCastroPackage(dir), { force, log });
 		return;
 	}
-	await installItself(readInstallable(dir), { force, nodeDir: installLayout().nodeDir, log });
+	await installItself(readInstallable(dir), { force, nodeDir: runtimeDir(installLayout(), NODE), log });
 }
 
 /**
@@ -142,7 +141,7 @@ async function updateFromRelease(force: boolean, log: (line: string) => void): P
 	);
 	try {
 		logToFile("update", `verified the build provenance of release ${latest.tag} of ${running.releases.repository}`);
-		await installItself(downloaded.pkg, { force, nodeDir: layout.nodeDir, log });
+		await installItself(downloaded.pkg, { force, nodeDir: runtimeDir(layout, NODE), log });
 	} finally {
 		downloaded.dispose();
 	}
@@ -159,7 +158,7 @@ export async function runRollback(args: readonly string[]): Promise<void> {
 		return;
 	}
 	try {
-		await rollback(installLayout(), { log: (line) => console.log(line), herdr: herdrCli() });
+		await rollback(installLayout(), { log: (line) => console.log(line) });
 	} catch (error) {
 		console.error(`castro rollback: ${(error as Error).message}`);
 		process.exitCode = 1;

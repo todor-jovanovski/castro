@@ -1,4 +1,4 @@
-// Per-project accounts with the built castro (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 and 2): account lists
+// Per-project accounts with the built castro (ADR-0009, ADR-0024): account lists
 // starting from the logins and keys you had, a folder's list making only its accounts usable, an account beyond a
 // provider's first answering as itself, /login adding one, named and listed, and /model moving the session to another
 // account at once, as its turn ends, or through a handoff when its context is large.

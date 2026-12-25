@@ -1,7 +1,11 @@
-// The agent's language tools in Casterm: answered by the language servers of its daemon, which its editor shares, so no
-// editor server starts for them.
-import type { RequestOptions } from "../agent/editor-link.ts";
-import type { FoundDiagnostic, FoundLocation, LanguageServers, SymbolOnLine } from "../agent/editor-tools.ts";
+// The agent's language tools: answered by the language servers of Casterm's daemon, which its editor shares.
+import type {
+	FoundDiagnostic,
+	FoundLocation,
+	LanguageServers,
+	RequestOptions,
+	SymbolOnLine,
+} from "../agent/language-tools.ts";
 import type { CastermApi } from "./api.ts";
 
 /** How long Casterm waits for a server that loads the project before it says what the server does, for you to see. */

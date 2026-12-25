@@ -1,6 +1,5 @@
-// /sessions in the agent: the orchestrator over the transcript, for agents outside herdr, whose global shortcut opens
-// it in a popup, and for a look without leaving the agent. An agent it starts on a task outside herdr is told of as
-// the command that starts it.
+// /sessions in the agent: the orchestrator over the transcript, for a look without leaving the agent. An agent it starts
+// on a task outside Casterm is told of as the command that starts it.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { goToSession, sessionActions } from "../sessions/actions.ts";
 import { SessionsView } from "../sessions/sessions-view.ts";

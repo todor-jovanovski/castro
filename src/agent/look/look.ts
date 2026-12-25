@@ -16,12 +16,12 @@ import {
 	TuiAltScreen,
 	type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import { workspaceRoot } from "../../editor/workspace.ts";
 import { log } from "../../log.ts";
 import { fromText, type Line, type Row, run, textLines, toText } from "../../tui/ink.ts";
 import { keySign } from "../../tui/key-signs.ts";
 import { Motion } from "../../tui/motion.ts";
 import { mixed, Paint } from "../../tui/tones.ts";
+import { workspaceRoot } from "../../workspace.ts";
 import { rememberTui } from "../agent-tui.ts";
 import { linkerFor, PathResolver } from "../links.ts";
 import { AskPart } from "./ask-part.ts";

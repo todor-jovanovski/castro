@@ -10,8 +10,7 @@ The work is now split over two repositories.
   It runs any agent's command line, and is made to work best with Castro.
 
 Castro reaches Casterm through its socket, whose requests are also Casterm's command line and MCP tools, so what Castro uses is what every other agent can use.
-An environment adapter holds everything Castro does differently in one environment (`src/casterm`, `src/herdr`), and nothing of an environment Castro does not run in starts, is checked or is written.
-herdr with Neovim keeps working as it does now.
+What Castro does only there is in `src/casterm`, and none of it starts elsewhere.
 
 ## Considered Options
 
@@ -22,6 +21,6 @@ herdr with Neovim keeps working as it does now.
 ## Consequences
 
 - [ADR-0001](0001-reuse-tools-build-what-spans-them.md) holds for Castro, which still reuses tools; Casterm is the place where building replaced reusing.
-- In Casterm, its daemon holds the language servers and the editor's unsaved text, so the agent's language tools move to it there, as do the location line, reviews and proposed edits, and no Neovim runs hidden ([ADR-0002](0002-neovim-editor-server-per-workspace.md) holds in herdr).
-- [ADR-0010](0010-one-keymap-written-into-every-tool.md) and [ADR-0019](0019-ctrl-option-chords-rather-than-cmd.md) hold in herdr; in Casterm, a native app, the keys are its own and Castro writes none.
-- Leaving herdr, Neovim and WezTerm behind is a later decision, once Casterm is where the work is done every day.
+- In Casterm, its daemon holds the language servers and the editor's unsaved text, so the agent's language tools, the location line, reviews and proposed edits are there.
+- Casterm's keys are its own, and Castro writes none.
+- herdr, Neovim and WezTerm stayed beside Casterm until it was where the work was done every day; [ADR-0030](0030-castro-is-the-harness-alone.md) then left them behind.

@@ -2,8 +2,7 @@
 // each with its state, title, what it does and its model, under the limit windows; Enter goes to a session, s stops
 // it, m sends it a message. Below each project's sessions, dimmed, its open tasks no open session works on: Enter starts
 // an agent on one, and n creates a task, both asking for the path the agent starts in. It is one pi-tui component,
-// which castro sessions shows full screen, in a herdr popup or any terminal, and the agent's /sessions shows over its
-// transcript.
+// which castro sessions shows full screen in any terminal, and the agent's /sessions shows over its transcript.
 //
 // What moves in it: a session's state flashes as it changes and a new one comes out of the dark, the light of one that
 // works breathes, and the limit windows' bars glide to their numbers. Frames run only while one of them moves.
@@ -370,7 +369,7 @@ export class SessionsView implements Component {
 		if (this.#rows.length === 0)
 			return [
 				paint.fg(tones.soft, "No open sessions."),
-				paint.fg(tones.faint, "Start one with castro in any terminal, or in herdr."),
+				paint.fg(tones.faint, "Start one with castro in any terminal."),
 			];
 		const lines: { line: Line; key?: string }[] = [];
 		for (const row of this.#rows) {

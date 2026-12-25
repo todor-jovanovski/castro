@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { withoutRepositoryVariables } from "../../editor/workspace.ts";
+import { withoutRepositoryVariables } from "../../workspace.ts";
 import { applyImports, type PackageInstaller } from "./apply.ts";
 import { discoverImports, forScope } from "./discover.ts";
 import { promptFromClaudeCommand } from "./discover-claude.ts";
@@ -124,7 +124,7 @@ describe("what castro import finds in a pi setup", () => {
 			extensions: ["-builtin:mcp", join(paths.castroAgentDir, "extensions", "mine.ts")],
 		});
 		expect(plan.leftOut.map((entry) => entry.what)).toEqual(
-			expect.arrayContaining(["The npmCommand setting", "The sessionDir setting", "Keybindings", "Trusted projects"]),
+			expect.arrayContaining(["The npmCommand setting", "The sessionDir setting", "Trusted projects"]),
 		);
 	});
 
@@ -177,6 +177,7 @@ describe("what castro import finds in a pi setup", () => {
 				"pi-you-extensions/mine.ts",
 				"pi-you-AGENTS.md",
 				"pi-you-models.json",
+				"pi-you-keybindings.json",
 				"pi-you-api-key/openai",
 				"pi-you-files/mcp-adapter.json",
 				"pi-you-files/pi-web-access",

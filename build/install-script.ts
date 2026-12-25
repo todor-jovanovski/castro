@@ -59,7 +59,7 @@ install_castro() {
     node_file=$node_x64_file
     node_sha256=$node_x64_sha256
   fi
-  # git installs Castro's Neovim plugins, and a C compiler builds their Tree-sitter parsers.
+  # They bring git, which keeps Castro's checkpoints.
   /usr/bin/xcode-select -p >/dev/null 2>&1 ||
     fail "Castro needs Xcode's Command Line Tools; run xcode-select --install, then this script again."
 
@@ -85,7 +85,7 @@ install_castro() {
   export CASTRO_NODE_MIRROR
   "$tmp/\${node_file%.tar.xz}/bin/node" "$tmp/package/castro/bin/castro.js" update --self --from "$tmp/package/castro" ||
     fail "Castro's installer stopped; what it printed above says why."
-  printf 'Castro %s is installed. Run castro in a terminal, best inside herdr: https://herdr.dev\\n' "$castro_version"
+  printf 'Castro %s is installed. Run castro in a terminal.\\n' "$castro_version"
 }
 
 install_castro

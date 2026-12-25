@@ -1,4 +1,4 @@
-// The agent's open session (ADR-0023): in pi's interactive mode, in herdr or any terminal, the agent publishes a
+// The agent's open session (ADR-0023): in pi's interactive mode, in any terminal, the agent publishes a
 // record of its session, with its state, and takes the orchestrator's commands on a socket of its own: stop its run,
 // or send it a message. The record and the socket live at module level, since pi rebuilds the extension runtime on
 // /reload and when it replaces the session, and each runtime takes them over; they go when the agent quits.
@@ -9,9 +9,8 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { castermPlace } from "../casterm/api.ts";
+import { reportTitle } from "../casterm/reporting.ts";
 import { thisBuild } from "../cli/version.ts";
-import { workspaceRoot } from "../editor/workspace.ts";
-import { findHerdrPane, reportTitle } from "../herdr/agent-reporting.ts";
 import { promptTitle } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { type SessionAnswer, type SessionCommand, serveSessionCommands } from "../sessions/commands.ts";
@@ -24,11 +23,10 @@ import {
 	writeOpenSession,
 } from "../sessions/open-sessions.ts";
 import { ensureSocketDir } from "../socket-paths.ts";
-import { pickModelInThisAgent } from "./accounts/accounts-extension.ts";
+import { workspaceRoot } from "../workspace.ts";
 import { dismissDialog } from "./agent-tui.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { isOwnOverlay, promptQuestion } from "./own-overlays.ts";
-import { reviewFromShortcut } from "./review.ts";
 import { sessionModel } from "./routed-model.ts";
 import { describeToolCall, oneLine, SessionStateTracker } from "./session-state.ts";
 
@@ -69,7 +67,7 @@ export function shownTitle(record: Pick<OpenSessionRecord, "task" | "session">):
 	return record.task?.label ?? record.session.title;
 }
 
-/** Sets the session's project and task, which its record and herdr's title for its pane show. */
+/** Sets the session's project and task, which its record and Casterm's title for its pane show. */
 export function setSessionTask(project: string | undefined, task: SessionTask | undefined): void {
 	shared.task = { project, task };
 	const record = shared.record;
@@ -202,14 +200,6 @@ async function answerCommand(command: SessionCommand): Promise<SessionAnswer> {
 	switch (command.command) {
 		case "record":
 			return { ok: true, said: "", record };
-		case "pick-model": {
-			const why = pickModelInThisAgent();
-			return why ? { ok: false, error: why } : { ok: true, said: "Opened its model picker" };
-		}
-		case "review": {
-			const why = reviewFromShortcut();
-			return why ? { ok: false, error: why } : { ok: true, said: "Opened its review picker" };
-		}
 		case "stop":
 			return await stopRun(ctx, record);
 		case "message": {
@@ -277,8 +267,6 @@ export function openSession(pi: ExtensionAPI): void {
 			return;
 		}
 		const paths = openSessionPaths(process.pid, home);
-		const herdrPane = findHerdrPane();
-		const herdrSession = process.env.HERDR_SOCKET_PATH;
 		const now = Date.now();
 		shared.record = {
 			pid: process.pid,
@@ -286,7 +274,6 @@ export function openSession(pi: ExtensionAPI): void {
 			castro: thisBuild(),
 			restarts: true,
 			socket: paths.socket,
-			herdr: herdrPane && herdrSession ? { session: herdrSession, pane: herdrPane.paneId } : undefined,
 			casterm: castermPlace(),
 			...changes,
 			context: contextOf(ctx),

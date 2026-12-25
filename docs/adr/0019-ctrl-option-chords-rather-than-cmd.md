@@ -1,5 +1,7 @@
 # The keymap's shortcuts are Ctrl+Option chords, not Cmd
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 The starter keymap puts its global and editor shortcuts on Ctrl+Option chords, `ctrl+alt` in the keymap's notation, rather than on Cmd.
 It keeps the letters of Rider's macOS shortcuts with Ctrl+Option in place of Cmd, so Cmd+B becomes Ctrl+Option+B and Cmd+Shift+O becomes Ctrl+Option+Shift+O.
 Where that would make two of Rider's shortcuts one chord, or give a chord that a terminal sends as another key, it takes Rider's Windows and Linux key, which is Ctrl-based already: reformat keeps Ctrl+Option+L and go to line takes Ctrl+Option+G, go to symbol takes Ctrl+Option+Shift+N beside go to type's Ctrl+Option+O, and back and forward take Ctrl+Option+Left and Right, since a terminal without the Kitty keyboard protocol sends Ctrl+Option+[ as two Escs.

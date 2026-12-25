@@ -3,7 +3,7 @@
 // under running/<pid>, and pruning keeps every version a live castro recorded.
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { processCommand, processExists, startedBy } from "../processes.ts";
+import { processCommand, processExists } from "../processes.ts";
 import { type InstallLayout, installLayout } from "./install-layout.ts";
 
 /** The process title every castro sets, by which a recorded pid is told from an unrelated process that reused it. */
@@ -73,11 +73,7 @@ export function runningVersions(layout: InstallLayout): Set<string> {
 	return versions;
 }
 
-/**
- * Whether a pid is a live castro, rather than gone or another program that reused it, and one that started no later
- * than a time, if given, as the one that wrote a record then did.
- */
-export function isRunningCastro(pid: number, recordedAt?: number): boolean {
-	if (!processExists(pid) || processCommand(pid) !== PROCESS_TITLE) return false;
-	return recordedAt === undefined || startedBy(pid, recordedAt);
+/** Whether a pid is a live castro, rather than gone or another program that reused it. */
+function isRunningCastro(pid: number): boolean {
+	return processExists(pid) && processCommand(pid) === PROCESS_TITLE;
 }

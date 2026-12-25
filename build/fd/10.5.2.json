@@ -1,0 +1,13 @@
+{
+	"version": "10.5.2",
+	"downloads": {
+		"darwin-arm64": {
+			"file": "fd-v10.5.2-aarch64-apple-darwin.tar.gz",
+			"sha256": "81bf98a16d3d7230e4a9123fcede243d71ea31a577113476ed43f1cdf4773162"
+		},
+		"darwin-x64": {
+			"file": "fd-v10.5.2-x86_64-apple-darwin.tar.gz",
+			"sha256": "0f02e6000a8c896cd254cf4dccc7da1e604e77a32c6783609eed5e4cb07785e3"
+		}
+	}
+}

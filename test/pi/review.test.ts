@@ -1,4 +1,4 @@
-// Checkpoints and review in the agent (docs/phase-3-plan.md step 5), with Castro as you run it: every turn is
+// Checkpoints and review in the agent (the spec's "Edits and review"), with Castro as you run it: every turn is
 // checkpointed at its start and end, /review lists it, u undoes it once you confirm, and your next message tells the
 // agent what you reverted.
 import { execFileSync } from "node:child_process";

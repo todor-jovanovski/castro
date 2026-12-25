@@ -1,9 +1,7 @@
 // The editor in Casterm: where you are in it, and the reviews and proposed edits Casterm shows beside the agent. Its
-// window draws them and its daemon keeps what you did, so no editor server of Castro's runs for any of this.
+// window draws them and its daemon keeps what you did.
 import { connect, type Socket } from "node:net";
-import type { RevertedInReview } from "../agent/editor-link.ts";
 import type { EditorLocation, EditorState } from "../agent/location-line.ts";
-import type { ProposedEditSpec, ReviewSpec } from "../editor/open.ts";
 import type { CastermApi, CastermPlace } from "./api.ts";
 
 /** How soon the agent looks again for a Casterm that went away, as it does for a moment while it is upgraded. */
@@ -73,6 +71,27 @@ function toldState(line: string): EditorState | undefined {
 	return event.data ? { attached: true, location: event.data } : { attached: false };
 }
 
+/** A review of the agent's work: what changed in a checkout between two checkpoints. */
+export interface ReviewSpec {
+	/** The checkout's root. */
+	root: string;
+	/** The session whose agent asked for it, which what you revert there is noted for. */
+	session: string;
+	/** What is reviewed, such as the turn "Add the form". */
+	label: string;
+	/** The checkpoint it starts from. */
+	base: string;
+	/** The one it ends at; the files as they are now without one. */
+	to?: string;
+}
+
+/** What you reverted in one review, by file: how many changes, or the whole file. */
+export interface RevertedInReview {
+	/** What was reviewed, as its label says. */
+	label: string;
+	files: Record<string, number | "file">;
+}
+
 /** Shows a review of the agent's work beside it, in the place of the one that is there. */
 export async function showReview(api: CastermApi, pane: number, review: ReviewSpec): Promise<void> {
 	const { root: cwd, session: conversation, label: title, base, to } = review;
@@ -97,13 +116,13 @@ export async function takeReverts(api: CastermApi, session: string, timeoutMs: n
 export type ProposalAnswer = { accept: true } | { reject: string } | { closed: true };
 
 /**
- * Shows a proposed edit beside the agent, resolving with your answer to it there; the edit goes when signal aborts.
- * What you change in it is in its file at once.
+ * Shows a proposed edit to the file at path beside the agent, resolving with your answer to it there; the edit goes when
+ * signal aborts. What you change in it is at once in file, which holds the text the edit would leave.
  */
 export async function proposeEdit(
 	api: CastermApi,
 	pane: number,
-	{ path, file }: Pick<ProposedEditSpec, "path" | "file">,
+	{ path, file }: { path: string; file: string },
 	signal: AbortSignal,
 ): Promise<ProposalAnswer> {
 	const { accepted, closed, reason } = await api.request<{ accepted: boolean; closed?: true; reason: string }>(

@@ -2,12 +2,9 @@
 // system prompt, the agent's task and idea tools, /task and /idea, the finishing dialog, and the messages that bring
 // the agent a task's state, what changed of it elsewhere, or a branch switch made elsewhere in its checkout.
 import { homedir } from "node:os";
-import { setImmediate as nextMacrotask } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ensureProjectDir, projectLabel } from "../editor/workspace.ts";
+import { quitsForGood } from "../casterm/reporting.ts";
 import type { AfterRunQuestion } from "../handoffs/after-run.ts";
-import { quitsForGood } from "../herdr/agent-reporting.ts";
-import { HerdrApi } from "../herdr/api.ts";
 import { log } from "../log.ts";
 import { openSessions } from "../sessions/open-sessions.ts";
 import { type FinishChoices, type FinishState, FinishView } from "../tasks/finish-view.ts";
@@ -27,10 +24,11 @@ import {
 import { acceptLesson, allLessons, type Lesson, lessonStores, rejectLesson } from "../tasks/lessons.ts";
 import { type ActionDone, TaskView } from "../tasks/task-view.ts";
 import { listTasks, type Task, taskFile, tasksDir } from "../tasks/tasks.ts";
+import { ensureProjectDir, projectLabel } from "../workspace.ts";
 import { askAfterRun } from "./handoff.ts";
 import { lessonQueue } from "./lesson-session.ts";
 import { Noted } from "./look/noted.ts";
-import { openInWorkspaceEditor } from "./open-in-editor.ts";
+import { editOwnFile } from "./own-files.ts";
 import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import {
 	BRANCH_MESSAGE,
@@ -62,13 +60,6 @@ function waitingProposals(task: Task): Lesson[] {
 function mainCheckoutOf(task: Task): string | undefined {
 	const workspace = taskSession.workspace;
 	return workspace && workspace.projectDir === task.project && workspace.git ? workspace.mainCheckout : undefined;
-}
-
-/** The herdr this agent runs in, for removing a worktree as a workspace of its own. */
-function herdrHere(): { api: HerdrApi; bin: string } | undefined {
-	const socket = process.env.HERDR_SOCKET_PATH;
-	const bin = process.env.HERDR_BIN_PATH;
-	return process.env.HERDR_ENV === "1" && socket && bin ? { api: new HerdrApi(socket, 5000), bin } : undefined;
 }
 
 /**
@@ -173,11 +164,10 @@ async function finishWithDialog(
 	}
 	if (lessons.length > 0) lessonQueue.refresh();
 	if (main && choices.ticked.length > 0) {
-		const herdr = herdrHere();
 		const finishing = await plan;
 		// Moving a checkout to the default branch is the session's own switch, never one made elsewhere.
 		taskSession.commandStarted();
-		const outcome = await applyFinishing(finishing, choices.ticked, workspace?.root ?? "", herdr?.api).finally(() =>
+		const outcome = await applyFinishing(finishing, choices.ticked, workspace?.root ?? "").finally(() =>
 			taskSession.commandEnded(),
 		);
 		said.push(...outcome.said);
@@ -212,10 +202,7 @@ function taskActions(ctx: ExtensionContext, after: { run?: () => Promise<void> }
 			return { close: true };
 		},
 		edit: async (task: Task): Promise<ActionDone> => {
-			after.run = async () => {
-				const said = await openInWorkspaceEditor(ctx.cwd, taskFile(task.project, task.name));
-				if (said) ctx.ui.notify(said, "info");
-			};
+			after.run = () => editOwnFile(ctx, taskFile(task.project, task.name), `The task ${task.name}`);
 			return { close: true };
 		},
 		delete: async (task: Task): Promise<ActionDone> => {
@@ -281,10 +268,7 @@ function ideaActions(ctx: ExtensionContext, after: { run?: () => Promise<void> }
 			return { said: `Added "${idea.title}"` };
 		},
 		edit: async (idea: Idea): Promise<ActionDone> => {
-			after.run = async () => {
-				const said = await openInWorkspaceEditor(ctx.cwd, ideaFile(idea));
-				if (said) ctx.ui.notify(said, "info");
-			};
+			after.run = () => editOwnFile(ctx, ideaFile(idea), "The idea");
 			return { close: true };
 		},
 		done: async (idea: Idea): Promise<ActionDone> => {
@@ -385,9 +369,8 @@ export function tasksInterface(pi: ExtensionAPI): void {
 		await taskSession.releasePendingIdeas().catch(() => undefined);
 		const afterQuit = taskSession.afterQuit;
 		if (!afterQuit) return;
-		// A restart, or herdr's, continues the session in the worktree, which goes only as you quit.
-		await nextMacrotask();
-		if (quitsForGood()) await removeAfterQuit(afterQuit.main, afterQuit, process.pid, herdrHere());
+		// A restart, or Casterm's, continues the session in the worktree, which goes only as you quit.
+		if (await quitsForGood()) removeAfterQuit(afterQuit.main, afterQuit, process.pid);
 	});
 
 	// The memory section, which holds the task state, is set with the briefing (src/agent/memory.ts).

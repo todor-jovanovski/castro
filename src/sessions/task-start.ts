@@ -1,16 +1,19 @@
 // Starting an agent on a task from the orchestrator, or on a task created there (the spec's "Open sessions and the
 // orchestrator"): it asks for the path the agent starts in. An existing checkout of the task's project starts it in a
-// new pane of that checkout's herdr workspace, opening one where herdr has none. A path that does not exist becomes,
-// for a task of a git project, a worktree there on the task's branch, or on a new branch named after the task, which
-// herdr makes and opens as a workspace of its own, and the agent is told it is new; for any other new task, a new
-// folder, created with its parents, as a new project whose first task this is. Outside herdr, Castro still creates the
-// folder or worktree, then gives the command that starts the agent there.
+// tab of that checkout's session in Casterm, opening one where there is none. A path that does not exist becomes, for a
+// task of a git project, a worktree there on the task's branch, or on a new branch named after the task, and the agent
+// is told it is new; for any other new task, a new folder, created with its parents, as a new project whose first task
+// this is. Outside Casterm, Castro still creates the folder or worktree, then gives the command that starts the agent
+// there.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { CastermApi } from "../casterm/api.ts";
-import { thisCastro } from "../casterm/runs.ts";
+import { log } from "../log.ts";
+import { checkoutsOf, currentBranch, defaultBranch, git } from "../tasks/git.ts";
+import { emptyState, withSections } from "../tasks/task-state.ts";
+import { changeTask, createTask, openTasks, readTask, type Task, withItem } from "../tasks/tasks.ts";
 import {
 	ensureProjectDir,
 	projectLabel,
@@ -19,14 +22,7 @@ import {
 	type Workspace,
 	withoutRepositoryVariables,
 	workspaceOf,
-	workspaceRoot,
-} from "../editor/workspace.ts";
-import type { HerdrApi, HerdrPane } from "../herdr/api.ts";
-import { HERDR_PLUGIN_ID, TASK_AGENT_PANE_ENTRYPOINT } from "../herdr/place.ts";
-import { log } from "../log.ts";
-import { checkoutsOf, currentBranch, defaultBranch, git } from "../tasks/git.ts";
-import { emptyState, withSections } from "../tasks/task-state.ts";
-import { changeTask, createTask, openTasks, readTask, type Task, withItem } from "../tasks/tasks.ts";
+} from "../workspace.ts";
 import type { ProjectTasks } from "./overview.ts";
 
 /** Every project's open tasks, from the project folders under ~/.castro/projects. */
@@ -109,78 +105,41 @@ function gitOk(cwd: string, args: string[]): boolean {
 }
 
 export interface Started {
-	/** Whether you are there now, as in herdr, so the orchestrator closes. */
+	/** Whether you are there now, as in Casterm, so the orchestrator closes. */
 	there: boolean;
+	/** What was started, or outside Casterm the command that starts it. */
 	said: string;
-	/** The command that starts the agent, outside herdr. */
-	command?: string;
 }
 
 /** Starts an agent on a task at a path, or on a new task, which it creates first; throws saying why it cannot. */
 export async function startOnTask(
 	path: string,
 	target: { task: Task; main?: string } | { name: string; goal: string; project?: string; main?: string },
-	herdr: HerdrApi | undefined,
 	casterm?: CastermApi,
 ): Promise<Started> {
 	const plan = planStart(path, target);
 	let root: string;
-	let fresh = false;
-	let workspace: string | undefined;
-	let rootPane: string | undefined;
 	if (plan.kind === "checkout") {
 		root = plan.workspace.root;
 	} else if (plan.kind === "worktree") {
-		const made = await makeWorktree(plan, herdr);
-		root = made.root;
-		workspace = made.workspace;
-		rootPane = made.rootPane;
-		fresh = true;
+		root = await makeWorktree(plan);
 	} else {
 		mkdirSync(plan.path, { recursive: true });
 		root = realpathSync.native(plan.path);
 		log("sessions", `created the folder ${root} as a new project`);
 	}
 	const task = "task" in target ? target.task : await newTask(target, root, plan);
-	if (fresh)
+	if (plan.kind === "worktree") {
 		await changeTask(task.project, task.id, (current) => ({
 			...current,
 			fresh: withItem(current.fresh, root),
-			branches: plan.kind === "worktree" ? withItem(current.branches, plan.branch) : current.branches,
+			branches: withItem(current.branches, plan.branch),
 		}));
-	const command = `cd ${shellWord(root)} && castro --task ${task.name}`;
-	if (casterm) {
-		await casterm.request("open-session", { path: root, command: thisCastro("--task", task.name) });
-		log("sessions", `started an agent on ${task.name} in ${root}, in Casterm`);
-		return { there: true, said: `Started an agent on ${task.name}` };
 	}
-	if (!herdr) return { there: false, said: `Start it with: ${command}`, command };
-	workspace ??= await herdrWorkspaceFor(herdr, root);
-	if (!workspace) {
-		const created = await herdr.request<{ workspace: { workspace_id: string }; root_pane: HerdrPane }>(
-			"workspace.create",
-			{
-				cwd: root,
-				label: basename(root),
-				focus: true,
-			},
-		);
-		workspace = created.workspace.workspace_id;
-		rootPane = created.root_pane.pane_id;
-	}
-	const opened = await herdr.request<{ plugin_pane: { pane: HerdrPane } }>("plugin.pane.open", {
-		plugin_id: HERDR_PLUGIN_ID,
-		entrypoint: TASK_AGENT_PANE_ENTRYPOINT,
-		cwd: root,
-		focus: true,
-		placement: "tab",
-		workspace_id: workspace,
-		env: { CASTRO_TASK: task.name },
-	});
-	await herdr.request("tab.rename", { tab_id: opened.plugin_pane.pane.tab_id, label: task.name });
-	// A workspace herdr just made for it holds only an empty shell, which the agent takes the place of.
-	if (rootPane) await herdr.request("pane.close", { pane_id: rootPane }).catch(() => undefined);
-	await herdr.request("pane.focus", { pane_id: opened.plugin_pane.pane.pane_id });
+	if (!casterm) return { there: false, said: `Start it with: cd ${shellWord(root)} && castro --task ${task.name}` };
+	// The same version on the same Node.
+	const castro = [process.execPath, ...process.execArgv, process.argv[1] ?? "castro"];
+	await casterm.request("open-session", { path: root, command: [...castro, "--task", task.name] });
 	log("sessions", `started an agent on ${task.name} in ${root}`);
 	return { there: true, said: `Started an agent on ${task.name}` };
 }
@@ -201,62 +160,16 @@ async function newTask(target: { name: string; goal: string }, root: string, pla
 	return readTask(workspace.projectDir, task.name) ?? task;
 }
 
-/** Makes a worktree for a task: through herdr, which opens it as a workspace, or through git outside herdr. */
-async function makeWorktree(
-	plan: Extract<StartPlan, { kind: "worktree" }>,
-	herdr: HerdrApi | undefined,
-): Promise<{ root: string; workspace?: string; rootPane?: string }> {
+/** Makes a worktree for a task, and returns its root. */
+async function makeWorktree(plan: Extract<StartPlan, { kind: "worktree" }>): Promise<string> {
 	mkdirSync(resolve(plan.path, ".."), { recursive: true });
-	if (herdr && !plan.existing) {
-		const made = await herdr.request<{
-			workspace: { workspace_id: string };
-			root_pane: HerdrPane;
-			worktree: { path: string };
-		}>("worktree.create", {
-			cwd: plan.main,
-			branch: plan.branch,
-			base: plan.base ?? null,
-			path: plan.path,
-			label: basename(plan.path),
-			focus: true,
-		});
-		log("sessions", `herdr made the worktree ${made.worktree.path} on the new branch ${plan.branch}`);
-		return {
-			root: realpathSync.native(made.worktree.path),
-			workspace: made.workspace.workspace_id,
-			rootPane: made.root_pane.pane_id,
-		};
-	}
 	const args = plan.existing
 		? ["worktree", "add", plan.path, plan.branch]
 		: ["worktree", "add", "-b", plan.branch, plan.path, ...(plan.base ? [plan.base] : [])];
 	await git(plan.main, args);
 	const root = realpathSync.native(plan.path);
 	log("sessions", `made the worktree ${root} on ${plan.existing ? "" : "the new branch "}${plan.branch}`);
-	if (!herdr) return { root };
-	const opened = await herdr.request<{ workspace: { workspace_id: string }; root_pane: HerdrPane }>("worktree.open", {
-		cwd: plan.main,
-		path: root,
-		label: basename(root),
-		focus: true,
-	});
-	return { root, workspace: opened.workspace.workspace_id, rootPane: opened.root_pane.pane_id };
-}
-
-/** The herdr workspace showing a checkout: the one a pane in it works in. */
-async function herdrWorkspaceFor(herdr: HerdrApi, root: string): Promise<string | undefined> {
-	for (const pane of await herdr.panes()) {
-		if (pane.cwd && checkoutOf(pane.cwd) === root) return pane.workspace_id;
-	}
-	return undefined;
-}
-
-function checkoutOf(folder: string): string | undefined {
-	try {
-		return workspaceRoot(folder);
-	} catch {
-		return undefined;
-	}
+	return root;
 }
 
 function shellWord(text: string): string {

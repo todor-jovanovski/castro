@@ -6,7 +6,7 @@
 // starts on the branch never counts for the pull request.
 // A branch with commits of anyone but the App's is left alone, and one already holding the upgrade on main is not
 // pushed again; a component found at its newest version has its pull request closed, as when it was moved by hand.
-// Preparing an upgrade runs code it brings, such as plugins' updates, which could change any file of the checkout, so
+// Preparing an upgrade runs code it brings, such as pi's new packages, which could change any file of the checkout, so
 // a change outside the files its component moves, such as a workflow, is refused rather than proposed, as is one that
 // moves more than its versions; the component comes from the workflow, and whether it waits for you is the
 // component's to say, never what the job that prepared it wrote.
@@ -29,13 +29,7 @@ const ALLOWED: Record<Component, RegExp[]> = {
 	],
 	node: [/^\.node-version$/, /^package\.json$/, /^build\/node\/\d+\.\d+\.\d+\.json$/],
 	"node-major": [/^\.node-version$/, /^package\.json$/, /^build\/node\/\d+\.\d+\.\d+\.json$/],
-	neovim: [/^build\/neovim\/\d+\.\d+\.\d+\.json$/],
-	"neovim-minor": [/^build\/neovim\/\d+\.\d+\.\d+\.json$/],
-	plugins: [/^nvim\/nvim-pack-lock\.json$/, /^nvim\/castro-tools-lock\.json$/],
-	tools: [/^nvim\/castro-tools-lock\.json$/],
-	herdr: [/^build\/ci-tools\.json$/],
-	dotnet: [/^build\/ci-tools\.json$/],
-	"dotnet-major": [/^build\/ci-tools\.json$/, /^test\/fixtures\/csharp\/global\.json$/],
+	"search-tools": [/^build\/(ripgrep|fd)\/\d+\.\d+\.\d+\.json$/],
 };
 
 const [component, folder] = process.argv.slice(2);
@@ -138,7 +132,7 @@ function checkModes(): void {
 
 /**
  * Refuses what an allowed file may still carry beyond its upgrade: package.json changes but for the versions the
- * component moves, the tool lockfile's other part, and pi's files other than those at its tag. pi's package-lock.json
+ * component moves, and pi's files other than those at its tag. pi's package-lock.json
  * is written here again by npm from package.json, running no package, rather than taken from the prepared change.
  */
 async function checkContent(component: Component): Promise<void> {
@@ -166,16 +160,6 @@ async function checkContent(component: Component): Promise<void> {
 		const version = after(".node-version").trim();
 		if (!/^\d+\.\d+\.\d+$/.test(version) || manifest.now.engines?.node !== `>=${version}`) {
 			throw new Error(`the upgrade asks for Node ${manifest.now.engines?.node}, not the ${version} it pins`);
-		}
-	}
-	if (changed.includes("nvim/castro-tools-lock.json")) {
-		const kept = component === "plugins" ? ["registry", "tools"] : ["parsers", "pluginFiles"];
-		const old = JSON.parse(before("nvim/castro-tools-lock.json")) as Record<string, unknown>;
-		const now = JSON.parse(after("nvim/castro-tools-lock.json")) as Record<string, unknown>;
-		for (const part of kept) {
-			if (JSON.stringify(old[part]) !== JSON.stringify(now[part])) {
-				throw new Error(`the ${component} upgrade changes the tool lockfile's ${part}`);
-			}
 		}
 	}
 	if (component === "pi") {

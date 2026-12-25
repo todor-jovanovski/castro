@@ -7,8 +7,8 @@ import { PROCESS_TITLE } from "../../src/setup/running.ts";
 const execFileAsync = promisify(execFile);
 
 /**
- * Kills every process whose command line runs from a folder, such as an editor server, and waits for them to end.
- * castro's own processes show a title of their own instead, and end with the panes herdr ends.
+ * Kills every process whose command line names a file in a folder, such as a background command of an agent that was
+ * killed, and waits for them to end. castro's own processes show a title of their own instead.
  */
 export async function endProcessesUnder(folder: string): Promise<void> {
 	const { stdout } = await execFileAsync("/bin/ps", ["-axo", "pid=,command="]);
@@ -35,8 +35,7 @@ export async function endProcessesUnder(folder: string): Promise<void> {
 }
 
 /**
- * A process with the title castro gives its own, as an agent or a castro editor that runs, once it has the title: on a
- * loaded runner, Node can take longer to start than any fixed wait.
+ * A process with the title castro gives its own, as an agent that runs, once it has the title: on a loaded runner, Node can take longer to start than any fixed wait.
  */
 export async function startTitledAsCastro(): Promise<ChildProcess> {
 	const castro = spawn(

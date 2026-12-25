@@ -1,12 +1,11 @@
-// The limit prompt (docs/phase-3-plan.md step 3): when the session's account hits a limit, Castro opens the /model
-// picker as the run settles, headed by what ran out and when it resets. A model you pick carries the work on: the session
-// moves to it and a message saying so starts its next run, or past the size a switch hands off at, a continued session on
-// the new account does, its handoff written by that account, since the spent one cannot answer. Esc leaves the session
-// stopped. A model you chose while the run worked answers it without the picker. In every mode, the failed answer says
-// what ran out in words pi does not retry, so pi does not ask a spent account again and again first; the provider's own
-// words go to Castro's log.
-// The picker waits on you once the run has settled, as /model's does, so a session that quits or is stopped meanwhile is
-// never held up by it.
+// The limit prompt (the spec's "Providers and accounts"): when the session's account hits a limit, Castro opens the
+// /model picker as the run settles, headed by what ran out and when it resets. A model you pick carries the work on:
+// the session moves to it and a message saying so starts its next run, or past the size a switch hands off at, a
+// continued session on the new account does, its handoff written by that account, since the spent one cannot answer.
+// Esc leaves the session stopped. A model you chose while the run worked answers it without the picker. In every mode,
+// the failed answer says what ran out in words pi does not retry, so pi does not ask a spent account again and again
+// first; the provider's own words go to Castro's log. The picker waits on you once the run has settled, as /model's
+// does, so a session that quits or is stopped meanwhile is never held up by it.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { carryOnPrompt } from "../../handoffs/handoff.ts";
 import { CARRY_ON_MESSAGE } from "../../history/entries.ts";

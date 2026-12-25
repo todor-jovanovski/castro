@@ -16,10 +16,10 @@ import { type ListInEffect, listInEffect, listsOf } from "../../accounts/lists.t
 import { type AccountLists, withAccountLists } from "../../accounts/lists-file.ts";
 import { freeName, type Registry, readRegistry, withAccountsLock, writeRegistry } from "../../accounts/registry.ts";
 import { writeFileAtomically } from "../../atomic-write.ts";
-import { folderOnly, workspaceOf } from "../../editor/workspace.ts";
 import { log } from "../../log.ts";
 import { ensureSettingsFile, readSettings, settingsFile } from "../../settings.ts";
 import { SUBSCRIPTION_KEY_SERVICES } from "../../usage/usage-endpoints.ts";
+import { folderOnly, workspaceOf } from "../../workspace.ts";
 import { accountProvider, lockedProvider } from "./account-providers.ts";
 import type { KnownAccount } from "./known-accounts.ts";
 import type { AccountKind } from "./model-rows.ts";

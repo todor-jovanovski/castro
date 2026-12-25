@@ -8,7 +8,6 @@
 import { type FSWatcher, watch } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ensureProjectDir, folderOnly, rememberProject, type Workspace, workspaceOf } from "../editor/workspace.ts";
 import { TASK_ENTRY } from "../history/entries.ts";
 import { log } from "../log.ts";
 import { branchOf, defaultBranch, headFile } from "../tasks/git.ts";
@@ -50,6 +49,7 @@ import {
 	taskNameProblem,
 	withItem,
 } from "../tasks/tasks.ts";
+import { ensureProjectDir, folderOnly, rememberProject, type Workspace, workspaceOf } from "../workspace.ts";
 import { type BranchSwitch, BranchWatch } from "./branch-watch.ts";
 import { setSessionTask } from "./open-session.ts";
 import { onUserCommand } from "./user-commands.ts";
@@ -319,7 +319,7 @@ class TaskSession {
 		this.#publish();
 	}
 
-	/** Has the message box, herdr and the orchestrator show the session's task. */
+	/** Has the message box, Casterm and the orchestrator show the session's task. */
 	#publish(): void {
 		const task = this.current();
 		setSessionTask(

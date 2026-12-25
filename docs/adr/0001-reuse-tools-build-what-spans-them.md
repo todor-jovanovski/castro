@@ -1,6 +1,6 @@
 # Castro reuses existing tools and builds only what spans them
 
-Partly superseded by [ADR-0027](0027-castro-is-the-workflow-and-casterm-its-terminal.md): Castro still reuses tools and builds what spans them, but herdr is one environment of several rather than what provides Castro's workspaces and panes.
+Partly superseded by [ADR-0027](0027-castro-is-the-workflow-and-casterm-its-terminal.md) and [ADR-0030](0030-castro-is-the-harness-alone.md): Castro still reuses what it can, pi above all, but the editor, the panes and the keys are Casterm's.
 
 Castro is not its own IDE.
 herdr manages workspaces and panes, an existing editor edits text, an existing agent harness runs the agent loop, and standard language servers and debug adapters do the language work.

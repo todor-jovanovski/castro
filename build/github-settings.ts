@@ -21,7 +21,9 @@ const GITHUB_ACTIONS_APP = 15368;
 /** GitHub's id of the repository's admin role, which may bypass the rules. */
 const ADMIN_ROLE = 5;
 /** The jobs of .github/workflows/ci.yml, by their names; CI and the rule on main change together (ADR-0029). */
-const REQUIRED_CHECKS = ["lint", "test package", "test pi", "test nvim", "test e2e"];
+const REQUIRED_CHECKS = ["lint", "test package", "test pi"];
+/** The languages CodeQL reads. GitHub adds new ones itself, but one whose last file is gone fails until it is left out. */
+const CODEQL_LANGUAGES = ["actions", "javascript-typescript"];
 
 const apply = process.argv.includes("--apply");
 
@@ -38,7 +40,8 @@ const calls: Call[] = [
 		path: `repos/${REPOSITORY}`,
 		what: "pull requests, features and description",
 		body: {
-			description: "An agent-native development environment that lives entirely in the terminal",
+			description:
+				"A coding agent for the terminal, built on pi, with tasks, handoffs, lessons, checkpoints and review around it",
 			homepage: `https://github.com/${REPOSITORY}#readme`,
 			has_wiki: false,
 			has_projects: false,
@@ -61,7 +64,7 @@ const calls: Call[] = [
 		method: "PUT",
 		path: `repos/${REPOSITORY}/topics`,
 		what: "topics",
-		body: { names: ["terminal", "ide", "neovim", "coding-agent", "pi", "herdr", "macos"] },
+		body: { names: ["terminal", "coding-agent", "pi", "macos"] },
 	},
 	{
 		method: "PUT",
@@ -109,7 +112,7 @@ const calls: Call[] = [
 		method: "PATCH",
 		path: `repos/${REPOSITORY}/code-scanning/default-setup`,
 		what: "CodeQL",
-		body: { state: "configured", query_suite: "default" },
+		body: { state: "configured", query_suite: "default", languages: CODEQL_LANGUAGES },
 	},
 ];
 

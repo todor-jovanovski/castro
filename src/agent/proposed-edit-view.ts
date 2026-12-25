@@ -1,7 +1,7 @@
-// A proposed edit asks you in the message box's place (docs/phase-3-plan.md step 6): what the edit changes, and your
-// answer to it, numbered as any answer is. You accept it, open it in the editor's diffview, where you change it on the
-// right before accepting it, here or there, or reject it with what you say to the agent; Esc stops the turn, as it does
-// while the agent works.
+// A proposed edit asks you in the message box's place (the spec's "Edits and review"): what the edit changes, and your
+// answer to it, numbered as any answer is. You accept it, open it in Casterm's editor, where you change it before
+// accepting it, here or there, or reject it with what you say to the agent; Esc stops the turn, as it does while the
+// agent works.
 import {
 	type Component,
 	decodePrintableKey,
@@ -36,15 +36,20 @@ export interface ProposedEditViewOptions {
 	requestRender: () => void;
 	/** The most rows it takes. */
 	height: () => number;
-	/** Opens the edit in the editor. */
-	openInEditor: () => void;
+	/** Opens the edit in the editor, where there is one. */
+	openInEditor?: () => void;
 	done: (choice: EditChoice) => void;
 }
 
-const ACCEPT = 0;
-const CHANGE = 1;
-const REJECT = 2;
-const ANSWERS = ["Accept it", "Change it in the editor first", "Reject it, and say what to do instead"];
+type Answer = "accept" | "change" | "reject";
+
+const LABELS: Record<Answer, string> = {
+	accept: "Accept it",
+	change: "Change it in the editor first",
+	reject: "Reject it, and say what to do instead",
+};
+/** The keys that give an answer beside its number. */
+const LETTERS: Record<string, Answer> = { y: "accept", e: "change", n: "reject" };
 
 /** The fewest rows of the change that show, however small the terminal is. */
 const LEAST_LINES = 3;
@@ -55,8 +60,9 @@ export class ProposedEditView implements Component, Focusable {
 	focused = false;
 	readonly #options: ProposedEditViewOptions;
 	readonly #motion: Motion;
+	readonly #answers: Answer[];
 	#rows: Row[] = [];
-	#at = ACCEPT;
+	#at = 0;
 	/** What you tell the agent to do instead, while you write it. */
 	#reason: Input | undefined;
 	#scroll = 0;
@@ -68,6 +74,7 @@ export class ProposedEditView implements Component, Focusable {
 
 	constructor(options: ProposedEditViewOptions) {
 		this.#options = options;
+		this.#answers = options.openInEditor ? ["accept", "change", "reject"] : ["accept", "reject"];
 		this.#motion = new Motion(options.requestRender);
 	}
 
@@ -97,14 +104,17 @@ export class ProposedEditView implements Component, Focusable {
 		this.#options.done(choice);
 	}
 
-	#take(answer: number): void {
-		if (answer === REJECT) this.#at = REJECT;
-		if (answer === ACCEPT) this.#done({ accept: true });
-		else if (answer === CHANGE) {
+	#take(answer: Answer | undefined): void {
+		if (!answer || !this.#answers.includes(answer)) return;
+		if (answer === "accept") this.#done({ accept: true });
+		else if (answer === "change") {
 			// Once it is changed there, accepting it is what is left to do.
-			this.#at = ACCEPT;
-			this.#options.openInEditor();
-		} else this.#reason ??= fieldOf(this.#options.paint, "What should the agent do instead? (optional)");
+			this.#at = 0;
+			this.#options.openInEditor?.();
+		} else {
+			this.#at = this.#answers.indexOf("reject");
+			this.#reason ??= fieldOf(this.#options.paint, "What should the agent do instead? (optional)");
+		}
 	}
 
 	#write(reason: Input, data: string): void {
@@ -125,12 +135,11 @@ export class ProposedEditView implements Component, Focusable {
 		const typed = decodePrintableKey(data) ?? data;
 		const page = Math.max(1, this.#room - 1);
 		if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) this.#done({ stop: true });
-		else if (matchesKey(data, "enter")) this.#take(this.#at);
-		else if (typed === "1" || typed === "y") this.#take(ACCEPT);
-		else if (typed === "2" || typed === "e") this.#take(CHANGE);
-		else if (typed === "3" || typed === "n") this.#take(REJECT);
-		else if (matchesKey(data, "up")) this.#at = Math.max(ACCEPT, this.#at - 1);
-		else if (matchesKey(data, "down")) this.#at = Math.min(REJECT, this.#at + 1);
+		else if (matchesKey(data, "enter")) this.#take(this.#answers[this.#at]);
+		else if (/^[1-9]$/.test(typed)) this.#take(this.#answers[Number(typed) - 1]);
+		else if (LETTERS[typed]) this.#take(LETTERS[typed]);
+		else if (matchesKey(data, "up")) this.#at = Math.max(0, this.#at - 1);
+		else if (matchesKey(data, "down")) this.#at = Math.min(this.#answers.length - 1, this.#at + 1);
 		else if (typed === "k") this.#scroll -= 1;
 		else if (typed === "j") this.#scroll += 1;
 		else if (matchesKey(data, "pageUp")) this.#scroll -= page;
@@ -177,7 +186,7 @@ export class ProposedEditView implements Component, Focusable {
 		const { tones } = paint;
 		const inner = Math.max(10, width - 2 * HOLLOW_SIDE);
 		const { diff, lines } = this.#change(paint, inner);
-		const answers = this.#answers(paint, inner);
+		const answers = this.#answerRows(paint, inner);
 		// Around the change: the frame, the air within it and that below the change.
 		const room = Math.max(LEAST_LINES, this.#options.height() - 5 - answers.length);
 		const { added, removed } = counted(diff);
@@ -229,7 +238,7 @@ export class ProposedEditView implements Component, Focusable {
 		];
 	}
 
-	#answers({ tones }: Paint, inner: number): Row[] {
+	#answerRows({ tones }: Paint, inner: number): Row[] {
 		const context = { tones, motion: this.#motion, room: inner };
 		const reason = this.#reason;
 		if (reason) reason.focused = true;
@@ -237,9 +246,10 @@ export class ProposedEditView implements Component, Focusable {
 		const rows: Row[] = wrapped([run(this.#options.question, tones.text, { bold: true })], inner).map((line) =>
 			row(line),
 		);
-		ANSWERS.forEach((label, index) => {
-			const inPlace = index === REJECT && reason ? [raw(reason.render(typed)[0] ?? "", typed)] : undefined;
-			rows.push(...choiceRows(context, { label, inPlace }, index, index === this.#at, () => this.#take(index)));
+		this.#answers.forEach((answer, index) => {
+			const inPlace = answer === "reject" && reason ? [raw(reason.render(typed)[0] ?? "", typed)] : undefined;
+			const choice = { label: LABELS[answer], inPlace };
+			rows.push(...choiceRows(context, choice, index, index === this.#at, () => this.#take(answer)));
 		});
 		const note = this.#note;
 		if (note)

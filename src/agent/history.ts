@@ -4,7 +4,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { projectLabel } from "../editor/workspace.ts";
 import { HistoryView } from "../history/history-view.ts";
 import { readMessages } from "../history/messages.ts";
 import { resultsText, taskNames } from "../history/reading.ts";
@@ -16,6 +15,7 @@ import { goToSession } from "../sessions/actions.ts";
 import { openSessions } from "../sessions/open-sessions.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
 import type { ActionDone } from "../tasks/task-view.ts";
+import { projectLabel } from "../workspace.ts";
 import { historyTool } from "./history-tool.ts";
 import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 import { taskSession } from "./task-session.ts";

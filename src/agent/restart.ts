@@ -1,6 +1,6 @@
 // /restart and /restart-and-clear (the spec's "Restarting the agent"): the agent quits as /quit has it quit, then starts
 // again in its place on the version of Castro that is current now, continuing its session or in a new one. It replaces
-// its own process (execve) rather than starting another, so it keeps its pid, its terminal and its herdr pane. An agent
+// its own process (execve) rather than starting another, so it keeps its pid, its terminal and its pane. An agent
 // of an installed version says when another version becomes current, which /restart moves it to.
 import { accessSync, constants, watch, writeSync } from "node:fs";
 import { basename } from "node:path";
@@ -10,8 +10,8 @@ import {
 	type ExtensionContext,
 	parseArgs,
 } from "@earendil-works/pi-coding-agent";
+import { keepPaneForRestart } from "../casterm/reporting.ts";
 import { thisBuild } from "../cli/version.ts";
-import { keepPaneForRestart } from "../herdr/agent-reporting.ts";
 import { log } from "../log.ts";
 import { type InstallLayout, installLayout, readCurrent } from "../setup/install-layout.ts";
 import { installedVersionOfThisProcess } from "../setup/running.ts";

@@ -166,7 +166,7 @@ export function goal(task: Task): string {
 	return goalLine(task.state);
 }
 
-/** A task's name with the plan's progress, as the message box, herdr and the orchestrator show it: restart-command 2/5. */
+/** A task's name with the plan's progress, as the message box, Casterm and the orchestrator show it: restart-command 2/5. */
 export function taskLabel(task: Pick<Task, "name" | "state">): string {
 	const { done, total } = progressOf(task.state);
 	return total > 0 ? `${task.name} ${done}/${total}` : task.name;

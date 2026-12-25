@@ -1,8 +1,8 @@
-// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 to 3): the accounts' providers,
-// which make pi offer only the accounts the project's list names, the session's account kept to that list, Castro's
-// /login, /logout, /account and /model, and the limit prompt. pi skips extension commands named like its own, and matches /login, /logout and
-// /model as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model
-// key in the terminal's input, before the editor sees it.
+// Per-project accounts in the agent (ADR-0009, ADR-0024): the accounts' providers, which make pi offer only the
+// accounts the project's list names, the session's account kept to that list, Castro's /login, /logout, /account and
+// /model, and the limit prompt. pi skips extension commands named like its own, and matches /login, /logout and /model
+// as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model key in
+// the terminal's input, before the editor sees it.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -23,7 +23,6 @@ import {
 	forgetMadeDefault,
 	modelCommand,
 	pickModel,
-	pickModelFromShortcut,
 	startingAccount,
 } from "./model-command.ts";
 import { setModelOnceKnown } from "./set-model.ts";
@@ -43,8 +42,6 @@ export interface AccountsRuntime {
 const taken: {
 	submit?: (ctx: ExtensionContext, command: string, args: string) => void;
 	ctx?: ExtensionContext;
-	/** Opens the model picker for a global shortcut; says why it could not. */
-	pick?: () => string | undefined;
 } = {};
 const wrapped = new WeakMap<Editor, (text: string) => void>();
 /** The keys this agent said no list names, which it says once. */
@@ -56,15 +53,6 @@ function takenCommand(text: string): { command: string; args: string } | undefin
 	return command?.[1] ? { command: command[1], args: command[2]?.trim() ?? "" } : undefined;
 }
 
-/** Opens the running session's model picker, as the global shortcut to switch account asks; says why it could not. */
-export function pickModelInThisAgent(): string | undefined {
-	return taken.pick ? taken.pick() : "It is between sessions; try again";
-}
-
-/**
- * Makes the editor's submit hand /login, /logout and /model to Castro, and everything else to pi as before, which also
- * takes them as autocomplete completes them; says whether your keys go to such an editor.
- */
 /** Which way pi's keys to cycle models go, when the input is one of them. */
 function cycleDirection(keys: ReturnType<typeof getKeybindings>, data: string): "forward" | "backward" | undefined {
 	if (keys.matches(data, "app.model.cycleForward")) return "forward";
@@ -72,6 +60,10 @@ function cycleDirection(keys: ReturnType<typeof getKeybindings>, data: string): 
 	return undefined;
 }
 
+/**
+ * Makes the editor's submit hand /login, /logout and /model to Castro, and everything else to pi as before, which also
+ * takes them as autocomplete completes them; says whether your keys go to such an editor.
+ */
 function takeOverSubmit(editor: Editor | undefined): boolean {
 	if (!editor) return false;
 	if (wrapped.get(editor) === editor.onSubmit) return true;
@@ -281,7 +273,6 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 			const handler = commands[command];
 			if (handler) run(command, () => handler(commandCtx, args));
 		};
-		taken.pick = () => pickModelFromShortcut(runtime, ctx);
 		if (ctx.mode === "tui") {
 			takeOverSubmit(editorHasFocus());
 			ctx.ui.onTerminalInput((data) => {
@@ -335,7 +326,6 @@ export async function accountsExtension(pi: ExtensionAPI): Promise<void> {
 		if (taken.ctx && taken.submit) {
 			taken.ctx = undefined;
 			taken.submit = undefined;
-			taken.pick = undefined;
 		}
 		// The next load captures pi's providers again, which must be pi's own then.
 		if (event.reason === "reload") state.unregisterAll(pi);

@@ -64,8 +64,6 @@ export interface ForegroundRun {
 	done: Promise<{ exitCode: number | null }>;
 	/** Resolves with the command as a background one once you moved it there; never resolves otherwise. */
 	moved: Promise<BackgroundCommand>;
-	/** Its shell's process, once it started. */
-	pid?: number;
 }
 
 /** How much of each command's output the screens and messages keep in memory. */
@@ -238,7 +236,6 @@ export class BackgroundCommands {
 			options.signal?.removeEventListener("abort", abort);
 		};
 		entry.foreground = { onData: options.onData, detach, moved };
-		const pid = entry.info.pid;
 		const done = entry.ended.then(() => {
 			const wasForeground = entry.foreground !== undefined;
 			detach();
@@ -248,7 +245,7 @@ export class BackgroundCommands {
 			if (wasForeground && timedOut) throw new Error(`timeout:${options.timeout}`);
 			return { exitCode: entry.info.exitCode ?? null };
 		});
-		return { done, moved: movedPromise, ...(pid === undefined ? {} : { pid }) };
+		return { done, moved: movedPromise };
 	}
 
 	/** Moves every command running in the foreground to the background; says which. */
@@ -449,11 +446,6 @@ export class BackgroundCommands {
 		} finally {
 			if (fd !== undefined) closeSync(fd);
 		}
-	}
-
-	/** Resolves once a command ends, wherever it runs; undefined for a command it does not know. */
-	whenEnded(id: string): Promise<void> | undefined {
-		return this.#entries.get(id)?.ended;
 	}
 
 	/** Waits until a command ends, a time passes or a signal aborts; says whether it ended. */

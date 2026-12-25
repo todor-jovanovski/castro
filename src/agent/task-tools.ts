@@ -6,10 +6,10 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { ensureProjectDir } from "../editor/workspace.ts";
 import { addIdea, findIdea, generalIdeasDir, ideasDir, openIdeas } from "../tasks/ideas.ts";
 import { HEADINGS, renderStateForAgent, type SectionName, STATE_TOKEN_CAP, stateTokens } from "../tasks/task-state.ts";
 import { goal, isStale, openTasks, progress, readTask, type Task, taskNameProblem } from "../tasks/tasks.ts";
+import { ensureProjectDir } from "../workspace.ts";
 import { type SectionChanges, taskSession } from "./task-session.ts";
 
 const SECTION_PARAMETERS: SectionName[] = ["goal", "plan", "decisions", "questions", "files"];

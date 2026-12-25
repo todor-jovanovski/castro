@@ -15,4 +15,4 @@ We chose this so that Castro's configuration stays yours to decide: a pi extensi
 - Packages are reinstalled from their sources at the same versions, with the files they keep in the settings folder.
 - API keys are copied, but subscription logins are not: pi saves a new refresh token on every refresh, so two copies would log each other out.
   Castro offers to sign in instead, or to move pi's login, which logs pi out.
-- Sessions are offered but not ticked by default, and keybindings are never imported, because the keymap writes them.
+- Sessions are offered but not ticked by default.

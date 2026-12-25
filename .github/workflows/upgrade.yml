@@ -1,7 +1,6 @@
-# The upgrade job (ADR-0021): daily, each thing Castro pins or CI tests with is moved to its newest version on a clean
-# Mac by npm run upgrade, and proposed as a pull request of its own that merges itself once CI passes, but for a new
-# major version of Node or .NET or a new minor version of Neovim, which wait for you. Each component is upgraded by
-# upgrade-component.yml, whose jobs see only that component's.
+# The upgrade job (ADR-0021): daily, each thing Castro pins is moved to its newest version on a clean Mac by npm run
+# upgrade, and proposed as a pull request of its own that merges itself once CI passes, but for a new major version of
+# Node, which waits for you. Each component is upgraded by upgrade-component.yml, whose jobs see only that component's.
 name: Upgrade
 
 on:
@@ -13,7 +12,7 @@ on:
         description: One component to upgrade, rather than all of them
         type: choice
         default: all
-        options: [all, pi, node, node-major, neovim, neovim-minor, plugins, tools, herdr, dotnet, dotnet-major]
+        options: [all, pi, node, node-major, search-tools]
 
 permissions: {}
 
@@ -28,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every component, or the one a run started by hand names.
-        component: ${{ fromJSON((inputs.component == '' || inputs.component == 'all') && '["pi", "node", "node-major", "neovim", "neovim-minor", "plugins", "tools", "herdr", "dotnet", "dotnet-major"]' || format('["{0}"]', inputs.component)) }}
+        component: ${{ fromJSON((inputs.component == '' || inputs.component == 'all') && '["pi", "node", "node-major", "search-tools"]' || format('["{0}"]', inputs.component)) }}
     # The jobs read with this token; proposing writes as Castro's GitHub App.
     permissions:
       contents: read

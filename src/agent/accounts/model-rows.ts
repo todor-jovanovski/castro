@@ -1,6 +1,7 @@
-// The rows of the /model picker (docs/phase-3-plan.md step 2): a row for each model under each account the folder's
-// list names, the same model on each account one under the other, so the session's model on another account is one key
-// down from the session's own. The session's model comes first, then the default model, then the rest by service.
+// The rows of the /model picker (the spec's "Providers and accounts"): a row for each model under each account the
+// folder's list names, the same model on each account one under the other, so the session's model on another account is
+// one key down from the session's own. The session's model comes first, then the default model, then the rest by
+// service.
 import { fuzzyFilter } from "@earendil-works/pi-tui";
 
 /** The account a model is under, as the picker shows it. */

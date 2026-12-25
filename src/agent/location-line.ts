@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 
-/** Where you are in the editor, as Casterm or the editor server (nvim/lua/castro/location.lua) pushes it. */
+/** Where you are in the editor, as Casterm pushes it. */
 export interface EditorLocation {
 	/** Absolute. */
 	path: string;
