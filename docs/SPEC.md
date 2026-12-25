@@ -505,6 +505,8 @@ Castro draws the whole of the agent's screen itself, over an unforked pi ([ADR-0
     It shows its last lines while it runs, and why it failed when it does, and the rest once you open it.
   - Neither is cut at the edge of the page.
     A thought goes on below as prose does, and a step goes on for a second line, broken between two commands where there are several; what is longer still ends in how many lines are left, before what came of it.
+  - A picture the agent reads or takes stands under its step, up to 60 columns wide and at most twice its own size, where the terminal draws pictures; elsewhere the step only says it was one.
+    Castro asks Casterm whether it draws them, as its builds from before the end of December 2026 do not, and asks the terminal for the size of its letters again whenever it changes, since a picture is so many of them high.
   - A change shows its lines under the step, beside what was there before where both fit whole, and always from 160 columns; lines stand beside the ones they became, the words that changed in them are lit, and a line that changed is never cut.
   - A turn ends in a thin rule that says how long it worked, without the time it waited for you, and how many steps, files and lines it came to.
   - A click opens or closes a thought or a step, as do pi's keys for all of them, and a selection takes the words alone, without the marks and line numbers beside them, on the side of a change it began on.

@@ -128,6 +128,15 @@ describe("pi's terminal", () => {
 		expect(missing(String(ScrollView), Object.keys(scrolling))).toEqual([]);
 	});
 
+	it("asks how large the terminal's letters are by itself, while it has the terminal", () => {
+		const terminal = String(Object.getPrototypeOf(TuiMainScreen));
+		expect(missing(terminal, ["queryCellSize", "consumeCellSizeResponse", "stopped", "invalidate"])).toEqual([]);
+		// Its own listeners come first, so one can keep an answer from it.
+		expect(terminal.indexOf("this.inputListeners.size")).toBeLessThan(
+			terminal.indexOf("this.consumeCellSizeResponse(data)"),
+		);
+	});
+
 	it("draws lists, the message box and Markdown in the steps the look takes over", () => {
 		expect(SelectList.prototype).toHaveProperty("renderItem");
 		for (const name of ["renderToken", "renderInlineTokens", "setText"])
