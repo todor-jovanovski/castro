@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-23-neat-pineapple",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-23-neat-pineapple/registry.json.zip",
-		"sha256": "472de83bac32c690012647c5026af8d50a1e6e3c4cbffadf6c00b3af690c2b63"
+		"tag": "2026-12-25-icy-bumper",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-25-icy-bumper/registry.json.zip",
+		"sha256": "c7b391e0a64ef8ff0ac4450bf360946b61c9d7d7a25c06c7c43f23f1df6f67d4"
 	},
 	"tools": {
 		"roslyn-language-server": {
