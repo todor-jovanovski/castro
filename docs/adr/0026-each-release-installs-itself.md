@@ -25,8 +25,8 @@ These stay as they are, since every installed version from this one on reads the
 ## Consequences
 
 - CI checks on every build that its package keeps what is listed above, that the newest release updates to it, and that it updates to the newest release, which installs itself.
-- Versions up to 0.6.0 install a release with their own installer, so a release they cannot read needs `install.sh`: 0.5.0 cannot install 0.6.0 or later, and CI checks that 0.6.0 updates to each build until a change needs otherwise, which is then your call.
+- Versions up to 0.6.0 install a release with their own installer, so a release they cannot read needs `install.sh`: 0.5.0 cannot install 0.6.0 or later, and 0.6.0 none from after 0.9.1, which bring no Neovim ([ADR-0030](0030-castro-is-the-harness-alone.md)).
 - Running `install.sh` again repairs an install, or updates one `castro update` cannot.
 - A self-install costs nothing more when the release's Node is installed already; otherwise it is downloaded once into a temporary folder, from which the release's installer installs it.
 - A release's installer runs with the environment `castro` was started with, so what Castro sets for its own process does not leak into it.
-- Downloading a release, its Node and Neovim, and asking GitHub for the newest release try again on a dropped connection or a server error, four times in all.
+- Downloading a release and its runtimes, and asking GitHub for the newest release try again on a dropped connection or a server error, four times in all.

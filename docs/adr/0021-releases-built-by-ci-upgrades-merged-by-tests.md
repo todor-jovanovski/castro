@@ -3,8 +3,8 @@
 Castro's repository is public, and its releases are GitHub releases that only CI builds.
 You cut a release by tagging a commit with `npm run release`; the tag builds the package on a clean Mac and tests what a release adds to files that passed CI already ([ADR-0029](0029-ci-tests-each-change-once-on-the-macs-github-has.md)), and that package is attested with GitHub's build provenance and published.
 `castro update` installs a release only once its attestation, published beside it as a Sigstore bundle, verifies against Sigstore's trust root and names Castro's release workflow, the tag, Castro's repository and the very file downloaded.
-The upgrade job opens one pull request per upgrade, as Castro's GitHub App, which merges itself once CI passes; a new major version of Node or .NET, or a new minor version of Neovim, waits for you.
-We chose this because every release is then a deliberate act of yours, made only of what CI tested on a clean Mac, while pi's weekly releases, the tools' and the security releases of Node and Neovim reach Castro's repository without you, and reach users with your next release.
+The upgrade job opens one pull request per upgrade, as Castro's GitHub App, which merges itself once CI passes; a new major version of Node waits for you.
+We chose this because every release is then a deliberate act of yours, made only of what CI tested on a clean Mac, while pi's weekly releases and Node's security releases reach Castro's repository without you, and reach users with your next release.
 
 ## Considered Options
 
@@ -30,7 +30,7 @@ We chose this because every release is then a deliberate act of yours, made only
 - `castro update` verifies attestations with Sigstore's verifier and Sigstore's trust root, fetched through TUF, so it needs Sigstore's servers as well as GitHub's.
 - `castro update` reads GitHub's release pages and files rather than its API, whose limit of 60 requests an hour without a token is shared by everyone behind one address, which is why the attestation is published as a release file rather than read from GitHub's attestations API.
 - An installed version verifies releases against the repository and workflow it names, so moving the repository or renaming the release workflow needs a release that accepts both names before the move.
-- A new Node major can break pi packages in ways the tests do not cover, though each major has package folders of its own ([ADR-0022](0022-package-folders-per-node-major-version.md)), and a new Neovim minor changes its Lua API and Tree-sitter, so those upgrades open pull requests that wait for whoever finishes them.
+- A new Node major can break pi packages in ways the tests do not cover, though each major has package folders of its own ([ADR-0022](0022-package-folders-per-node-major-version.md)), so that upgrade opens a pull request that waits for whoever finishes it.
 - Public CI runs pull requests from forks without secrets or write access, and no workflow but those on `main` can read the App's key.
 - The jobs that can write the repository or sign run no npm package's code and none of what an upgrade brings: preparing an upgrade and writing a release's files happen in jobs that can only read.
 - Code an upgrade brings could change any file while the upgrade is prepared, so proposing it takes only what its own component's job prepared and refuses changes beyond what that component moves, since an upgrade merges into `main` without you.

@@ -1,5 +1,7 @@
 # Each agent keeps one connection to its workspace's editor server
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 Each agent uses the editor server of the workspace its session's folder is in, as `castro editor` run in that folder would, so its tools answer for the checkout it works in.
 It keeps one msgpack-RPC connection to that editor server whenever it runs, connecting when one starts and never starting one for that alone, and registers there with its herdr pane.
 Everything between the agent and the editor goes over that connection: the editor server pushes your location to the agent as it changes, delivers what you send from the editor to the agent you choose, and answers the agent's editor tools, which start the editor server when there is none.

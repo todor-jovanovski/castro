@@ -16,13 +16,13 @@ Castro is a one-person project, so reports are handled as time allows; a confirm
 
 ## In scope
 
-- How Castro installs and updates itself: `install.sh`, `castro update` and its check of each release's build provenance, and the Node, Neovim, plugins and tools it downloads and checks against their pins.
+- How Castro installs and updates itself: `install.sh`, `castro update` and its check of each release's build provenance, and the Node, ripgrep and fd it downloads and checks against their pins.
 - The release and upgrade workflows in this repository, and what they publish.
-- Castro's own code: the `castro` command, its extensions inside pi, its Neovim configuration, its herdr plugin, and the sockets its editor servers listen on.
+- Castro's own code: the `castro` command, its extensions inside pi, and the sockets its agents take commands on.
 
 ## Out of scope
 
 - Anything that needs prior write access to your home folder, your configuration, your environment or a repository you work in, unless Castro grants that access itself.
 - Prompt injection and malicious model output: the agent follows instructions it reads, as pi's does.
-- Working in untrusted repositories, and installing untrusted pi packages, skills, extensions, MCP servers or language servers.
-- Vulnerabilities in pi, herdr, Neovim, Node or the tools Castro configures, which belong to their own projects; tell us if Castro pins an affected version.
+- Working in untrusted repositories, and installing untrusted pi packages, skills, extensions or MCP servers.
+- Vulnerabilities in pi, Casterm, Node, ripgrep or fd, which belong to their own projects; tell us if Castro pins an affected version.

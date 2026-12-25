@@ -8,7 +8,7 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .node-version
-        # No cache: every run installs from scratch, so a broken install cannot hide (docs/phase-1-plan.md).
+        # No cache: every run installs from scratch, so a broken install cannot hide.
         package-manager-cache: false
 
     - shell: bash

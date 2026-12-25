@@ -1,5 +1,7 @@
 # TypeScript on Node for everything outside Neovim
 
+Partly superseded by [ADR-0030](0030-castro-is-the-harness-alone.md): with no Neovim and no herdr plugin, all of Castro is TypeScript on Node.
+
 Everything in Castro outside Neovim is TypeScript on Node: the `castro` command, its pi extensions and the herdr plugin's scripts.
 Lua is used only for the Neovim configuration and castro.nvim.
 pi loads extensions as TypeScript modules inside its own process, and almost all of Castro lives there, so TypeScript is unavoidable for the core.

@@ -1,5 +1,7 @@
 # Running and debugging are built for the agent, and the editor shows its work
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 Castro's user does nearly all development through the agent, so running and debugging are built for the agent first: it runs, drives and debugs the project's apps when asked, or on its own to check a change, with tools shaped for a model's turns rather than a person's clicks.
 Pausing an app at every step costs a model turn per step while the app stands still and its requests time out, so the agent's main means is the probe, which records values where it is hit and lets the app go on, alongside logs, tests and a pause where one is needed.
 Debug sessions still live in the editor server, where they outlive the agent's restarts and you see what the agent set and where it stopped.

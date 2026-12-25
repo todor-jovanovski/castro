@@ -1,43 +1,31 @@
 # Castro
 
 Castro is an agent harness and its workflow for all coding work, at home in the terminal.
-It reuses existing tools for the heavy lifting, adds what none of them provide on their own, and runs in the environment you choose.
+It runs pi unforked, and adds what pi leaves out: memory, tasks, handoffs, review, accounts and an overview of every open session.
 
 ## Language
 
 ### Core
 
 **Castro**:
-The agent harness and its workflow, with the reused tools it runs and everything it adds on top of them, in whichever environment it runs.
+The agent harness and its workflow: pi, with everything Castro adds to it.
 _Avoid_: the IDE, the app
 
 **Casterm**:
 The terminal app made for Castro, in a repository of its own, which also runs any other agent.
+Castro runs in any terminal, and has in Casterm what takes an editor or panes.
 _Avoid_: the terminal (on its own), the IDE
-
-**Environment**:
-Where Castro runs and shows what it does: Casterm, herdr, or any other terminal.
-Nothing of an environment Castro does not run in starts or is written.
-_Avoid_: host, platform, front end
-
-**Environment adapter**:
-Castro's code for what one environment does on request, such as opening a pane for a run or going to a session's pane; Casterm and herdr each have one.
-_Avoid_: integration, driver, plugin (Castro's herdr plugin is a part of its adapter)
 
 **ACP mode**:
 Castro run by an ACP client with `castro acp`, which draws the conversation itself; Castro's views that ACP cannot carry stay in its terminal interface.
 _Avoid_: headless mode, server mode
-
-**Reused tool**:
-An existing program Castro runs instead of building, such as herdr, the editor, the agent harness, a language server or a debug adapter.
-_Avoid_: tool (on its own, which means a capability the model can call), plugin, component
 
 **Project**:
 One codebase, identified by its repository, which may be checked out as several workspaces.
 _Avoid_: repo, codebase
 
 **Workspace**:
-One checkout of a project, either its main checkout or one of its worktrees, shown as one herdr workspace or one Casterm session.
+One checkout of a project, either its main checkout or one of its worktrees, shown as one session in Casterm.
 A folder outside git is a workspace, and a project, of its own.
 _Avoid_: project (when meaning the checkout), folder
 
@@ -47,7 +35,7 @@ Castro has exactly one agent harness, pi.
 _Avoid_: agent CLI, coding agent (when meaning the program)
 
 **Installed version**:
-One version of Castro kept on your Mac beside the others, with the pi, Node and Neovim it was tested with; one is current, and `castro rollback` returns to the one before it.
+One version of Castro kept on your Mac beside the others, with the pi, Node, ripgrep and fd it was tested with; one is current, and `castro rollback` returns to the one before it.
 _Avoid_: installation, build (on its own)
 
 **Release**:
@@ -68,7 +56,7 @@ A local build installed with `castro update --from` installs itself the same way
 _Avoid_: handoff (a session's), handover
 
 **Upgrade**:
-Moving something Castro pins, such as pi, Node, Neovim, a plugin or a language server, to a newer version in Castro's repository, which reaches you with the next release.
+Moving something Castro pins, such as pi or Node, to a newer version in Castro's repository, which reaches you with the next release.
 _Avoid_: update, bump
 
 **Setup**:
@@ -78,12 +66,12 @@ _Avoid_: config, profile, environment
 
 **Session**:
 One continuous conversation with the agent harness, recorded as it happens.
-_Avoid_: conversation, chat, thread, herdr session (herdr's persistent server, a different thing)
+_Avoid_: conversation, chat, thread, Casterm session (a checkout's tabs and panes there, a different thing)
 
 **Turn**:
 The agent working, from when it starts until it stops and waits, whether one of your messages started it or something else, such as a background command's end.
 Castro takes a checkpoint at each end of it.
-_Avoid_: run (a started run configuration), pi's turn (one request to the model)
+_Avoid_: pi's turn (one request to the model)
 
 **Task**:
 One piece of work with a goal and an end, such as a ticket, a feature, a bugfix or an investigation.
@@ -119,7 +107,7 @@ A session hands off on its own when its context grows past the handoff threshold
 _Avoid_: compaction, summary, task state (a handoff is written from the task state, not the same thing)
 
 **Frozen session**:
-A session kept whole and ready while you are away: it never hands off on its own, its editor server keeps running, and the provider's prompt cache is kept warm.
+A session kept whole and ready while you are away: it never hands off on its own, and the provider's prompt cache is kept warm.
 _Avoid_: paused session, pinned session
 
 **Compaction**:
@@ -128,11 +116,11 @@ In Castro it is only a safety net for a run that overflows before its turn ends.
 _Avoid_: handoff
 
 **Open session**:
-A session an agent has open right now, in herdr or any terminal, which publishes its state for the orchestrator: working, waiting for you, idle or failed.
+A session an agent has open right now, in any terminal, which publishes its state for the orchestrator: working, waiting for you, idle or failed.
 _Avoid_: live session, running session, active session
 
 **Orchestrator**:
-Castro's overview of every open session, in every workspace, with each one's state, and of the open tasks no session works on, from which you go to a session, stop it or send it a message, or start an agent on a task: `castro sessions`, a popup in herdr, and `/sessions` in the agent.
+Castro's overview of every open session, in every workspace, with each one's state, and of the open tasks no session works on, from which you go to a session, stop it or send it a message, or start an agent on a task: `castro sessions`, and `/sessions` in the agent.
 _Avoid_: dashboard (the usage dashboard is another thing), session list
 
 ### Providers
@@ -170,7 +158,7 @@ A hidden, read-only subagent that answers one question for another agent with a 
 _Avoid_: explorer, subagent (on its own)
 
 **Helper**:
-A full Castro agent that another agent starts to do a piece of work, in its own herdr pane.
+A full Castro agent that another agent starts to do a piece of work, in a pane of its own.
 _Avoid_: worker, child agent, subagent (on its own)
 
 **Result note**:
@@ -212,19 +200,9 @@ _Avoid_: transcripts, logs, chat history
 
 ### Editing
 
-**Editor server**:
-The background Neovim that Castro keeps running for one workspace.
-It holds the open files, language servers and debug sessions that you and the agent share.
-_Avoid_: nvim instance, language host, daemon
-
 **Editor**:
-Neovim as you see it in a pane: a window onto a workspace's editor server.
-Closing it leaves the editor server and everything in it running.
+Casterm's editor, whose language servers and unsaved text live in Casterm, beside the agent.
 _Avoid_: IDE
-
-**Set-aside changes**:
-The unsaved changes an editor server held when it stopped, kept by Castro and restored as unsaved changes by the workspace's next editor server.
-_Avoid_: backup, stash, hot exit, recovery
 
 **Checkpoint**:
 A snapshot of a workspace's files that Castro takes at the start and end of every turn, so any turn, session or task can be reviewed and undone.
@@ -247,69 +225,11 @@ _Avoid_: editor context, cursor info
 A session's state in which the messages you send carry no location line, for prompts unrelated to the editor; one key in the agent toggles it, and each session keeps its own.
 _Avoid_: detached, editor off
 
-### Keys
-
-**Keymap**:
-Every shortcut Castro sets, in global, editor and agent sections, from which every tool's shortcuts are written: the starter keymap with your keymap file's changes over it.
-_Avoid_: keybindings config, shortcuts file
-
-**Starter keymap**:
-The keymap each version of Castro ships with.
-_Avoid_: default keymap, defaults
-
-**Keymap file**:
-The one file holding your changes to the starter keymap, and nothing else.
-_Avoid_: keybindings file, keymap (when meaning the file)
-
-**Global shortcut**:
-A shortcut from the keymap's global section, which works in any pane.
-_Avoid_: hotkey
-
 ### Running
-
-**Run configuration**:
-Something Castro knows how to start, either found in a project's existing files or defined in its run file.
-_Avoid_: launch config, profile, task (a task is a piece of work)
-
-**Run file**:
-The agent's per-project notes on how to run a project's apps, for what its existing run configurations cannot express, such as run groups, readiness signals and device targets.
-_Avoid_: Castro format, overlay, config
-
-**Run group**:
-Run configurations that start together, in a set order.
-_Avoid_: compound, multi-launch
-
-**Run**:
-A started run configuration, shown in its own herdr pane.
-_Avoid_: process, job, task
-
-**Probe**:
-A breakpoint that records chosen values and the stack each time it is hit and lets the app go on at once, without waiting for the agent.
-_Avoid_: logpoint, tracepoint, snapshot
-
-**Pause**:
-A breakpoint the agent sets that stops the app until the agent lets it go on.
-_Avoid_: breakpoint (one you set in the editor)
-
-**Command under the debugger**:
-A command the agent runs as bash runs it, above all a test, with the debugger following its .NET, Node and Python processes and the programs Go and Cargo build, from their start.
-_Avoid_: debug run (a run is a started run configuration)
-
-**Project's browser**:
-The Chrome Castro runs for a project, with a profile of its own in the project's Castro folder, unseen unless shown, which the agent drives with its ui tool and the debugger attaches to.
-_Avoid_: headless browser, test browser, your browser (your own Chrome is another)
-
-**Device**:
-An Android emulator or phone, or an iOS simulator or iPhone, that a phone app runs on and the agent drives with its ui tool.
-_Avoid_: target (a debugger's target is a process), phone (when an emulator or simulator is meant too)
-
-**Phone run**:
-A run of a MAUI app on a device, which builds, installs and starts the app there and lasts as long as it runs.
-_Avoid_: deployment, launch
 
 **Background command**:
 A command the agent runs on while its session goes on, started in the background or moved there from the foreground by you; a child of the agent, which stops as it quits, whose end reaches the agent as a message.
-_Avoid_: background task, job, run (a run is a started run configuration, in a herdr pane)
+_Avoid_: background task, job, run
 
 ### Terminal UI
 
@@ -335,7 +255,7 @@ _Avoid_: thinking block, summary
 
 **Message box**:
 The frame you write into, with what the agent does, the task, the keys and the model at its edges.
-_Avoid_: editor (that is Castro's editor), prompt, input
+_Avoid_: editor (that is Casterm's), prompt, input
 
 **Foot**:
 The line below the message box that says where you are and what needs you elsewhere.

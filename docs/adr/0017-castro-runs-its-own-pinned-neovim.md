@@ -1,5 +1,7 @@
 # Castro runs its own pinned Neovim
 
+Superseded by [ADR-0030](0030-castro-is-the-harness-alone.md).
+
 Each Castro release names the exact Neovim version it was tested on, with the SHA-256 of Neovim's official macOS downloads, and installing Castro downloads that Neovim, checks it against those hashes and keeps it beside the installed versions.
 Editor servers and attached editors run that Neovim by its full path, never the `nvim` on the `PATH`.
 We chose this for the reasons of [ADR-0016](0016-castro-runs-on-its-own-pinned-node.md): Castro's configuration depends on the exact Neovim through `vim.pack`, which Neovim still calls experimental, and through compiled Tree-sitter parsers, while Homebrew upgrades its `nvim` whenever it likes and a command started by herdr can find a different one than your shell does.
