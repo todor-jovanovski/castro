@@ -1,5 +1,5 @@
-// /login, /logout and /account (docs/phase-3-plan.md step 1). /login asks which provider, then, where you have an
-// account there, whether to log in to it again or add another; it logs in with pi's own dialog, names a new account
+// /login, /logout and /account (the spec's "Providers and accounts"). /login asks which provider, then, where you have
+// an account there, whether to log in to it again or add another; it logs in with pi's own dialog, names a new account
 // after what the provider says of it, and asks which list it goes in. A login to an account you have already renews
 // that account instead, whichever you chose, since the browser signs in to whichever account it is signed in to.
 // /account shows every account, with its provider, its kind and the lists that name it, where you rename one, log it

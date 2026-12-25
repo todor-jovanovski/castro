@@ -1,9 +1,9 @@
-// The /model picker (docs/phase-3-plan.md step 2), in place of pi's model selector: a row for each model under each
-// account the folder's list names, with the account's provider and kind, and a subscription's limit window closest to
-// running out, or that it reached a limit. It searches as pi's does, Tab switches to the session's scoped models where
-// there are any, Enter chooses and pi's save key makes the model the default too. It refreshes the model catalogs as it
-// opens, as pi's does, and the limit windows show as agents learn them. The limit prompt (step 3) opens it headed by
-// the limit the session's account hit, on the first row that can carry the turn on.
+// The /model picker (the spec's "Providers and accounts"), in place of pi's model selector: a row for each model under
+// each account the folder's list names, with the account's provider and kind, and a subscription's limit window closest
+// to running out, or that it reached a limit. It searches as pi's does, Tab switches to the session's scoped models
+// where there are any, Enter chooses and pi's save key makes the model the default too. It refreshes the model catalogs
+// as it opens, as pi's does, and the limit windows show as agents learn them. The limit prompt opens it headed
+// by the limit the session's account hit, on the first row that can carry the turn on.
 import {
 	type Component,
 	type Focusable,

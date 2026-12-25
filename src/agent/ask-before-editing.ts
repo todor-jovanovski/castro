@@ -176,14 +176,14 @@ export function askBeforeEditing(pi: ExtensionAPI): void {
 		showStatus();
 		ctx.ui.notify(
 			on
-				? "Ask before editing is on: each edit and write of the agent's waits for you to accept, change or reject it"
+				? "Ask before editing is on: each edit and write of the agent's waits for your answer"
 				: "Ask before editing is off",
 			"info",
 		);
 	};
 
 	pi.registerCommand("ask", {
-		description: "Ask before editing: each edit and write of the agent's waits for you to accept, change or reject it",
+		description: "Ask before editing: each edit and write of the agent's waits for your answer",
 		getArgumentCompletions: (prefix) =>
 			["on", "off"].filter((value) => value.startsWith(prefix.trim())).map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {

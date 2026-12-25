@@ -1,6 +1,6 @@
 // What tasks, briefings, lessons and history add to every request's cached prefix: the task, idea, lesson and history
 // tools' definitions, their lines among the system prompt's rules, and the session's memory with a briefing, a lessons
-// index and a task state each at its cap. The Phase 2 plan keeps it to a few percent of the handoff threshold, so neither slows the
+// index and a task state each at its cap. It is kept to a few percent of the handoff threshold, so it neither slows the
 // agent nor bloats its context.
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";

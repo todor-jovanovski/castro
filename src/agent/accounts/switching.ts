@@ -1,7 +1,7 @@
-// Moving the session to the model you chose (docs/phase-3-plan.md step 2): one under the session's own account changes
-// only the model, at once; one under another account moves the session there at once while the agent is idle, and as
-// its turn ends while it runs. A session whose context is worth renewing hands off to a continued session on that
-// account instead, since a switch loses the prompt cache and reading a large context again costs most.
+// Moving the session to the model you chose (the spec's "Providers and accounts"): one under the session's own account
+// changes only the model, at once; one under another account moves the session there at once while the agent is idle,
+// and as its turn ends while it runs. A session whose context is worth renewing hands off to a continued session on
+// that account instead, since a switch loses the prompt cache and reading a large context again costs most.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { log } from "../../log.ts";
 import { handOffToAccount, handoffUnderWay, switchHandsOff } from "../handoff.ts";

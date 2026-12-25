@@ -1,8 +1,8 @@
-// Per-project accounts in the agent (ADR-0009, ADR-0024, docs/phase-3-plan.md steps 1 to 3): the accounts' providers,
-// which make pi offer only the accounts the project's list names, the session's account kept to that list, Castro's
-// /login, /logout, /account and /model, and the limit prompt. pi skips extension commands named like its own, and matches /login, /logout and
-// /model as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model
-// key in the terminal's input, before the editor sees it.
+// Per-project accounts in the agent (ADR-0009, ADR-0024): the accounts' providers, which make pi offer only the
+// accounts the project's list names, the session's account kept to that list, Castro's /login, /logout, /account and
+// /model, and the limit prompt. pi skips extension commands named like its own, and matches /login, /logout and /model
+// as the message editor submits them, so Castro takes those over in the editor's submit itself, and pi's model key in
+// the terminal's input, before the editor sees it.
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";

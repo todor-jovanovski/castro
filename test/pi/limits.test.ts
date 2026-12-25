@@ -1,6 +1,7 @@
-// The limit prompt with the built castro (docs/phase-3-plan.md step 3): an account that hits a limit opens the /model
-// picker, headed by what ran out and when it resets; the model you pick carries the work on, or past the size a switch
-// hands off at, a continued session on it does; Esc leaves the session stopped. pi never asks the spent account again.
+// The limit prompt with the built castro (the spec's "Providers and accounts"): an account that hits a limit opens the
+// /model picker, headed by what ran out and when it resets; the model you pick carries the work on, or past the size a
+// switch hands off at, a continued session on it does; Esc leaves the session stopped. pi never asks the spent account
+// again.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
