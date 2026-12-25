@@ -322,7 +322,8 @@ export function wrapped(line: Line, most: number): Line[] {
 				continue;
 			}
 			flush();
-			if (used > 0 && used < most) push({ ...one, t: " " });
+			// As wide as it was, as the air between a name and what is said of it.
+			if (used > 0 && used < most) push({ ...one, t: part.replace(/[^ ]+/g, " ").slice(0, most - used) });
 		}
 	}
 	flush();
@@ -330,15 +331,23 @@ export function wrapped(line: Line, most: number): Line[] {
 	return lines;
 }
 
-/** Code broken where its room ends, after a space if there is one near, which goes on a little inside its own indent. */
-export function folded(line: Line, most: number): Line[] {
+/** How far inside its own indent what is folded goes on. */
+const INSIDE = 4;
+/** The last letter of what stands between two commands: `;`, `|`, `||` and `&&`. */
+const BETWEEN_COMMANDS = [";", "|", "&"];
+
+/**
+ * Code broken where its room ends, after a space if there is one near, which goes on a little inside its own indent.
+ * Shell commands are broken between two of them where that leaves a line at least half full.
+ */
+export function folded(line: Line, most: number, { isShell = false } = {}): Line[] {
 	if (width(line) <= most) return [line];
 	let rest = line.flatMap((one) => [...one.t].map((letter): Run => ({ ...one, t: letter })));
 	const indent = Math.max(
 		0,
 		rest.findIndex((letter) => letter.t !== " "),
 	);
-	const inside = Math.min(indent + 4, Math.floor(most / 2));
+	const inside = Math.min(indent + INSIDE, Math.floor(most / 2));
 	const lines: Line[] = [];
 	do {
 		const joined = new Joined();
@@ -347,14 +356,37 @@ export function folded(line: Line, most: number): Line[] {
 		let end = 0;
 		while (end < rest.length && widthOf(rest[end] as Run) <= room) room -= widthOf(rest[end++] as Run);
 		if (end < rest.length) {
-			const space = rest.slice(0, end).findLastIndex((letter) => letter.t === " ");
-			if (space > end / 2) end = space + 1;
+			const here = rest.slice(0, end);
+			const space = here.findLastIndex((letter) => letter.t === " ");
+			const between = isShell
+				? here.findLastIndex((letter, at) => letter.t === " " && BETWEEN_COMMANDS.includes(here[at - 1]?.t ?? ""))
+				: -1;
+			if (between > end / 2) end = between + 1;
+			else if (space > end / 2) end = space + 1;
 		}
 		for (const letter of rest.slice(0, Math.max(1, end))) joined.put(letter);
 		lines.push(joined.line);
 		rest = rest.slice(Math.max(1, end));
 	} while (rest.length > 0);
 	return lines;
+}
+
+/**
+ * Folded lines with what is said after them, each thing of it whole: at the end of the last line where it has room, and
+ * else on a line of its own, as far inside as the rest goes on.
+ */
+export function followed(lines: readonly Line[], says: readonly Line[], most: number): Line[] {
+	const all = [...lines];
+	for (const said of says) {
+		const last = all.at(-1);
+		if (last && width(last) + 2 + width(said) <= most) {
+			all[all.length - 1] = [...last, run("  "), ...said];
+			continue;
+		}
+		const inside = Math.min(INSIDE, Math.floor(most / 2));
+		all.push(...wrapped(said, most - inside).map((line) => [mark(" ".repeat(inside)), ...line]));
+	}
+	return all;
 }
 
 /** Tabs and other control characters as what they show, so a line is as wide as it says. */

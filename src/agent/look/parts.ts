@@ -18,6 +18,7 @@ import {
 	blank,
 	cut,
 	folded,
+	followed,
 	fromText,
 	type Line,
 	mark,
@@ -38,7 +39,7 @@ import { rejectedWith } from "../file-tools.ts";
 import { linked, linkedTo } from "../links.ts";
 import { trailingLocationLine } from "../location-line.ts";
 import type { Note } from "./noted.ts";
-import { burning, goneDark, many, marked, measure, Part, partId, rowsOf, under, type View } from "./part.ts";
+import { burning, GUTTER, goneDark, many, marked, measure, Part, partId, rowsOf, under, type View } from "./part.ts";
 import { type AssistantMessage, dataOf } from "./pi-screen.ts";
 import {
 	type CommandOutput,
@@ -47,12 +48,17 @@ import {
 	isCommand,
 	outputOf,
 	type StepWords,
+	statusOf,
 	wordsOf,
 } from "./step-words.ts";
 import { type Block, blocksOf, lasted, notesOf, type ThoughtClock, type Note as ThoughtNote } from "./thoughts.ts";
 
 /** How many lines of a thought are lit while it is thought. */
 const LANTERN = 3;
+/** The most lines what a step did may take: one that needs more is cut short to whole lines, and says how many are left. */
+const HEAD_LINES = 4;
+/** The most letters of it that are laid out while it is cut short. */
+const HEAD_LETTERS = 4000;
 const DIFF_LINES = 12;
 const FILE_LINES = 5;
 /** How many lines show of what goes on, and of what failed. */
@@ -294,7 +300,9 @@ export class AssistantPart extends Part {
 		if (isOpen) return [row(marked([ember], head), act), ...this.#opened(view, block, notes, time?.notes, false)];
 		const gist = notes.findLast((note) => note.named)?.title ?? notes[0]?.title ?? "";
 		head.push(run(`  ${plain(gist)}`, tones.faint, { italic: true }));
-		const rows = [row(cut(marked([ember], head), view.width - 2), act)];
+		// A sentence that is wider than the page is read as prose is.
+		const lines = width(head) <= view.width - GUTTER - 2 ? [head] : wrapped(head, measure(view.width));
+		const rows = lines.map((line, at) => row(at === 0 ? marked([ember], line) : under(line), act));
 		if (lit > 0) {
 			for (const line of this.#tail(view, block, notes).slice(-lit))
 				rows.push(row(under(slanted(line.map((one) => ({ ...one, fg: tones.line }))))));
@@ -375,7 +383,7 @@ export class StepPart extends Part {
 	readonly #given = new Changes();
 	readonly #results = new Changes();
 	#began: number | undefined;
-	#isLine = false;
+	#isAlone = false;
 	#diff: { of: string; lines: DiffLine[] } | undefined;
 	#code: { of: string; lines: Line[] } | undefined;
 
@@ -388,15 +396,13 @@ export class StepPart extends Part {
 		return this.#tool.isPartial;
 	}
 
-	/** One line of a step that is over, went well and changed nothing. */
+	/** A step that is over, went well and changed nothing, with nothing below what it did. */
 	override get isQuiet(): boolean {
-		return this.#isLine;
+		return this.#isAlone;
 	}
 
-	/** What it does, in a few words. */
 	get doing(): string {
-		const { doing, target, kind } = wordsOf(this.#tool);
-		return kind === "run" ? `$ ${target?.split("\n")[0] ?? ""}` : `${doing}${target ? ` ${target}` : ""}`;
+		return statusOf(this.#tool);
 	}
 
 	/** What it changed in how many lines, once it is over. */
@@ -456,12 +462,17 @@ export class StepPart extends Part {
 		if (isLive) motion.settled(name, true, 900);
 		const took = isLive ? (this.#began === undefined ? 0 : now - this.#began) : (tool.result?.durationMs ?? 0);
 
-		const head = this.#head(view, step, isLive, isChange, isUndone);
-		if (isLive && took > 1000) head.push(run(`  ${lasted(took)}`, tones.faint));
+		const { lines: named, left } = this.#named(view, step, isLive, isChange, isUndone);
+		const says: Line[] = [];
+		if (left > 0) says.push([run(`and ${many(left, "more line")}`, tones.faint)]);
+		if (isLive && took > 1000) says.push([run(lasted(took), tones.faint)]);
 		if (!isLive && isChange && !isUndone) {
 			const { added, removed } = this.#counts();
-			if (added || !removed) head.push(run(`  +${added}`, tones.done));
-			if (removed) head.push(run(`${added ? " " : "  "}−${removed}`, tones.failed));
+			says.push([
+				...(added || !removed ? [run(`+${added}`, tones.done)] : []),
+				...(added && removed ? [run(" ")] : []),
+				...(removed ? [run(`−${removed}`, tones.failed)] : []),
+			]);
 		}
 		const figure = isRun
 			? command?.figure
@@ -472,8 +483,9 @@ export class StepPart extends Part {
 					: isUndone
 						? "you rejected it"
 						: step.figure;
-		if (!isLive && figure) head.push(run(`  ${plain(figure)}`, isFailed ? tones.failed : tones.faint));
-		if (!isLive && isRun && took > 900) head.push(run(`  ${lasted(took)}`, tones.faint));
+		if (!isLive && figure) says.push([run(plain(figure), isFailed ? tones.failed : tones.faint)]);
+		if (!isLive && isRun && took > 900) says.push([run(lasted(took), tones.faint)]);
+		const [first = [], ...others] = followed(named, says, view.width - GUTTER - 1);
 
 		const falls = isLive
 			? burning(tones)
@@ -490,29 +502,49 @@ export class StepPart extends Part {
 		const body = lines.map((line): Line => [mark(" "), ...line]);
 		// Beside each other, what is now hangs on the light between both sides, and what was stays in the dark.
 		const gutter = isBeside ? ramp(tones.line, mixed(tones.line, tones.ground, 0.4)) : falls;
-		const rows = [marked([light], head), ...hanging(body, gutter)].map((line) => row(cut(line, view.width - 1), act));
+		// Its line and what hangs below it are on one thread, which a line alone needs none of.
+		const below = body.length > 0 ? hanging([...others, ...body], gutter) : others.map((line) => under(line));
+		const rows = [marked([light], first), ...below].map((line) => row(cut(line, view.width - 1), act));
 		for (const image of tool.imageComponents) {
 			// A picture is drawn by the terminal, over the empty lines below the one that holds it.
 			rows.push(blank(), ...image.render(view.width - 5).map((line) => row([mark("   "), raw(line, 0)])));
 		}
-		this.#isLine = rows.length === 1 && !isLive && !isFailed && !isChange;
+		this.#isAlone = body.length === 0 && tool.imageComponents.length === 0 && !isLive && !isFailed && !isChange;
 		return rows;
 	}
 
-	#head(view: View, step: StepWords, isLive: boolean, isChange: boolean, isUndone: boolean): Line {
+	/** What it does and to what, on as many lines as that takes, or cut short to whole ones, with how many are left. */
+	#named(
+		view: View,
+		step: StepWords,
+		isLive: boolean,
+		isChange: boolean,
+		isUndone: boolean,
+	): { lines: Line[]; left: number } {
+		const { expanded: isOpen } = this.#tool;
+		const room = view.width - GUTTER - 1;
+		const [said = "", ...rest] = step.target?.split("\n") ?? [];
+		const whole = plain(said);
+		const target = isOpen ? whole : whole.slice(0, HEAD_LETTERS);
+		const head = this.#head(view, step, target, isLive, isChange, isUndone);
+		const lines = folded(head, room, { isShell: step.kind === "run" });
+		if (isOpen) return { lines, left: 0 };
+		const shown = lines.length > HEAD_LINES ? lines.slice(0, HEAD_LINES - 1) : lines;
+		const further = Math.ceil((whole.length - target.length) / room) + (step.kind === "run" ? rest.length : 0);
+		return { lines: shown, left: lines.length - shown.length + further };
+	}
+
+	#head(view: View, step: StepWords, target: string, isLive: boolean, isChange: boolean, isUndone: boolean): Line {
 		const { motion, paint, link } = view;
 		const { tones } = paint;
 		const drawn = this.#foreignHead(view);
 		if (drawn) return drawn;
-		const target = plain(step.target?.split("\n")[0] ?? "");
 		if (step.kind === "run") {
-			const more = (step.target?.split("\n").length ?? 1) - 1;
 			return [
 				mark("$ ", tones.faint),
 				...(isLive
 					? shimmering(target || "…", motion, tones.soft, tones.text)
 					: linked([run(target, tones.soft)], link)),
-				...(more > 0 && !this.#tool.expanded ? [run(`  and ${many(more, "more line")}`, tones.faint)] : []),
 			];
 		}
 		const within = step.within ?? [];
@@ -560,7 +592,7 @@ export class StepPart extends Part {
 			const lines: Line[] = [];
 			if (isOpen) {
 				const [, ...rest] = step.target?.split("\n") ?? [];
-				for (const line of rest) lines.push(...folded([run(plain(line), tones.soft)], room));
+				for (const line of rest) lines.push(...folded([run(plain(line), tones.soft)], room, { isShell: true }));
 				if (rest.length > 0 && command?.text) lines.push([]);
 			}
 			lines.push(...this.#output(view, command?.text ?? "", isFailed, isLive || isFailed));
@@ -761,11 +793,21 @@ export class ShellPart extends Part {
 			: goneDark(view, `shell:${this.#id}`, false, status === "error" ? tones.failed : tones.done, tones.accent);
 		if (isLive) motion.settled(`shell:${this.#id}`, true, 900);
 		const act = () => this.#data.setExpanded(!expanded);
-		const head: Line = [mark("$ ", tones.faint), run(plain(command.split("\n")[0] ?? ""), tones.text)];
-		if (isLive && this.#began !== undefined) head.push(run(`  ${lasted(motion.now - this.#began)}`, tones.faint));
-		if (status === "error") head.push(run(`  exit ${exitCode}`, tones.failed));
-		if (status === "cancelled") head.push(run("  stopped", tones.faint));
-		if (colorKey === "dim") head.push(run("  kept from the agent", tones.faint));
+		const room = view.width - GUTTER - 1;
+		const [typed = "", ...rest] = command.split("\n");
+		const says: Line[] = [];
+		if (isLive && this.#began !== undefined) says.push([run(lasted(motion.now - this.#began), tones.faint)]);
+		if (status === "error") says.push([run(`exit ${exitCode}`, tones.failed)]);
+		if (status === "cancelled") says.push([run("stopped", tones.faint)]);
+		if (colorKey === "dim") says.push([run("kept from the agent", tones.faint)]);
+		const barred = [
+			...followed(
+				folded([mark("$ ", tones.faint), run(plain(typed), tones.text)], room, { isShell: true }),
+				says,
+				room,
+			),
+			...rest.flatMap((line) => folded([mark("  "), run(plain(line), tones.text)], room, { isShell: true })),
+		];
 		const said = outputLines
 			.join("\n")
 			.replace(/^(?:[ \t]*\n)+|\s+$/g, "")
@@ -776,14 +818,9 @@ export class ShellPart extends Part {
 		if (hidden > 0 && shown.length > 0)
 			lines.unshift([mark(`${many(hidden, "line")} before  ${view.key("app.tools.expand")}`, tones.faint)]);
 		if (fullOutputPath) lines.push(linked([run(`All of it is in ${fullOutputPath}`, tones.faint)], link));
-		const rest = command
-			.split("\n")
-			.slice(1)
-			.map((line): Line => [mark("  "), run(plain(line), tones.text)]);
 		const falls = ramp(mixed(tones.line, tones.accent, 0.6), tones.line);
 		return [
-			row(cut(marked([run("▌", bar)], head), view.width - 1), act),
-			...rest.map((line) => row(cut(marked([run("▌", bar)], line), view.width - 1), act)),
+			...barred.map((line) => row(marked([run("▌", bar)], line), act)),
 			...rowsOf(
 				hanging(
 					lines.map((line): Line => [mark(" "), ...line]),
