@@ -1,7 +1,7 @@
 // Castro's own sheets over the agent's transcript, such as /task, /idea and /lessons: where they show, their colors, and
 // the folder of files they list, read again as it changes. They open upward from where the message box is, over the
 // page rather than in it, so nothing in it moves. pi reports every custom component an extension shows as a prompt
-// waiting for you, which Castro passes on to herdr and the orchestrator as waiting; these sheets ask you nothing, so
+// waiting for you, which Castro passes on to Casterm and the orchestrator as waiting; these sheets ask you nothing, so
 // their prompt events are told apart and left out.
 import { existsSync, watch } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";

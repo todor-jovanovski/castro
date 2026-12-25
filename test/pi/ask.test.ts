@@ -10,7 +10,7 @@ import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
-/** Ctrl+Option+Shift+P as the Kitty keyboard protocol reports it, as WezTerm sends it with Castro's keys. */
+/** Ctrl+Option+Shift+P as the Kitty keyboard protocol reports it. */
 const TOGGLE_ASK = "\x1b[112;8u";
 
 /** The text of each result of a tool in the sandbox's one session. */

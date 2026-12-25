@@ -42,7 +42,7 @@ export const DAY: TerminalTheme = {
 	],
 };
 
-/** Rosé Pine, as WezTerm shows it. */
+/** Rosé Pine, a dark theme that many terminals have. */
 export const ROSE_PINE: TerminalTheme = {
 	name: "rose-pine",
 	foreground: "#e0def4",

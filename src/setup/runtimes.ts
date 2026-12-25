@@ -1,6 +1,7 @@
-// The programs every Castro build pins and runs by full path, never from the PATH: its own Node (ADR-0016) and its
-// own Neovim (ADR-0017). Each is downloaded from its project's releases, or the mirror in its environment variable,
-// checked against the SHA-256 its Castro build pinned, and kept under ~/.castro/install for every version that runs it.
+// The programs every Castro build pins and runs by full path, never from the PATH: its own Node (ADR-0016), and the
+// ripgrep and fd pi searches with. Each is downloaded from its project's releases, or the mirror in its environment
+// variable, checked against the SHA-256 its Castro build pinned, and kept under ~/.castro/install for every version
+// that runs it.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
@@ -25,15 +26,17 @@ export interface RuntimePin {
 export interface Runtime {
 	/** As people know it, for messages. */
 	name: string;
-	/** Its folder under ~/.castro/install, and the link to it in each installed version. */
-	dir: string;
+	/** Its folder under ~/.castro/install, the link to it in each installed version, and its pin in the package.json. */
+	dir: "node" | "ripgrep" | "fd";
 	defaultMirror: string;
 	mirrorVariable: string;
+	/** The tag of a version's release, which names the folder of its files in a mirror. */
+	tag(version: string): string;
 	/** Its release's file for a platform; the archive holds one folder named like it without its extension. */
 	file(version: string, platform: Platform): string;
 	/** Its program, relative to that folder. */
 	program: string;
-	/** What its program prints first for --version. */
+	/** What the first line its program prints for --version begins with, which its commit may follow. */
 	versionLine(version: string): string;
 }
 
@@ -42,20 +45,38 @@ export const NODE: Runtime = {
 	dir: "node",
 	defaultMirror: "https://nodejs.org/dist",
 	mirrorVariable: "CASTRO_NODE_MIRROR",
+	tag: (version) => `v${version}`,
 	file: (version, platform) => `node-v${version}-${platform}.tar.xz`,
 	program: join("bin", "node"),
 	versionLine: (version) => `v${version}`,
 };
 
-export const NEOVIM: Runtime = {
-	name: "Neovim",
-	dir: "neovim",
-	defaultMirror: "https://github.com/neovim/neovim/releases/download",
-	mirrorVariable: "CASTRO_NEOVIM_MIRROR",
-	file: (_version, platform) => `nvim-macos-${platform === "darwin-arm64" ? "arm64" : "x86_64"}.tar.gz`,
-	program: join("bin", "nvim"),
-	versionLine: (version) => `NVIM v${version}`,
+/** How ripgrep and fd name a Mac in their releases' files. */
+const rustTarget = (platform: Platform) => `${platform === "darwin-arm64" ? "aarch64" : "x86_64"}-apple-darwin`;
+
+export const RIPGREP: Runtime = {
+	name: "ripgrep",
+	dir: "ripgrep",
+	defaultMirror: "https://github.com/BurntSushi/ripgrep/releases/download",
+	mirrorVariable: "CASTRO_RIPGREP_MIRROR",
+	tag: (version) => version,
+	file: (version, platform) => `ripgrep-${version}-${rustTarget(platform)}.tar.gz`,
+	program: "rg",
+	versionLine: (version) => `ripgrep ${version}`,
 };
+
+export const FD: Runtime = {
+	name: "fd",
+	dir: "fd",
+	defaultMirror: "https://github.com/sharkdp/fd/releases/download",
+	mirrorVariable: "CASTRO_FD_MIRROR",
+	tag: (version) => `v${version}`,
+	file: (version, platform) => `fd-v${version}-${rustTarget(platform)}.tar.gz`,
+	program: "fd",
+	versionLine: (version) => `fd ${version}`,
+};
+
+export const RUNTIMES: readonly Runtime[] = [NODE, RIPGREP, FD];
 
 /** Whether a value is a pin of this runtime, with each platform's file named as its releases name it. */
 export function isRuntimePin(runtime: Runtime, value: unknown): value is RuntimePin {
@@ -93,7 +114,7 @@ export function extractedFolder(file: string): string {
 
 export interface EnsureRuntimeOptions {
 	platform?: Platform;
-	/** Where the runtime's releases are, laid out as <mirror>/v<version>/<file>; an https:, http: or file: URL. */
+	/** Where the runtime's releases are, laid out as <mirror>/<tag>/<file>; an https:, http: or file: URL. */
 	mirror?: string;
 	log?: (line: string) => void;
 	/** How long to wait before each try again of a download that failed on the way; RETRY_DELAYS_MS unless a test says. */
@@ -150,7 +171,7 @@ export async function fetchRuntime(
 ): Promise<string> {
 	const { version, platform, file, sha256 } = build;
 	const mirror = (options.mirror ?? process.env[runtime.mirrorVariable] ?? runtime.defaultMirror).replace(/\/+$/, "");
-	const url = `${mirror}/v${version}/${file}`;
+	const url = `${mirror}/${runtime.tag(version)}/${file}`;
 	// install.sh, and castro update as it has a release install itself, give the installer the Node they have just
 	// downloaded, from a file: mirror.
 	options.log?.(
@@ -158,14 +179,15 @@ export async function fetchRuntime(
 			? `Installing ${runtime.name} ${version} for ${platform} from ${fileURLToPath(url)}`
 			: `Downloading ${runtime.name} ${version} for ${platform} from ${url}`,
 	);
-	const archive = join(folder, "mirror", `v${version}`, file);
+	const archive = join(folder, "mirror", runtime.tag(version), file);
 	mkdirSync(dirname(archive), { recursive: true });
 	await downloadVerified(url, archive, sha256, options.retryDelaysMs);
 	const tar = spawnSync("/usr/bin/tar", ["-xf", archive, "-C", folder], { encoding: "utf8" });
 	if (tar.status !== 0) throw new Error(`Could not extract ${file}: ${tar.stderr.trim() || tar.error?.message}`);
 	const extracted = join(folder, extractedFolder(file));
 	const reported = spawnSync(join(extracted, runtime.program), ["--version"], { encoding: "utf8" });
-	if (reported.stdout?.split("\n")[0]?.trim() !== runtime.versionLine(version)) {
+	const line = reported.stdout?.split("\n")[0]?.trim() ?? "";
+	if (line !== runtime.versionLine(version) && !line.startsWith(`${runtime.versionLine(version)} `)) {
 		throw new Error(
 			`The ${runtime.name} in ${file} does not run here: ${reported.stderr?.trim() || reported.error?.message}`,
 		);
@@ -174,7 +196,7 @@ export async function fetchRuntime(
 }
 
 /** Saves url to path, and fails, leaving no file, unless it has the expected SHA-256. */
-export async function downloadVerified(
+async function downloadVerified(
 	url: string,
 	path: string,
 	sha256: string,

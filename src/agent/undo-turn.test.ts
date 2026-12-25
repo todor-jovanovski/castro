@@ -37,7 +37,7 @@ test("undoing a turn puts back what it changed, around what changed since, and n
 	writeFileSync(join(root, "kept.txt"), "a\nB\nc\nd\ne\nf\ng\nH\n");
 	writeFileSync(join(root, "clash.txt"), "z\n");
 
-	const undone = await undoTurn(root, turn, undefined);
+	const undone = await undoTurn(root, turn);
 	expect(undone.undone.sort()).toEqual(["gone.txt", "kept.txt", "mine.txt", "new.txt"]);
 	expect(undone.left).toEqual([{ path: "clash.txt", why: "it changed since where the turn changed it" }]);
 	expect(read("kept.txt")).toBe("a\nb\nc\nd\ne\nf\ng\nH\n");
@@ -56,6 +56,6 @@ test("undoing a turn keeps line endings that git changes for its own copy", asyn
 	const turn = await checkpoints.endTurn({ ...opened, title: "Shout", started: 1 });
 	writeFileSync(join(root, "a.cs"), "ONE\r\ntwo\r\nthree\r\nfour\r\nFIVE\r\n");
 
-	expect(await undoTurn(root, turn, undefined)).toEqual({ undone: ["a.cs"], left: [] });
+	expect(await undoTurn(root, turn)).toEqual({ undone: ["a.cs"], left: [] });
 	expect(read("a.cs")).toBe("one\r\ntwo\r\nthree\r\nfour\r\nFIVE\r\n");
 });

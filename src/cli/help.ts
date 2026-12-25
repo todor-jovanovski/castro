@@ -9,10 +9,6 @@ const CASTRO_COMMANDS: readonly [string, string][] = [
 	["rollback", "Return to the version of Castro that was current before the last update or rollback"],
 	["import [--list|--yes]", "Bring over what you choose from your pi and Claude Code setups"],
 	[
-		"editor [<file>[:line]]",
-		"Open the editor on this workspace's editor server, starting it if needed, with a file open at its line",
-	],
-	[
 		"sessions [--list]",
 		"Every open session, those waiting for you first, and every open task: go to a session, stop or message it, or start an agent on a task",
 	],
@@ -21,8 +17,7 @@ const CASTRO_COMMANDS: readonly [string, string][] = [
 		"Search what this project's sessions said and ran, or with --all every project's, and how to resume each",
 	],
 	["idea [--general] [<text>]", "Note an idea for this project, or for none; without text, write it in the editor"],
-	["keys [--list|--remove]", "Write Castro's keymap, with your changes in ~/.castro/keymap.toml, into every tool"],
-	["doctor", "Check where Castro reaches into other tools, such as its herdr plugin, and fix what drifted"],
+	["doctor", "Check pi's search tools and the session history, and fix what drifted"],
 ];
 
 /** pi's help with Castro's commands in it, or undefined if text is not pi's help. */
@@ -36,7 +31,7 @@ export function castroHelp(text: string): string | undefined {
 	);
 	return text
 		.replace(line, castroLines.join("\n"))
-		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/editor/sessions/history/idea/keys/doctor/");
+		.replace(PI_COMMAND_HELP_LINE, "$1update/rollback/import/sessions/history/idea/doctor/");
 }
 
 /** Rewrites pi's help as pi prints it, for the rest of this process, which pi ends once its help is printed. */

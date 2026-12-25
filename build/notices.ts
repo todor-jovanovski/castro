@@ -94,7 +94,7 @@ export function thirdPartyNotices(installDirs: readonly string[], piLicense: str
 
 Castro's package carries code from the packages below, each under its own license, whose files follow its name.
 Castro itself is under the MIT license in LICENSE.
-Node, Neovim, the Neovim plugins and the tools Castro configures are not part of the package: installing Castro downloads each from its own project, under its own license.
+Node, ripgrep and fd are not part of the package: installing Castro downloads each from its own project, under its own license.
 
 ${sections.join("\n")}`;
 }

@@ -1,7 +1,7 @@
-// The review picker in the agent (docs/phase-3-plan.md step 5), which /review and the global shortcut open: the last
-// turn, selected, then the session, the task, and the earlier turns, newest first, each by the first line of what
-// started it, its time and how many files it changed, under their session's heading when the task spans several.
-// Enter opens one in the editor's diffview; u undoes a whole turn, once you confirm.
+// The review picker in the agent (the spec's "Edits and review"), which /review opens: the last turn, selected, then the
+// session, the task, and the earlier turns, newest first, each by the first line of what started it, its time and how
+// many files it changed, under their session's heading when the task spans several. Enter opens one beside the agent in
+// Casterm; u undoes a whole turn, once you confirm.
 import {
 	type Component,
 	decodePrintableKey,
@@ -29,7 +29,7 @@ export interface ReviewViewOptions {
 	paint: () => Paint;
 	requestRender: () => void;
 	height: () => number;
-	/** Opens a review in the editor, closing the picker. */
+	/** Opens a review, closing the picker. */
 	open: (target: ReviewTarget) => void;
 	/** Undoes a turn, once you confirm, closing the picker. */
 	undo: (turn: TurnRecord) => void;
@@ -88,7 +88,7 @@ export class ReviewView implements Component {
 	render(width: number): string[] {
 		const paint = this.#options.paint();
 		const target = this.selected;
-		const keys: KeyHint[] = [["↵", "review in the editor"]];
+		const keys: KeyHint[] = [["↵", "review"]];
 		if (target && undoable(target)) keys.push(["u", "undo the turn"]);
 		keys.push(["esc", "close"]);
 		return this.#sheet.draw(paint, width, { title: "Review", keys, most: this.#options.height() }, (inner, room) => {

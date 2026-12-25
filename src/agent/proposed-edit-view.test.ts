@@ -6,7 +6,7 @@ import { type EditChoice, ProposedEditView } from "./proposed-edit-view.ts";
 const paint = new Paint(tonesOf({}), "truecolor");
 
 /** The dialog of an edit that only adds lines, each one of the edited text, as plain text, with what it was answered. */
-function dialog(edited: () => string, height = 20, width = 100) {
+function dialog(edited: () => string, { height = 20, width = 100, hasEditor = true } = {}) {
 	const choices: EditChoice[] = [];
 	let opened = 0;
 	const view = new ProposedEditView({
@@ -20,7 +20,7 @@ function dialog(edited: () => string, height = 20, width = 100) {
 		paint: () => paint,
 		requestRender: () => {},
 		height: () => height,
-		openInEditor: () => opened++,
+		openInEditor: hasEditor ? () => opened++ : undefined,
 		done: (choice) => choices.push(choice),
 	});
 	const screen = () => plainLines(view, width).join("\n");
@@ -88,9 +88,18 @@ describe("a proposed edit", () => {
 		expect(choices).toEqual([{ accept: true }]);
 	});
 
+	test("offers no editor where there is none", () => {
+		const { view, screen, choices } = dialog(() => "x\n", { hasEditor: false });
+		expect(screen()).toMatch(/^❯ 1\. Accept it\n {2}2\. Reject it/m);
+		view.handleInput("e");
+		view.handleInput("2");
+		view.handleInput("\r");
+		expect(choices).toEqual([{ reject: "" }]);
+	});
+
 	test("scrolls a change longer than it has room for, by its keys and the wheel", () => {
 		const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}.`).join("\n");
-		const { view, screen } = dialog(() => lines, 16);
+		const { view, screen } = dialog(() => lines, { height: 16 });
 		expect(screen()).toContain("line 1.");
 		expect(screen()).toMatch(/↓ 34 more lines/);
 		view.handleInput("G");
@@ -105,7 +114,7 @@ describe("a proposed edit", () => {
 
 	test("keeps within its height with a note in a narrow pane", () => {
 		const lines = Array.from({ length: 40 }, (_, index) => `line ${index + 1}.`).join("\n");
-		const { view, screen } = dialog(() => lines, 18, 44);
+		const { view, screen } = dialog(() => lines, { height: 18, width: 44 });
 		view.say("Changed in the editor: accepting takes it as it is there", true);
 		expect(screen().split("\n").length).toBeLessThanOrEqual(18);
 		expect(screen()).toContain("Changed in the editor: accepting takes");

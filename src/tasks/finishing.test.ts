@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { withoutRepositoryVariables } from "../editor/workspace.ts";
+import { withoutRepositoryVariables } from "../workspace.ts";
 import { applyFinishing, finishingPlan } from "./finishing.ts";
 import { currentBranch } from "./git.ts";
 import { emptyState } from "./task-state.ts";
@@ -85,7 +85,7 @@ describe("finishing a task", () => {
 
 		const plan = await finishingPlan(task(["done", "here"], [tree]), main, { here: tree, sessions: [], pid: 1 });
 		expect(plan.choices.find((choice) => choice.target === "done")?.note).toBe(`${main} moves to main first`);
-		const outcome = await applyFinishing(plan, plan.choices, tree, undefined);
+		const outcome = await applyFinishing(plan, plan.choices, tree);
 		expect(outcome.afterQuit).toEqual({ worktree: tree, branch: "here" });
 		expect(outcome.said).toContain(`Moved ${main} to main`);
 		expect(currentBranch(main)).toBe("main");

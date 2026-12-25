@@ -1,29 +1,22 @@
-// vitest global setup: the pinned Node's and Neovim's downloads for this Mac, kept in .build so tests that install
-// Castro download each once rather than on every run, and the pinned Neovim extracted, which the Neovim tests run as
-// editor servers do.
+// vitest global setup: the pinned runtimes' downloads for this Mac, kept in .build so tests that install Castro download
+// each once rather than on every run, and the pinned ripgrep and fd extracted, for agents of a Castro not installed.
 import type { TestProject } from "vitest/node";
-import { extractRuntime, keepRelease } from "../../build/runtime-cache.ts";
-import { pinnedNeovim, pinnedNode } from "../../build/runtimes.ts";
-import { NEOVIM, NODE } from "../../src/setup/runtimes.ts";
+import { keepRelease, pinnedProgram } from "../../build/runtime-cache.ts";
+import { pinned } from "../../build/runtimes.ts";
+import { FD, RIPGREP, RUNTIMES } from "../../src/setup/runtimes.ts";
 
 declare module "vitest" {
 	export interface ProvidedContext {
-		/** A file: URL to use as CASTRO_NODE_MIRROR. */
-		nodeMirror: string;
-		/** A file: URL to use as CASTRO_NEOVIM_MIRROR. */
-		neovimMirror: string;
-		/** Castro's pinned Neovim, extracted. */
-		neovimProgram: string;
-		/** Castro's pinned Node, extracted. */
-		nodeProgram: string;
+		/** The environment that has Castro's installer take each runtime from the downloads kept here. */
+		runtimeMirrors: Record<string, string>;
+		/** Castro's pinned ripgrep and fd, extracted. */
+		searchTools: string[];
 	}
 }
 
 export default async function setup(project: TestProject): Promise<void> {
-	const node = pinnedNode();
-	project.provide("nodeMirror", await keepRelease(NODE, node));
-	project.provide("nodeProgram", extractRuntime(NODE, node));
-	const neovim = pinnedNeovim();
-	project.provide("neovimMirror", await keepRelease(NEOVIM, neovim));
-	project.provide("neovimProgram", extractRuntime(NEOVIM, neovim));
+	const mirrors: Record<string, string> = {};
+	for (const runtime of RUNTIMES) mirrors[runtime.mirrorVariable] = await keepRelease(runtime, pinned(runtime));
+	project.provide("runtimeMirrors", mirrors);
+	project.provide("searchTools", [await pinnedProgram(RIPGREP), await pinnedProgram(FD)]);
 }

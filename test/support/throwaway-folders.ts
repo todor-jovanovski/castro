@@ -1,4 +1,4 @@
-// The throwaway folders of the tests that run castro, herdr and Neovim: their homes, and the built package they run.
+// The throwaway folders of the tests that run castro: their homes, and the built package they run.
 // They are in /tmp rather than the longer os.tmpdir(), since sockets live in them and macOS limits a socket's path to
 // 104 bytes.
 // As a vitest global setup, it removes those of runs that were ended before they could, as with Ctrl+C, each of which
@@ -6,8 +6,8 @@
 import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** Whose folder it is: herdr's, a sandbox for castro, Neovim's, that Neovim's temporary files, or the package. */
-const KINDS = ["herdr", "s", "n", "t", "package"] as const;
+/** What a folder is: a sandbox for castro, or the package. */
+const KINDS = ["s", "package"] as const;
 
 /** Far longer than a run takes, so the folders of one beside this one stay. */
 const LEFT_BEHIND_AFTER_MS = 6 * 60 * 60 * 1000;

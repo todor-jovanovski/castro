@@ -6,10 +6,10 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 
 /** macOS's limit on a socket's path, less its terminating zero. */
-export const MAX_SOCKET_PATH = 103;
+const MAX_SOCKET_PATH = 103;
 
 /** The folder for sockets whose path would be too long in your home folder. */
-export function shortSocketDir(): string {
+function shortSocketDir(): string {
 	return `/tmp/castro-${userInfo().uid}`;
 }
 

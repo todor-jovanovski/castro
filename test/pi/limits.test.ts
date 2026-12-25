@@ -56,7 +56,7 @@ describe("the limit prompt", () => {
 			await agent.waitForScreen(/ {2}scripted .* castro-test +Castro test API key +this session's.* limit reached/);
 			await agent.waitForScreen(/❯ scripted .* castro-test-2 +Castro test API key/);
 			await agent.waitForScreen("esc leave the session stopped");
-			// The orchestrator and herdr see a session that waits on you, with what it asks.
+			// The orchestrator sees a session that waits on you, with what it asks.
 			await eventually(() => {
 				const record = openSessions(sandbox.home)[0];
 				return record?.state === "waiting" && record.detail?.includes("5-hour limit") === true;

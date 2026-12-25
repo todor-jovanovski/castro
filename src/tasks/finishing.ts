@@ -5,10 +5,9 @@
 // checkout on a branch to delete moves to the default branch first, brought up to date, only when it has no changes.
 // Remote branches are left alone, since deleting one means pushing; stale remote-tracking ones are pruned.
 import { spawn } from "node:child_process";
-import { withoutRepositoryVariables } from "../editor/workspace.ts";
-import type { HerdrApi } from "../herdr/api.ts";
 import { log } from "../log.ts";
 import type { OpenSessionRecord } from "../sessions/open-sessions.ts";
+import { withoutRepositoryVariables } from "../workspace.ts";
 import { branchLoss, type Checkout, checkoutsOf, defaultBranch, git, uncommitted } from "./git.ts";
 import type { Task } from "./tasks.ts";
 
@@ -100,7 +99,6 @@ export async function applyFinishing(
 	plan: FinishingPlan,
 	ticked: readonly DeleteChoice[],
 	here: string,
-	herdr: HerdrApi | undefined,
 ): Promise<FinishingOutcome> {
 	const said: string[] = [];
 	let afterQuit: FinishingOutcome["afterQuit"];
@@ -112,7 +110,7 @@ export async function applyFinishing(
 			continue;
 		}
 		try {
-			await removeWorktree(plan.main, choice.target, herdr);
+			await git(plan.main, ["worktree", "remove", choice.target]);
 			said.push(`Removed the worktree ${choice.target}`);
 		} catch (error) {
 			said.push(`Could not remove the worktree ${choice.target}: ${(error as Error).message}`);
@@ -162,41 +160,13 @@ async function moveToBase(path: string, base: string | undefined): Promise<strin
 	return said;
 }
 
-/** Removes a worktree through herdr when herdr shows it as a workspace, which closes it, and through git otherwise. */
-async function removeWorktree(main: string, path: string, herdr: HerdrApi | undefined): Promise<void> {
-	const workspace = herdr ? await herdrWorkspaceOf(herdr, path) : undefined;
-	if (herdr && workspace) await herdr.request("worktree.remove", { workspace_id: workspace });
-	else await git(main, ["worktree", "remove", path]);
-}
-
-async function herdrWorkspaceOf(herdr: HerdrApi, path: string): Promise<string | undefined> {
-	try {
-		const { workspaces } = await herdr.request<{
-			workspaces: { workspace_id: string; worktree?: { checkout_path: string } | null }[];
-		}>("workspace.list");
-		return workspaces.find((workspace) => workspace.worktree?.checkout_path === path)?.workspace_id;
-	} catch {
-		return undefined;
-	}
-}
-
 /**
  * Removes the worktree a session runs in once its agent has quit, and then the branch it held: a detached shell waits
- * for the agent's pid to go, so the pane and everything in it close first. herdr removes it when it shows it as a
- * workspace, which closes that workspace too.
+ * for the agent's pid to go, so the agent closes first.
  */
-export async function removeAfterQuit(
-	main: string,
-	worktree: { worktree: string; branch?: string },
-	pid: number,
-	herdr: { api: HerdrApi; bin: string } | undefined,
-): Promise<void> {
+export function removeAfterQuit(main: string, worktree: { worktree: string; branch?: string }, pid: number): void {
 	const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-	const workspace = herdr ? await herdrWorkspaceOf(herdr.api, worktree.worktree) : undefined;
-	const remove =
-		herdr && workspace
-			? `${quote(herdr.bin)} worktree remove --workspace ${quote(workspace)}`
-			: `git -C ${quote(main)} worktree remove ${quote(worktree.worktree)}`;
+	const remove = `git -C ${quote(main)} worktree remove ${quote(worktree.worktree)}`;
 	const branch = worktree.branch ? ` && git -C ${quote(main)} branch -D ${quote(worktree.branch)}` : "";
 	const script = `while kill -0 ${pid} 2>/dev/null; do sleep 0.2; done; ${remove}${branch}`;
 	const child = spawn("/bin/sh", ["-c", script], {

@@ -1,4 +1,4 @@
-// Castro's log, ~/.castro/logs/castro.log: what Castro did that you cannot see, such as its reports to herdr and what
+// Castro's log, ~/.castro/logs/castro.log: what Castro did that you cannot see, such as its reports to Casterm and what
 // an update or an import changed, so a problem can be traced afterwards. It never holds credentials or file contents.
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const MAX_BYTES = 1024 * 1024;
 
-export function logFile(home: string = homedir()): string {
+function logFile(home: string = homedir()): string {
 	return join(home, ".castro", "logs", "castro.log");
 }
 

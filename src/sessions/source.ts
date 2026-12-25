@@ -4,8 +4,8 @@
 // in the background. The tasks are read again as their folders change, and now and then.
 import { existsSync, mkdirSync, readdirSync, watch } from "node:fs";
 import { homedir } from "node:os";
-import { projectsDir } from "../editor/workspace.ts";
 import { limitWindowsDir, type ProviderLimits, readProviderLimits } from "../usage/limit-windows.ts";
+import { projectsDir } from "../workspace.ts";
 import { confirmOpenSessions, openSessions, openSessionsDir } from "./open-sessions.ts";
 import type { ProjectTasks } from "./overview.ts";
 import type { SessionsSource } from "./sessions-view.ts";

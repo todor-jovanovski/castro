@@ -1,8 +1,7 @@
 # Publishes a release for each version tag that npm run release made (ADR-0021), of files that passed CI but for their
-# version (ADR-0029): a clean Mac builds the package and tests that it installs, updates and starts, another runs the
-# end-to-end level on the oldest herdr Castro's plugin supports, and the package is published with build provenance from
-# GitHub's attest action, which castro update verifies, install.sh, and notes listing the commits since the release
-# before it.
+# version (ADR-0029): a clean Mac builds the package and tests that it installs, updates and starts, and the package is
+# published with build provenance from GitHub's attest action, which castro update verifies, install.sh, and notes
+# listing the commits since the release before it.
 # Only the last job can write the repository or sign, and it runs neither npm nor the repository's code. The release
 # is staged as a draft and published last, so castro update never sees one without all its files.
 name: Release
@@ -42,7 +41,7 @@ jobs:
       - name: Write the release's files
         run: node build/release-assets.ts dist/castro "$CASTRO_RELEASE_TAG" "$RUNNER_TEMP/release"
 
-      # Kept before the tests, whose plugins and packages run code of their own, so none of it can change what is
+      # Kept before the tests, whose packages run code of their own, so none of it can change what is
       # published, which waits for the tests to pass.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -54,25 +53,8 @@ jobs:
 
       - run: npx vitest run --project package
 
-  oldest-herdr:
-    name: end-to-end on the oldest herdr supported
-    runs-on: macos-15-intel
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: $/.github/actions/setup
-        with:
-          minimum-herdr: "true"
-
-      - run: npm run test:e2e
-
   publish:
-    needs: [package, oldest-herdr]
+    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10
     name: attest and publish

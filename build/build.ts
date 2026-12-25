@@ -1,6 +1,6 @@
 // Builds Castro's package into dist/castro (ADR-0014):
-//   package.json     Castro's version, the id of this build, the Node it runs on and the Neovim it runs (ADR-0016,
-//                    ADR-0017), that it writes what changes with the version when it becomes current, and where its
+//   package.json     Castro's version, the id of this build, the runtimes it runs, which are its Node, ripgrep and fd
+//                    (ADR-0016), that it sets up what changes with the version when it becomes current, and where its
 //                    releases come from (ADR-0021)
 //   bin/castro.js    the castro launcher
 //   bin/npm          npm on Castro's own Node, for pi's package installs
@@ -8,9 +8,6 @@
 //                    its dist/bundle holds pi and Castro, built by pi's own build script, and pi-tui's native helper
 //                    for macOS, which reads the clipboard and the modifier keys
 //   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
-//   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
-//                    folder, castro.editorPlugins (ADR-0018)
-//   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
 //   LICENSE          Castro's license
 //   THIRD-PARTY-NOTICES.md  the license notices of every package whose code the package carries
 // It builds in a staging folder and moves the result into place, so a failed or interrupted build leaves the last
@@ -29,21 +26,18 @@ import {
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
-import { editorPluginsId } from "../src/editor/plugins.ts";
-import type { RuntimePin } from "../src/setup/runtimes.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
 import { thirdPartyNotices } from "./notices.ts";
 import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
 import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
 import { releaseSource } from "./release-source.ts";
-import { pinnedNeovim, pinnedNode } from "./runtimes.ts";
+import { pinnedRuntimes } from "./runtimes.ts";
 
 await withBuildLock(async () => {
 	const castroManifest = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8")) as Record<string, unknown>;
 	const castroBuild = buildId(String(castroManifest.version));
-	const node = pinnedNode();
-	const neovim = pinnedNeovim();
+	const runtimes = pinnedRuntimes();
 	const piBuild = preparePiBuild();
 	const staging = join(workDir, "package");
 	const bundleDir = join(staging, "pi", "dist", "bundle");
@@ -57,32 +51,20 @@ await withBuildLock(async () => {
 		piBuild.installDir,
 		join(staging, "node_modules"),
 	);
-	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
-	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));
 	writeFileSync(
 		join(staging, "THIRD-PARTY-NOTICES.md"),
 		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8")),
 	);
-	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
+	writeCastroPackage(staging, castroManifest, castroBuild, runtimes);
 
 	rmSync(packageDir, { recursive: true, force: true });
 	mkdirSync(dirname(packageDir), { recursive: true });
 	renameSync(staging, packageDir);
 	console.log(
-		`Built ${relative(repoDir, packageDir)} (${castroBuild}) on pi ${piBuild.version}, Node ${node.version} and Neovim ${neovim.version}, with ${runtimePackages.join(", ")}`,
+		`Built ${relative(repoDir, packageDir)} (${castroBuild}) on pi ${piBuild.version} and Node ${runtimes.node.version}, with ${runtimePackages.join(", ")}`,
 	);
 });
-
-/** Copies the herdr plugin, with this build's id as its version, which herdr shows for the plugin it has linked. */
-function copyHerdrPlugin(to: string, castroBuild: string): void {
-	cpSync(join(repoDir, "herdr-plugin"), to, { recursive: true });
-	const manifest = join(to, "herdr-plugin.toml");
-	const text = readFileSync(manifest, "utf8");
-	const versioned = text.replace(/^version = ".*"$/m, `version = "${castroBuild}"`);
-	if (versioned === text) throw new Error("herdr-plugin/herdr-plugin.toml has no version line for the build to set");
-	writeFileSync(manifest, versioned);
-}
 
 /**
  * Copies pi's npm package without its unbundled modules, which the bundle replaces.
@@ -211,9 +193,7 @@ function writeCastroPackage(
 	packageDir: string,
 	manifest: Record<string, unknown>,
 	castroBuild: string,
-	node: RuntimePin,
-	neovim: RuntimePin,
-	editorPlugins: string,
+	runtimes: ReturnType<typeof pinnedRuntimes>,
 ): void {
 	const castroManifest = {
 		name: manifest.name,
@@ -228,10 +208,7 @@ function writeCastroPackage(
 		engines: manifest.engines,
 		castro: {
 			build: castroBuild,
-			node,
-			neovim,
-			editorPlugins,
-			writesKeys: true,
+			...runtimes,
 			currentStep: true,
 			releases: releaseSource(manifest),
 		},

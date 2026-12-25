@@ -1,4 +1,4 @@
-// castro import's own screens, and castro keys' question, drawn in the terminal's scrollback before any session starts.
+// castro import's own screens, drawn in the terminal's scrollback before any session starts.
 import { type Component, getTerminalColorMode, ProcessTerminal, TuiMainScreen } from "@earendil-works/pi-tui";
 import { readSettings } from "../../settings.ts";
 import { standStill } from "../../tui/motion.ts";

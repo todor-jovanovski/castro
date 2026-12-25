@@ -22,7 +22,7 @@ function plan(count: number): ImportPlan {
 	);
 	return {
 		items,
-		leftOut: [{ source: "pi", scope: "you", what: "Keybindings", why: "castro keys writes them" }],
+		leftOut: [{ source: "pi", scope: "you", what: "Trusted projects", why: "Castro asks itself" }],
 		logins: [],
 	};
 }
@@ -53,7 +53,7 @@ describe("ImportChecklist", () => {
 			"",
 			"What item 0 does",
 			"",
-			"Not imported: Keybindings (castro keys writes them).",
+			"Not imported: Trusted projects (Castro asks itself).",
 			"",
 		]);
 		expect(lines.at(-1)).toContain("space ticks  a all  n none  ↵ import  esc cancel");

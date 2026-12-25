@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { copyFile, lstat, mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { withoutRepositoryVariables } from "../editor/workspace.ts";
+import { withoutRepositoryVariables } from "../workspace.ts";
 
 export const CHECKPOINT_REFS = "refs/castro/sessions/";
 /** Untracked files larger than this are left out of checkpoints. */

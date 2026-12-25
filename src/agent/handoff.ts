@@ -19,7 +19,6 @@ import type {
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { writeFileAtomically } from "../atomic-write.ts";
-import { ensureProjectDir } from "../editor/workspace.ts";
 import { type AfterRunQuestion, AfterRunQuestions } from "../handoffs/after-run.ts";
 import {
 	carryOnPrompt,
@@ -44,6 +43,7 @@ import { CARRY_ON_MESSAGE, HANDOFF_ENTRY, HANDOFF_MESSAGE, HANDOFF_REQUEST, TASK
 import { digestOf, factsText, textOf } from "../history/session-facts.ts";
 import { log } from "../log.ts";
 import { DEFAULT_SETTINGS, ensureSettingsFile, readSettings, type Settings, settingsFile } from "../settings.ts";
+import { ensureProjectDir } from "../workspace.ts";
 import { setModelOnceKnown } from "./accounts/set-model.ts";
 import { backgroundCommands } from "./background-tools.ts";
 import { carriedSwitches } from "./carried-switches.ts";

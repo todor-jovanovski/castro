@@ -21,7 +21,7 @@ const GITHUB_ACTIONS_APP = 15368;
 /** GitHub's id of the repository's admin role, which may bypass the rules. */
 const ADMIN_ROLE = 5;
 /** The jobs of .github/workflows/ci.yml, by their names; CI and the rule on main change together (ADR-0029). */
-const REQUIRED_CHECKS = ["lint", "test package", "test pi", "test nvim", "test e2e"];
+const REQUIRED_CHECKS = ["lint", "test package", "test pi"];
 
 const apply = process.argv.includes("--apply");
 
@@ -38,7 +38,8 @@ const calls: Call[] = [
 		path: `repos/${REPOSITORY}`,
 		what: "pull requests, features and description",
 		body: {
-			description: "An agent-native development environment that lives entirely in the terminal",
+			description:
+				"A coding agent for the terminal, built on pi, with tasks, handoffs, lessons, checkpoints and review around it",
 			homepage: `https://github.com/${REPOSITORY}#readme`,
 			has_wiki: false,
 			has_projects: false,
@@ -61,7 +62,7 @@ const calls: Call[] = [
 		method: "PUT",
 		path: `repos/${REPOSITORY}/topics`,
 		what: "topics",
-		body: { names: ["terminal", "ide", "neovim", "coding-agent", "pi", "herdr", "macos"] },
+		body: { names: ["terminal", "coding-agent", "pi", "macos"] },
 	},
 	{
 		method: "PUT",

@@ -9,7 +9,7 @@ import { AGENT_READY, STARTUP_MS } from "../support/sandbox.ts";
 import { test } from "./fixtures.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
-/** Ctrl+Option+B as the Kitty keyboard protocol reports it, as WezTerm sends it with Castro's keys. */
+/** Ctrl+Option+B as the Kitty keyboard protocol reports it. */
 const MOVE_TO_BACKGROUND = "\x1b[98;7u";
 
 function alive(pid: number): boolean {

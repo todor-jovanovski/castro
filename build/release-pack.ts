@@ -51,7 +51,7 @@ export function packRelease(packageDir: string, file: string): string {
 /** The release's notes: what it runs on, how to install it, and the commits since the release before it. */
 export function releaseNotes(pkg: CastroPackage, piVersion: string, installUrl: string, commits: string[]): string {
 	const changes = commits.length > 0 ? commits.map((subject) => `- ${subject}`).join("\n") : "- The first release.";
-	return `Castro ${pkg.version} runs on pi ${piVersion}, Node ${pkg.node.version} and Neovim ${pkg.neovim.version}, on macOS.
+	return `Castro ${pkg.version} runs on pi ${piVersion} and Node ${pkg.node.version}, on macOS.
 
 \`castro update\` moves an installed Castro to it, and on a Mac without Castro this installs it:
 

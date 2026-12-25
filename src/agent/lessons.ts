@@ -2,7 +2,6 @@
 // proposals waiting and tidies the accepted lessons, and what each session starts with, its index of them, which the
 // memory section holds (src/agent/memory.ts).
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { projectLabel } from "../editor/workspace.ts";
 import { log } from "../log.ts";
 import { LessonView } from "../tasks/lesson-view.ts";
 import {
@@ -22,9 +21,10 @@ import {
 import type { ActionDone } from "../tasks/task-view.ts";
 import { findTask } from "../tasks/tasks.ts";
 import { homePath } from "../tui/home-path.ts";
+import { projectLabel } from "../workspace.ts";
 import { lessonQueue, lessonSession } from "./lesson-session.ts";
 import { lessonTool } from "./lesson-tool.ts";
-import { openInWorkspaceEditor } from "./open-in-editor.ts";
+import { editOwnFile } from "./own-files.ts";
 import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay, watchFolder } from "./own-overlays.ts";
 import { taskSession } from "./task-session.ts";
 
@@ -35,10 +35,7 @@ function lessonActions(ctx: ExtensionContext, stores: LessonStores, after: { run
 		return { said: text };
 	};
 	const edit = (lesson: Lesson) => {
-		after.run = async () => {
-			const opened = await openInWorkspaceEditor(ctx.cwd, lessonFile(lesson));
-			if (opened) ctx.ui.notify(opened, "info");
-		};
+		after.run = () => editOwnFile(ctx, lessonFile(lesson), "The lesson");
 	};
 	return {
 		accept: async (lesson: Lesson): Promise<ActionDone> => said(await acceptLesson(stores, lesson)),

@@ -110,7 +110,7 @@ function record(): { args: string[]; mirror: string | null } {
 
 describe("a package to install itself", () => {
 	it("needs only its build, its Node for this Mac and its bin/castro.js, whatever else a newer one changed", () => {
-		const dir = fakePackage({ neovim: "something newer", editorPlugins: undefined, future: { anything: true } });
+		const dir = fakePackage({ ripgrep: "something newer", fd: undefined, future: { anything: true } });
 		expect(readInstallable(dir)).toEqual({
 			dir,
 			build: "9.9.9",

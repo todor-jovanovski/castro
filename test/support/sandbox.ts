@@ -1,9 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { keysPaths } from "../../src/keymap/places.ts";
 import { endProcessesUnder } from "./processes.ts";
 import { type TerminalOptions, TerminalSession } from "./terminal.ts";
 import { throwawayFolder } from "./throwaway-folders.ts";
@@ -14,8 +13,8 @@ import { throwawayFolder } from "./throwaway-folders.ts";
  */
 export const STARTUP_MS = 60_000;
 /**
- * How long installing Castro from a folder may take, its plugins seeded, which only bounds a hang: on CI's Intel Macs,
- * with other test files running, one has taken over two minutes.
+ * How long installing Castro from a folder may take, which only bounds a hang: on CI's Intel Macs, with other test files
+ * running, a version's thousands of files are slow to copy.
  */
 export const INSTALL_MS = 180_000;
 /** What the message box shows at its edge once an agent is ready for what you type: how full its context is. */
@@ -37,9 +36,7 @@ const RUN_TIMEOUT_MS = 90_000;
 
 /**
  * A throwaway home folder and working folder for one test's castro runs.
- * castro gets none of the developer's environment, so their accounts, settings and herdr session never reach it.
- * The one-time question about Castro's places in WezTerm's and herdr's configuration is answered no, as the import
- * offer finds no pi setup, so only the tests of it see it.
+ * castro gets none of the developer's environment, so their accounts, settings and Casterm never reach it.
  */
 export class CastroSandbox {
 	readonly root: string;
@@ -58,7 +55,6 @@ export class CastroSandbox {
 		this.agentDir = join(this.home, ".castro", "agent");
 		const temp = join(this.root, "tmp");
 		for (const dir of [this.home, this.cwd, temp]) mkdirSync(dir, { recursive: true });
-		answerPlacesQuestion(this.home);
 		this.env = {
 			PATH: process.env.PATH ?? "/usr/bin:/bin",
 			HOME: this.home,
@@ -179,17 +175,9 @@ export class CastroSandbox {
 	 * report their output and exit: a test that cannot see them for the length of its timeout fails.
 	 */
 	async dispose(): Promise<void> {
-		// What the castro it ran left running from its folders, as an editor server or a debug adapter, would write into
-		// them and outlive the test.
+		// What the castro it ran left running from its folders would write into them and outlive the test.
 		await endProcessesUnder(this.root);
 		// A castro stopped by the test may still be writing its last files for a moment.
 		await rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
-}
-
-/** Records that the one-time question about Castro's places in WezTerm's and herdr's configuration was answered no. */
-export function answerPlacesQuestion(home: string): void {
-	const state = keysPaths(home).state;
-	mkdirSync(dirname(state), { recursive: true });
-	writeFileSync(state, `${JSON.stringify({ places: "declined" })}\n`);
 }

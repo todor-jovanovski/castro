@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { withoutRepositoryVariables, workspaceOf } from "../../src/editor/workspace.ts";
+import { withoutRepositoryVariables, workspaceOf } from "../../src/workspace.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 
 export function git(sandbox: CastroSandbox, ...args: string[]): void {

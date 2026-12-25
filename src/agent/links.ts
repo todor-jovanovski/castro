@@ -1,6 +1,6 @@
 // Castro's file links (the spec's "Agent and editor"): every file reference pi shows becomes a castro: link, an address
-// no app claims, so a plain click does nothing and Ctrl+click opens the file at its line in this workspace's editor,
-// through the herdr plugin's link handler. Links change only what is displayed.
+// no app claims, so a plain click does nothing, where pi would open a file: link's file in its default app, and a click
+// with Cmd in Casterm opens the file at its line beside the agent. Links change only what is displayed.
 // References are `path`, `path:line`, `path:line:column`, `path:line-line`, `path#L12` and the compiler style
 // `path(12,5)`, relative to a folder, absolute or under ~, and only paths that exist become links, so a file about to be
 // created, or a word that merely looks like a path, is never a dead link.

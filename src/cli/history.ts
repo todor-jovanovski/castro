@@ -5,7 +5,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { styleText } from "node:util";
-import { folderOnly, projectLabel, workspaceOf } from "../editor/workspace.ts";
 import { ago, shortSessionId } from "../history/briefing.ts";
 import { taskNames } from "../history/reading.ts";
 import { scanSessions } from "../history/scan.ts";
@@ -15,6 +14,7 @@ import { SessionIndex } from "../history/session-index.ts";
 import { readSettings } from "../settings.ts";
 import { castroAgentDir } from "../setup/agent-dir.ts";
 import { homePath } from "../tui/home-path.ts";
+import { folderOnly, projectLabel, workspaceOf } from "../workspace.ts";
 
 const USAGE = `Usage: castro history [--all] <words>
 Searches what this project's sessions said and ran: your messages, the agent's text, its commands and paths, and the

@@ -1,6 +1,5 @@
 // Installs built Castro packages as versions side by side, switches between them, and keeps the launcher and its
-// link on the PATH in place (ADR-0004, ADR-0016, ADR-0017), and herdr's plugin registered from the current version
-// (src/herdr/plugin.ts). The layout is described in install-layout.ts.
+// link on the PATH in place (ADR-0004, ADR-0016). The layout is described in install-layout.ts.
 import { spawn, spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -18,33 +17,35 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 import { writeFileAtomically } from "../atomic-write.ts";
-import { CURRENT_STEP_COMMAND, KEYS_STEP_COMMAND } from "../cli/route.ts";
-import { installEditorPlugins } from "../editor/plugins.ts";
-import { liveEditorServers } from "../editor/server.ts";
-import { readToolLockfile } from "../editor/tools/lockfile.ts";
-import { pruneTools, readAddedServers } from "../editor/tools/prune.ts";
-import { type HerdrCli, registeredVersion, registerHerdrPlugin } from "../herdr/plugin.ts";
+import { CURRENT_STEP_COMMAND } from "../cli/route.ts";
 import { log as logToFile } from "../log.ts";
+import { runningFrom } from "../processes.ts";
 import { confirmOpenSessions, type OpenSessionRecord, openSessions } from "../sessions/open-sessions.ts";
 import { castroAgentDir } from "./agent-dir.ts";
-import { type CastroPackage, readCastroPackage } from "./castro-package.ts";
-import { type InstallLayout, readCurrent, readPrevious, versionDir, versionNode } from "./install-layout.ts";
+import { type CastroPackage, hasCurrentStep } from "./castro-package.ts";
+import { removeWhatEarlierVersionsKept } from "./earlier-versions.ts";
+import {
+	type InstallLayout,
+	readCurrent,
+	readPrevious,
+	runtimeDir,
+	versionDir,
+	versionNode,
+} from "./install-layout.ts";
 import { withInstallLock } from "./install-lock.ts";
 import { installedNodeMajors, prunePackageFolders } from "./package-folders.ts";
 import { runningVersions } from "./running.ts";
-import { type EnsureRuntimeOptions, ensureRuntime, NEOVIM, NODE, type Runtime } from "./runtimes.ts";
+import { type EnsureRuntimeOptions, ensureRuntime, RUNTIMES, type Runtime } from "./runtimes.ts";
 
 export interface InstallerOptions {
 	log: (line: string) => void;
-	node?: Omit<EnsureRuntimeOptions, "log">;
-	neovim?: Omit<EnsureRuntimeOptions, "log">;
-	/** The herdr to register the version that becomes current's plugin with; none is registered without it. */
-	herdr?: HerdrCli;
+	/** How to install each runtime, as from a mirror a test gives. */
+	runtimes?: Partial<Record<Runtime["dir"], Omit<EnsureRuntimeOptions, "log">>>;
 	/** The PATH to check the launcher's link against; the caller's own by default. */
 	path?: string;
 	/** How long to wait for the install lock while another castro holds it; 10 s unless a test says otherwise. */
 	lockWaitMs?: number;
-	/** The environment the version that becomes current writes its keys in; the caller's own by default. */
+	/** The environment the version that becomes current sets itself up in; the caller's own by default. */
 	env?: NodeJS.ProcessEnv;
 }
 
@@ -66,7 +67,6 @@ export async function installVersion(
 		const problem = existsSync(target) ? versionProblem(layout, pkg.build) : "missing";
 		if (problem === undefined && !options.force) {
 			log(`Castro ${pkg.build} is already installed.`);
-			await installVersionPlugins(layout, pkg, target, options);
 		} else {
 			if (problem && problem !== "missing") log(`The installed Castro ${pkg.build} does not start (${problem}).`);
 			log(`Installing Castro ${pkg.build} from ${pkg.dir}`);
@@ -93,26 +93,24 @@ export async function installVersion(
 
 /** Copies the package beside the installed versions, checks that it starts, then moves it into place. */
 async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: string, options: InstallOptions) {
-	const nodeName = await ensureRuntime(NODE, pkg.node, layout.nodeDir, layout.stagingDir, {
-		...options.node,
-		log: options.log,
-	});
-	const neovimName = await ensureRuntime(NEOVIM, pkg.neovim, layout.neovimDir, layout.stagingDir, {
-		...options.neovim,
-		log: options.log,
-	});
+	const links: [string, string][] = [];
+	for (const runtime of RUNTIMES) {
+		const name = await ensureRuntime(runtime, pkg[runtime.dir], runtimeDir(layout, runtime), layout.stagingDir, {
+			...options.runtimes?.[runtime.dir],
+			log: options.log,
+		});
+		// Relative, so the link holds wherever ~/.castro is; staging/<x> and versions/<build> are as deep.
+		links.push([runtime.dir, join("..", "..", runtime.dir, name)]);
+	}
 	mkdirSync(layout.stagingDir, { recursive: true });
 	const staging = mkdtempSync(join(layout.stagingDir, "version-"));
 	const replaced = `${staging}.replaced`;
 	try {
 		// A clone where the file system can make one (APFS), and a copy elsewhere.
 		cpSync(pkg.dir, staging, { recursive: true, mode: constants.COPYFILE_FICLONE });
-		// Relative, so the link holds wherever ~/.castro is; staging/<x> and versions/<build> are as deep.
-		symlinkSync(join("..", "..", NODE.dir, nodeName), join(staging, NODE.dir));
-		symlinkSync(join("..", "..", NEOVIM.dir, neovimName), join(staging, NEOVIM.dir));
+		for (const [name, target] of links) symlinkSync(target, join(staging, name));
 		const problem = startProblem(join(staging, "node", "bin", "node"), join(staging, "bin", "castro.js"), pkg.build);
 		if (problem) throw new Error(`Castro ${pkg.build} does not start: ${problem}`);
-		await installVersionPlugins(layout, pkg, staging, options);
 		mkdirSync(layout.versionsDir, { recursive: true });
 		// Reinstalling a build swaps the folder in two renames, so an agent running it only ever finds its files.
 		if (existsSync(target)) renameSync(target, replaced);
@@ -121,18 +119,6 @@ async function stageVersion(layout: InstallLayout, pkg: CastroPackage, target: s
 		rmSync(staging, { recursive: true, force: true });
 		rmSync(replaced, { recursive: true, force: true });
 	}
-}
-
-/** Installs a version's Neovim plugins, with its own Neovim and Node, unless its plugin folder is there. */
-function installVersionPlugins(layout: InstallLayout, pkg: CastroPackage, dir: string, options: InstallerOptions) {
-	const installer = {
-		neovim: join(dir, NEOVIM.dir, NEOVIM.program),
-		node: join(dir, NODE.dir, NODE.program),
-		configHome: dir,
-		toolsDir: layout.toolsDir,
-		log: options.log,
-	};
-	return installEditorPlugins(installer, join(layout.editorPluginsDir, pkg.editorPlugins), layout.stagingDir);
 }
 
 /** Makes the version that was current before the last update or rollback current again. */
@@ -221,36 +207,21 @@ function makeCurrent(layout: InstallLayout, current: string, previous: string | 
 async function finishSwitch(layout: InstallLayout, options: InstallerOptions): Promise<string | undefined> {
 	writeLauncher(layout);
 	const reaching = linkEntryPoint(layout, options);
-	if (options.herdr) {
-		const finding = await registerHerdrPlugin(layout, options.herdr);
-		logToFile("update", finding.message);
-		if (finding.fixed || !finding.ok) options.log(finding.message);
-	}
 	await runCurrentStep(layout, options);
-	prune(layout, options.herdr && (await registeredVersion(layout, options.herdr)), options.env ?? process.env);
+	prune(layout, options);
 	return reaching;
 }
 
 /**
- * Has the version that became current write what changes with the version, such as its starter keymap, and install
- * your pi packages for its Node, relaying what it says as it says it. A version from before the current step writes its
- * keys alone, one from before the keymap nothing, and a failure fails no switch.
+ * Has the version that became current set up what changes with the version, such as your pi packages for its Node,
+ * relaying what it says as it says it. A failure fails no switch.
  */
 async function runCurrentStep(layout: InstallLayout, options: InstallerOptions): Promise<void> {
 	const current = readCurrent(layout);
-	if (!current) return;
-	let step: string[];
-	try {
-		const pkg = readCastroPackage(versionDir(layout, current));
-		if (pkg.currentStep) step = [CURRENT_STEP_COMMAND];
-		else if (pkg.writesKeys) step = [KEYS_STEP_COMMAND, "installed"];
-		else return;
-	} catch {
-		return;
-	}
+	if (!current || !hasCurrentStep(versionDir(layout, current))) return;
 	const script = join(versionDir(layout, current), "bin", "castro.js");
 	const { status, stderr } = await new Promise<{ status: number | null; stderr: string }>((resolve) => {
-		const child = spawn(versionNode(layout, current), [script, ...step], {
+		const child = spawn(versionNode(layout, current), [script, CURRENT_STEP_COMMAND], {
 			env: { ...(options.env ?? process.env), HOME: layout.home },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
@@ -317,26 +288,19 @@ function linkTarget(path: string): string | undefined {
 }
 
 /**
- * Removes the versions that are neither current, the one to roll back to, the one herdr runs the plugin of, nor run by
- * a live agent or editor server, then every Node, Neovim, plugin folder, tool and pi package folder of yours no
- * remaining version uses (ADR-0022). A version that cannot be removed now is tried again on the next switch.
+ * Removes the versions that are neither current, the one to roll back to, nor run by a live process, then every runtime
+ * and pi package folder of yours no remaining version uses (ADR-0022), and what only earlier versions of Castro kept. A
+ * version that cannot be removed now is tried again on the next switch.
  */
-function prune(layout: InstallLayout, herdrPluginVersion: string | undefined, env: NodeJS.ProcessEnv): void {
-	const keep = new Set([
-		readCurrent(layout),
-		readPrevious(layout),
-		herdrPluginVersion,
-		...runningVersions(layout),
-		// An editor server loads Neovim's runtime files, plugins and tools from its version long after it starts.
-		...liveEditorServers(layout.home).map((record) => record.castro),
-	]);
+function prune(layout: InstallLayout, { log, env = process.env }: InstallerOptions): void {
+	const keep = new Set([readCurrent(layout), readPrevious(layout), ...runningVersions(layout)]);
+	const runs = runningFrom();
 	for (const build of listDir(layout.versionsDir)) {
-		if (keep.has(build)) continue;
+		if (keep.has(build) || runs(versionDir(layout, build))) continue;
 		rmSync(versionDir(layout, build), { recursive: true, force: true, maxRetries: 2 });
 		logToFile("update", `removed version ${build}, which nothing uses`);
 	}
-	pruneRuntime(layout, NODE, layout.nodeDir);
-	pruneRuntime(layout, NEOVIM, layout.neovimDir);
+	for (const runtime of RUNTIMES) pruneRuntime(layout, runtime);
 	const majors = installedNodeMajors(layout);
 	try {
 		for (const name of majors ? prunePackageFolders(castroAgentDir(layout.home, env), majors) : []) {
@@ -345,28 +309,15 @@ function prune(layout: InstallLayout, herdrPluginVersion: string | undefined, en
 	} catch (error) {
 		logToFile("update", `removing your pi package folders of other Node versions failed: ${(error as Error).message}`);
 	}
-	const usedPlugins = new Set<string>();
-	for (const build of listDir(layout.versionsDir)) {
-		try {
-			usedPlugins.add(readCastroPackage(versionDir(layout, build)).editorPlugins);
-		} catch {}
+	const removed = removeWhatEarlierVersionsKept(layout);
+	if (removed) {
+		logToFile("update", removed);
+		log(removed);
 	}
-	for (const id of listDir(layout.editorPluginsDir)) {
-		if (!usedPlugins.has(id)) {
-			rmSync(join(layout.editorPluginsDir, id), { recursive: true, force: true, maxRetries: 2 });
-		}
-	}
-	const lockfiles = listDir(layout.versionsDir).flatMap((build) => {
-		try {
-			return [readToolLockfile(versionDir(layout, build))];
-		} catch {
-			return [];
-		}
-	});
-	pruneTools(layout.toolsDir, lockfiles, readAddedServers(layout.languageServers));
 }
 
-function pruneRuntime(layout: InstallLayout, runtime: Runtime, dir: string): void {
+function pruneRuntime(layout: InstallLayout, runtime: Runtime): void {
+	const dir = runtimeDir(layout, runtime);
 	const used = new Set<string>();
 	for (const build of listDir(layout.versionsDir)) {
 		try {

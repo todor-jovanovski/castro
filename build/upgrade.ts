@@ -1,29 +1,22 @@
-// npm run upgrade -- <component> [--summary <file>]: moves one thing Castro pins, or CI tests with, to its newest
-// version (ADR-0021), leaving the change in the checkout. The upgrade workflow writes its title and description, or
+// npm run upgrade -- <component> [--summary <file>]: moves one thing Castro pins to its newest version (ADR-0021), leaving the change in the checkout. The upgrade workflow writes its title and description, or
 // that it is at its newest version, into the summary file, and build/propose-upgrade.ts proposes it as a pull request,
 // or closes the one left open.
 //   pi            pi's newest release: its build script, installer lockfile and license at its tag, the packages
 //                 Castro shares with it at pi's versions, and whether Castro's patch still applies (ADR-0014)
 //   node          the newest Node of the major version Castro runs on (ADR-0016)
 //   node-major    the newest Node LTS of a newer major version, which waits for you
-//   neovim        the newest patch release of the Neovim minor version Castro runs (ADR-0017)
-//   neovim-minor  a newer minor version of Neovim, which waits for you
-//   plugins       the newest Neovim plugins the plugin list allows, with their parsers and files (ADR-0018)
-//   tools         the newest release of every tool Castro configures, and mason's registry (ADR-0018)
-//   herdr         the newest herdr, which CI tests with
-//   dotnet        the newest .NET SDK of the major version CI tests the C# fixture with
-//   dotnet-major  the newest .NET SDK of a newer major version, which waits for you
-// It reads GitHub's releases through the redirect from releases/latest and their files, which no API limit counts,
-// and the API only where lock-tools and pin-neovim need it, with the token in GITHUB_TOKEN.
+//   search-tools  the newest ripgrep and fd, which pi searches with
+// It finds the newest releases on GitHub through the redirect from releases/latest, which no API limit counts; only
+// pinning a search tool reads the API, with the token in GITHUB_TOKEN.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyPatch, createTwoFilesPatch } from "diff";
+import { FD, RIPGREP } from "../src/setup/runtimes.ts";
 import { compareVersions, parseVersion } from "../src/setup/versions.ts";
-import { CI_TOOLS, type CiTools, herdrFile, readCiTools } from "./ci-tools.ts";
+import { githubRepository, latestGithubTag } from "./github-releases.ts";
 import { repoDir } from "./paths.ts";
-import { pinnedNeovim, pinnedNodeVersion } from "./runtimes.ts";
+import { pinned, pinnedNodeVersion } from "./runtimes.ts";
 import { COMPONENTS, type Component, isComponent } from "./upgrade-components.ts";
 
 interface Upgrade {
@@ -58,20 +51,8 @@ function apply(which: Component): Promise<Upgrade | undefined> {
 			return upgradeNode(false);
 		case "node-major":
 			return upgradeNode(true);
-		case "neovim":
-			return upgradeNeovim(false);
-		case "neovim-minor":
-			return upgradeNeovim(true);
-		case "plugins":
-			return upgradeLockfiles("plugins");
-		case "tools":
-			return upgradeLockfiles("tools");
-		case "herdr":
-			return upgradeHerdr();
-		case "dotnet":
-			return upgradeDotnet(false);
-		case "dotnet-major":
-			return upgradeDotnet(true);
+		case "search-tools":
+			return upgradeSearchTools();
 	}
 }
 
@@ -183,154 +164,22 @@ async function upgradeNode(major: boolean): Promise<Upgrade | undefined> {
 	};
 }
 
-async function upgradeNeovim(minor: boolean): Promise<Upgrade | undefined> {
-	const current = pinnedNeovim().version;
-	const latest = (await latestGithubTag("neovim/neovim")).replace(/^v/, "");
-	const [major, minorVersion] = parseVersion(current) ?? [];
-	const [latestMajor, latestMinor] = parseVersion(latest) ?? [];
-	const sameMinor = major === latestMajor && minorVersion === latestMinor;
-	if (minor === sameMinor || compareVersions(latest, current) <= 0) return undefined;
-	run("node", ["build/pin-neovim.ts", latest]);
-	const notes = `[Neovim ${latest}](https://github.com/neovim/neovim/releases/tag/v${latest})`;
-	if (!minor) {
-		return {
-			title: `Upgrade Neovim from ${current} to ${latest}`,
-			body: `Moves Castro to ${notes}, pinned with the SHA-256 GitHub recorded for its macOS downloads.`,
-		};
+async function upgradeSearchTools(): Promise<Upgrade | undefined> {
+	const moved: string[] = [];
+	for (const tool of [RIPGREP, FD]) {
+		const repository = githubRepository(tool);
+		const current = pinned(tool).version;
+		const tag = await latestGithubTag(repository);
+		const latest = tag.replace(/^v/, "");
+		if (compareVersions(latest, current) <= 0) continue;
+		run("node", ["build/pin-search-tool.ts", tool.dir, latest]);
+		moved.push(`${tool.name} from ${current} to [${latest}](https://github.com/${repository}/releases/tag/${tag})`);
 	}
+	if (moved.length === 0) return undefined;
 	return {
-		title: `Move Neovim from ${current} to ${latest}, a new minor version`,
-		body: [
-			`Moves Castro to ${notes}, pinned with the SHA-256 GitHub recorded for its macOS downloads.`,
-			"",
-			WAITS,
-			"Before merging: Neovim's Lua API and Tree-sitter change between minor versions, so the plugins and the parsers may need moving with it, and the editor checked by hand.",
-		].join("\n"),
+		title: "Upgrade the tools pi searches with",
+		body: `Moves ${moved.join(", and ")}, pinned with the SHA-256 GitHub recorded for the macOS downloads.`,
 	};
-}
-
-async function upgradeLockfiles(part: "plugins" | "tools"): Promise<Upgrade | undefined> {
-	const pluginLockfile = join(repoDir, "nvim", "nvim-pack-lock.json");
-	const toolLockfile = join(repoDir, "nvim", "castro-tools-lock.json");
-	const before = { plugins: readFileSync(pluginLockfile, "utf8"), tools: readFileSync(toolLockfile, "utf8") };
-	if (part === "plugins") run("npm", ["run", "lock-plugins", "--", "--update"]);
-	run("npm", ["run", "lock-tools", "--", `--${part}`]);
-	const after = { plugins: readFileSync(pluginLockfile, "utf8"), tools: readFileSync(toolLockfile, "utf8") };
-	if (after.plugins === before.plugins && after.tools === before.tools) return undefined;
-	if (part === "plugins") {
-		const revisions = (text: string) =>
-			(JSON.parse(text) as { plugins: Record<string, { rev: string; src: string }> }).plugins;
-		const old = revisions(before.plugins);
-		const changes = Object.entries(revisions(after.plugins))
-			.filter(([name, plugin]) => old[name]?.rev !== plugin.rev)
-			.map(([name, plugin]) => `- ${name}: ${compareLink(plugin.src, old[name]?.rev, plugin.rev)}`);
-		return {
-			title: "Upgrade Castro's Neovim plugins",
-			body: [
-				"Moves the Neovim plugins to the newest versions `nvim/lua/castro/plugins.lua` allows, with the Tree-sitter parsers and plugin files the tool lockfile pins for them:",
-				"",
-				...(changes.length > 0 ? changes : ["- only the parsers and plugin files moved"]),
-			].join("\n"),
-		};
-	}
-	const versions = (text: string) => {
-		const lockfile = JSON.parse(text) as { registry: { tag: string }; tools: Record<string, { version: string }> };
-		return { registry: lockfile.registry.tag, tools: lockfile.tools };
-	};
-	const old = versions(before.tools);
-	const now = versions(after.tools);
-	const changes = Object.entries(now.tools)
-		.filter(([name, tool]) => old.tools[name]?.version !== tool.version)
-		.map(([name, tool]) => `- ${name} ${old.tools[name]?.version ?? "(new)"} → ${tool.version}`);
-	if (old.registry !== now.registry) changes.push(`- mason's registry ${old.registry} → ${now.registry}`);
-	return {
-		title: "Upgrade Castro's tools",
-		body: [
-			"Moves the tools Castro configures and mason's registry to their newest releases, each file pinned with its hash:",
-			"",
-			...(changes.length > 0 ? changes : ["- the same versions, with files that changed"]),
-		].join("\n"),
-	};
-}
-
-async function upgradeHerdr(): Promise<Upgrade | undefined> {
-	const tools = readCiTools();
-	const latest = (await latestGithubTag("herdrdev/herdr")).replace(/^v/, "");
-	if (compareVersions(latest, tools.herdr.version) <= 0) return undefined;
-	const sha256 = {} as CiTools["herdr"]["sha256"];
-	for (const platform of ["darwin-arm64", "darwin-x64"] as const) {
-		const url = `https://github.com/herdrdev/herdr/releases/download/v${latest}/${herdrFile(platform)}`;
-		sha256[platform] = createHash("sha256")
-			.update(Buffer.from(await (await fetchOk(url)).arrayBuffer()))
-			.digest("hex");
-	}
-	const current = tools.herdr.version;
-	writeCiTools({ ...tools, herdr: { version: latest, sha256 } });
-	return {
-		title: `Test with herdr ${latest}, up from ${current}`,
-		body: `Moves the herdr CI tests with to [herdr ${latest}](https://github.com/herdrdev/herdr/releases/tag/v${latest}), its newest release, which users run. The end-to-end level still runs on herdr ${tools.herdrMinimum.version} too, the oldest the plugin supports.`,
-	};
-}
-
-async function upgradeDotnet(major: boolean): Promise<Upgrade | undefined> {
-	const tools = readCiTools();
-	const current = tools.dotnetSdk;
-	const [currentMajor] = parseVersion(current) ?? [];
-	const index = (await getJson(
-		"https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json",
-	)) as { "releases-index": { "channel-version": string; "latest-sdk": string; "support-phase": string }[] };
-	const channels = index["releases-index"].filter((channel) => channel["support-phase"] === "active");
-	const majorOf = (channel: { "channel-version": string }) => Number(channel["channel-version"].split(".")[0]);
-	const channel = major
-		? channels
-				.filter((candidate) => majorOf(candidate) > (currentMajor ?? 0))
-				.sort((a, b) => majorOf(b) - majorOf(a))[0]
-		: channels.find((candidate) => majorOf(candidate) === currentMajor);
-	const latest = channel?.["latest-sdk"];
-	if (!latest || !parseVersion(latest) || compareVersions(latest, current) <= 0) return undefined;
-	writeCiTools({ ...tools, dotnetSdk: latest });
-	if (!major) {
-		return {
-			title: `Test with the .NET SDK ${latest}, up from ${current}`,
-			body: `Moves the .NET SDK CI builds the C# fixture with to ${latest}, the newest of .NET ${currentMajor}.`,
-		};
-	}
-	// The fixture takes any SDK of the major version its global.json names, at least as new as that one.
-	const globalJson = join(repoDir, "test", "fixtures", "csharp", "global.json");
-	const settings = JSON.parse(readFileSync(globalJson, "utf8")) as { sdk: { version: string } };
-	settings.sdk.version = latest;
-	writeFileSync(globalJson, `${JSON.stringify(settings, null, "\t")}\n`);
-	return {
-		title: `Move the .NET SDK CI tests with from ${current} to ${latest}, a new major version`,
-		body: [
-			`Moves the .NET SDK CI builds the C# fixture with, and the oldest the fixture takes, to ${latest}.`,
-			"",
-			WAITS,
-			"Before merging: developers need this SDK for the tests, and Roslyn's behaviour with it is worth a look in the editor.",
-		].join("\n"),
-	};
-}
-
-function writeCiTools(tools: CiTools): void {
-	writeFileSync(CI_TOOLS, `${JSON.stringify(tools, null, "\t")}\n`);
-}
-
-/** A link to what changed between two revisions of a plugin's repository. */
-function compareLink(source: string, from: string | undefined, to: string): string {
-	const repository = source.replace(/\.git$/, "");
-	if (!from) return `added at [${to.slice(0, 7)}](${repository}/commit/${to})`;
-	return `[${from.slice(0, 7)}…${to.slice(0, 7)}](${repository}/compare/${from}...${to})`;
-}
-
-/** The tag GitHub's releases/latest redirects to, which counts against no API limit. */
-async function latestGithubTag(repository: string): Promise<string> {
-	const response = await fetch(`https://github.com/${repository}/releases/latest`, {
-		method: "HEAD",
-		redirect: "manual",
-	});
-	const tag = /\/releases\/tag\/([^/?#]+)$/.exec(response.headers.get("location") ?? "")?.[1];
-	if (!tag) throw new Error(`GitHub names no newest release of ${repository} (HTTP ${response.status})`);
-	return decodeURIComponent(tag);
 }
 
 async function fetchOk(url: string): Promise<Response> {

@@ -1,20 +1,15 @@
-// Review of the agent's work (docs/phase-3-plan.md step 5, the spec's "Edits and review"): /review and the global
-// shortcut open a picker of the last turn, the session, the task and the earlier turns, from the session's checkpoints
-// (src/agent/checkpoint-turns.ts). A review opens in the editor, Casterm's beside the agent or diffview in the
-// workspace's editor pane, where you revert changes and files; u in the picker undoes a whole turn. Your next message carries a line saying what you reverted since your
-// last, so the agent never redoes what you undid; it rides on the message as the location line does.
+// Review of the agent's work (the spec's "Edits and review"): /review opens a picker of the last turn, the session, the
+// task and the earlier turns, from the session's checkpoints (src/agent/checkpoint-turns.ts). A review opens in Casterm,
+// beside the agent, where you revert changes and files; u in the picker undoes a whole turn, in any terminal. Your next
+// message carries a line saying what you reverted since your last, so the agent never redoes what you undid; it rides on
+// the message as the location line does.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { CastermApi, castermPlace } from "../casterm/api.ts";
-import { takeReverts } from "../casterm/editor.ts";
+import { type RevertedInReview, type ReviewSpec, showReview, takeReverts } from "../casterm/editor.ts";
 import { type LeftOut, type TurnRecord, turnsOfSession } from "../checkpoints/checkpoints.ts";
-import type { ReviewSpec } from "../editor/open.ts";
 import { log } from "../log.ts";
-import { editorHasFocus } from "./agent-tui.ts";
 import { sessionTurns } from "./checkpoint-turns.ts";
-import { linkFor } from "./editor.ts";
-import type { RevertedInReview } from "./editor-link.ts";
 import { LOCATION_PREFIX, trailingLocationLine } from "./location-line.ts";
-import { reviewInWorkspaceEditor } from "./open-in-editor.ts";
 import { rising, SHEET, sheetHeight, sheetPaint, showOwnOverlay } from "./own-overlays.ts";
 import { type ReviewRow, type ReviewTarget, ReviewView } from "./review-view.ts";
 import { taskSession } from "./task-session.ts";
@@ -26,7 +21,7 @@ export const REVERTED_PREFIX = "Reverted in review: ";
 /** The rule that tells the model what the line is, in the cached part of the system prompt. */
 export const REVERTED_GUIDELINE = `A user message may carry a line starting "${REVERTED_PREFIX}", which says what the user reverted of your work in Castro's review since their last message, such as a whole turn or some changes in a file. Do not redo what they reverted unless they ask for it.`;
 
-/** How long your message waits for the editor to say what you reverted there. */
+/** How long your message waits for Casterm to say what you reverted there. */
 const REVERTS_MS = 1500;
 
 /** The whole turns undone from the picker since your last message, as your next message names them. */
@@ -107,7 +102,7 @@ async function turnsOfTask(root: string, task: string, sessions: string[]): Prom
 		.sort((a, b) => a.started - b.started);
 }
 
-/** How what a review shows is named, in the editor and in your next message. */
+/** How what a review shows is named, in Casterm and in your next message. */
 function labelOf(target: ReviewTarget): string {
 	switch (target.kind) {
 		case "last":
@@ -121,20 +116,25 @@ function labelOf(target: ReviewTarget): string {
 	}
 }
 
-/** Opens a review in the workspace's editor. */
+/** Opens a review beside the agent in Casterm, or says how to see the same changes in any other terminal. */
 async function openReview(ctx: ExtensionContext, target: ReviewTarget, leftOut: LeftOut[]): Promise<void> {
 	const checkpoints = sessionTurns.checkpoints;
 	if (!checkpoints) return;
+	const { root, session } = checkpoints;
 	const range = target.kind === "turn" ? { base: target.turn.start, to: target.turn.end } : { base: target.base };
-	const spec: ReviewSpec = {
-		root: checkpoints.root,
-		session: checkpoints.session,
-		label: labelOf(target),
-		...range,
-		leftOut,
-	};
-	const said = await reviewInWorkspaceEditor(ctx.cwd, spec);
-	if (said) ctx.ui.notify(said, "info");
+	const review: ReviewSpec = { root, session, label: labelOf(target), ...range };
+	const casterm = castermPlace();
+	if (casterm) {
+		await showReview(new CastermApi(casterm.socket), casterm.pane, review);
+		log("agent", `opened the review of ${review.label} in Casterm`);
+	} else {
+		const commits = [review.base, review.to].filter(Boolean).join(" ");
+		ctx.ui.notify(`Reviews open in Casterm; here, git diff ${commits} shows what ${review.label} changed`, "info");
+	}
+	if (leftOut.length > 0) {
+		const files = leftOut.map(({ path, size }) => `${path} (${Math.round(size / 1024 / 1024)} MB)`).join(", ");
+		ctx.ui.notify(`Checkpoints leave out new files over 10 MB, so the review has nothing of ${files}`, "info");
+	}
 }
 
 /** Undoes a whole turn, once you confirm, and says what it left. */
@@ -147,7 +147,7 @@ async function undoWithConfirm(ctx: ExtensionContext, turn: TurnRecord): Promise
 		`The ${files} it changed go back to how it found them, and those it created are deleted; a file changed since goes back only where the turn's change still fits.`,
 	);
 	if (!sure) return;
-	const result = await undoTurn(checkpoints.root, turn, linkFor(ctx.cwd));
+	const result = await undoTurn(checkpoints.root, turn);
 	const except = result.left.map((file) => file.path);
 	undone.push(
 		`the turn ${quoted(turn.title)}${except.length > 0 ? `, except ${listed(except)}, which changed since` : ""}`,
@@ -167,7 +167,7 @@ const listed = (items: readonly string[]) =>
 	items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /** Shows the review picker, then does what you chose in it. */
-export async function showReview(ctx: ExtensionContext): Promise<void> {
+async function showPicker(ctx: ExtensionContext): Promise<void> {
 	const list = await reviewList();
 	if ("nothing" in list) {
 		ctx.ui.notify(list.nothing, "info");
@@ -200,10 +200,10 @@ export async function showReview(ctx: ExtensionContext): Promise<void> {
 	}
 }
 
-/** What you reverted in the editor in reviews of a session since your last message, or none when the editor is silent. */
-async function takeEditorReverts(cwd: string, session: string): Promise<RevertedInReview[]> {
+/** What you reverted in Casterm in reviews of a session since your last message, or none when Casterm is silent. */
+async function takeCastermReverts(session: string): Promise<RevertedInReview[]> {
 	const casterm = castermPlace();
-	if (!casterm) return linkFor(cwd).takeReverts(session, Date.now() + REVERTS_MS);
+	if (!casterm) return [];
 	return takeReverts(new CastermApi(casterm.socket), session, REVERTS_MS).catch((error: Error) => {
 		log("agent", `could not ask what you reverted: ${error.message}`);
 		return [];
@@ -211,9 +211,9 @@ async function takeEditorReverts(cwd: string, session: string): Promise<Reverted
 }
 
 /** The line your next message carries, naming what you reverted since your last, if anything. */
-export function revertedLine(wholeTurns: readonly string[], inEditor: readonly RevertedInReview[]): string | undefined {
+export function revertedLine(wholeTurns: readonly string[], inReview: readonly RevertedInReview[]): string | undefined {
 	const items = [...wholeTurns];
-	for (const review of inEditor) {
+	for (const review of inReview) {
 		const files = Object.entries(review.files).map(([path, what]) =>
 			what === "file" ? `${path}, the whole file` : `${path}, ${what} ${what === 1 ? "hunk" : "hunks"}`,
 		);
@@ -222,37 +222,21 @@ export function revertedLine(wholeTurns: readonly string[], inEditor: readonly R
 	return items.length > 0 ? `${REVERTED_PREFIX}${items.join("; ")}` : undefined;
 }
 
-let shortcutContext: ExtensionContext | undefined;
-
-/** Opens the review picker for the global shortcut; says why it could not. */
-export function reviewFromShortcut(): string | undefined {
-	const ctx = shortcutContext;
-	if (!ctx) return "It is between sessions; try again";
-	if (ctx.mode !== "tui") return "It runs without a terminal interface";
-	if (!editorHasFocus()) return "It has a dialog open; answer it first";
-	void showReview(ctx).catch((error: Error) => ctx.ui.notify(`Review failed: ${error.message}`, "error"));
-	return undefined;
-}
-
 export function reviewInterface(pi: ExtensionAPI): void {
 	pi.registerCommand("review", {
-		description: "Review the agent's work: its last turn, this session, its task or an earlier turn, in the editor",
+		description: "Review the agent's work: its last turn, this session, its task or an earlier turn",
 		handler: async (_args, ctx) => {
 			if (ctx.mode !== "tui") {
 				const list = await reviewList();
 				ctx.ui.notify("nothing" in list ? list.nothing : "Review opens in the agent's terminal interface", "info");
 				return;
 			}
-			await showReview(ctx);
+			await showPicker(ctx);
 		},
 	});
 
-	pi.on("session_start", (_event, ctx) => {
-		shortcutContext = ctx;
+	pi.on("session_start", () => {
 		undone = [];
-	});
-	pi.on("session_shutdown", () => {
-		shortcutContext = undefined;
 	});
 
 	pi.on("before_agent_start", (event) => {
@@ -260,11 +244,10 @@ export function reviewInterface(pi: ExtensionAPI): void {
 		if (guidelines && !guidelines.includes(REVERTED_GUIDELINE)) guidelines.push(REVERTED_GUIDELINE);
 	});
 
-	pi.on("input", async (event, ctx) => {
+	pi.on("input", async (event) => {
 		if (event.source === "extension" || event.text.trimStart().startsWith("/")) return;
 		const checkpoints = sessionTurns.checkpoints;
-		const inEditor = checkpoints ? await takeEditorReverts(ctx.cwd, checkpoints.session) : [];
-		const line = revertedLine(undone, inEditor);
+		const line = revertedLine(undone, checkpoints ? await takeCastermReverts(checkpoints.session) : []);
 		undone = [];
 		if (!line) return;
 		log("agent", `your message carries what you reverted in review: ${line.slice(REVERTED_PREFIX.length)}`);

@@ -1,4 +1,4 @@
-// Open sessions (ADR-0023): every agent running in pi's interactive mode, in herdr or any terminal, publishes a record
+// Open sessions (ADR-0023): every agent running in pi's interactive mode, in any terminal, publishes a record
 // of itself in ~/.castro/open-sessions, <pid>.json, and takes commands on a socket of its own, so the orchestrator
 // lists every open session with its state, and stops it or sends it a message. A record goes when its agent quits,
 // and one an agent left behind, as when it was killed, goes once a reader finds its process gone.
@@ -32,9 +32,7 @@ export interface OpenSessionRecord {
 	cwd: string;
 	/** The root of the workspace the session's folder is in. */
 	workspace: string;
-	/** The herdr pane the agent runs in, by the herdr server's socket, which names its session. */
-	herdr?: { session: string; pane: string };
-	/** The Casterm pane the agent runs in. */
+	/** The Casterm pane the agent runs in, if it runs in one. */
 	casterm?: CastermPlace;
 	session: { id: string; file?: string; title?: string };
 	/** The folder under ~/.castro/projects of the project its workspace belongs to. */

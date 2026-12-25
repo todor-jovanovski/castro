@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { type BackgroundCommand, BackgroundCommands, type CommandSpec } from "../background/commands.ts";
 import { describeCommand, lastLines, plainOutput } from "../background/describe.ts";
 import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../history/entries.ts";
-import { agentActionKeys } from "./agent-keys.ts";
+import { MOVE_TO_BACKGROUND } from "./agent-keys.ts";
 import { offerBackground } from "./look/look.ts";
 
 let commands: BackgroundCommands | undefined;
@@ -44,7 +44,7 @@ const HINT_AFTER_MS = 2000;
 const LAST_LINES = 20;
 const DEFAULT_WAIT_SECONDS = 600;
 
-export interface ShellSettings {
+interface ShellSettings {
 	settings: () => SettingsManager;
 	/** The environment a command runs in, from the one pi gives it. */
 	environment: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
@@ -56,11 +56,6 @@ function text(value: string, structured?: JsonObject): AgentToolResult<BashToolD
 		details: undefined,
 		...(structured ? { structuredContent: structured } : {}),
 	};
-}
-
-/** The key that moves a command to the background, as the agent's key file has it. */
-function moveKey(): string | undefined {
-	return agentActionKeys("move-to-background")[0];
 }
 
 function movedText(command: BackgroundCommand): string {
@@ -141,10 +136,7 @@ async function runCommand(
 		exec: (run, cwd, options) => {
 			const foreground = backgroundCommands().runForeground(spec(run, cwd, options.env), options);
 			void foreground.moved.then(movedResolve);
-			const key = moveKey();
-			if (ctx.mode === "tui" && key) {
-				hint = setTimeout(() => offerBackground(key), HINT_AFTER_MS);
-			}
+			if (ctx.mode === "tui") hint = setTimeout(() => offerBackground(MOVE_TO_BACKGROUND), HINT_AFTER_MS);
 			return foreground.done;
 		},
 	};

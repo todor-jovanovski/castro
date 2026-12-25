@@ -16,7 +16,7 @@ declare module "vitest" {
 }
 
 /** What goes into the package: the folders the build reads, and the manifest and lockfile beside them. */
-const SOURCE_DIRS = ["src", "nvim", "herdr-plugin", "build"];
+const SOURCE_DIRS = ["src", "build"];
 const SOURCE_FILES = ["package.json", "package-lock.json"];
 
 /** The source file changed last, tests left out, which never go into the package. */

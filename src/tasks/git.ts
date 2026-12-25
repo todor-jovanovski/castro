@@ -4,7 +4,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { promisify } from "node:util";
-import { withoutRepositoryVariables } from "../editor/workspace.ts";
+import { withoutRepositoryVariables } from "../workspace.ts";
 
 const execFileAsync = promisify(execFile);
 

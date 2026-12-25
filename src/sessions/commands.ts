@@ -10,10 +10,6 @@ export type SessionCommand =
 	| { command: "message"; text: string }
 	/** Answers its record as it is now. */
 	| { command: "record" }
-	/** Opens its model picker, as the global shortcut to switch account does, once its pane has your keys. */
-	| { command: "pick-model" }
-	/** Opens its review picker, as the global shortcut to review does, once its pane has your keys. */
-	| { command: "review" }
 	/**
 	 * Tells it something another agent noticed, as that a second agent started changing files in its checkout: shown
 	 * to you in its pane, and given to its agent with its next turn, or steering the run it works on.
@@ -23,7 +19,7 @@ export type SessionCommand =
 export type SessionAnswer = { ok: true; said: string; record?: OpenSessionRecord } | { ok: false; error: string };
 
 /** How long an agent may take to answer before the orchestrator says it is not answering. */
-export const ANSWER_TIMEOUT_MS = 5000;
+const ANSWER_TIMEOUT_MS = 5000;
 const MAX_LINE_BYTES = 1024 * 1024;
 const IDLE_CONNECTION_MS = 30_000;
 
@@ -117,8 +113,7 @@ function parseCommand(line: string): SessionCommand | string {
 		string,
 		unknown
 	>;
-	if (command === "stop" || command === "record" || command === "pick-model" || command === "review")
-		return { command };
+	if (command === "stop" || command === "record") return { command };
 	if (command !== "message" && command !== "notice") return `There is no command ${String(command)}`;
 	if (typeof text !== "string" || !text.trim()) return `A ${command} needs some text`;
 	if (command === "notice") return { command, text, ...(typeof from === "string" ? { from } : {}) };

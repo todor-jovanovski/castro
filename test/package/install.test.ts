@@ -1,9 +1,7 @@
 // Installing the built package as you would, on the real pinned Node (ADR-0004, ADR-0016).
 
-import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
-	cpSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -13,9 +11,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { cp } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect, inject } from "vitest";
-import { pinnedNeovim, pinnedNodeVersion } from "../../build/runtimes.ts";
+import { pinnedNodeVersion } from "../../build/runtimes.ts";
 import { type OpenSessionRecord, openSessions } from "../../src/sessions/open-sessions.ts";
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { test as sandboxTest, useSandbox } from "../pi/fixtures.ts";
@@ -23,12 +21,9 @@ import { scriptedModel } from "../pi/scripted-model.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { AGENT_READY, INSTALL_MS, STARTUP_MS } from "../support/sandbox.ts";
-import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 import { TerminalSession } from "../support/terminal.ts";
 
 const castroPackage = inject("castroPackage");
-const nodeMirror = inject("nodeMirror");
-const neovimMirror = inject("neovimMirror");
 const { build } = (
 	JSON.parse(readFileSync(join(castroPackage, "package.json"), "utf8")) as { castro: { build: string } }
 ).castro;
@@ -44,22 +39,13 @@ function shellEnv(sandbox: CastroSandbox): Record<string, string> {
 	chmodSync(join(otherNode, "node"), 0o755);
 	return {
 		PATH: `${join(sandbox.home, ".local", "bin")}:${otherNode}:/usr/bin:/bin`,
-		CASTRO_NODE_MIRROR: nodeMirror,
-		CASTRO_NEOVIM_MIRROR: neovimMirror,
+		...inject("runtimeMirrors"),
 	};
 }
 
-/** The herdr the tests run, on the PATH they were started with. */
-function herdrProgram(): string {
-	const found = spawnSync("/bin/sh", ["-c", "command -v herdr"], { encoding: "utf8" }).stdout.trim();
-	if (!found) throw new Error("The tests need herdr on the PATH");
-	return found;
-}
-
 /** Installs the built package as you first would, by running it from its folder. */
-async function install(sandbox: CastroSandbox, env: Record<string, string>, from = castroPackage) {
-	await seedEditorPlugins(sandbox.home, from);
-	const result = await sandbox.run(["update", "--from", from], { env, timeoutMs: INSTALL_MS });
+async function install(sandbox: CastroSandbox, env: Record<string, string>) {
+	const result = await sandbox.run(["update", "--from", castroPackage], { env, timeoutMs: INSTALL_MS });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
 }
@@ -71,7 +57,6 @@ async function installOtherBuild(sandbox: CastroSandbox, env: Record<string, str
 	const manifest = JSON.parse(readFileSync(join(other, "package.json"), "utf8"));
 	manifest.castro.build = `${build}.other`;
 	writeFileSync(join(other, "package.json"), JSON.stringify(manifest));
-	await seedEditorPlugins(sandbox.home, other);
 	const result = await sandbox.exec("castro", ["update", "--from", other], { env, timeoutMs: INSTALL_MS });
 	expect(result.status, result.stderr).toBe(0);
 	return result;
@@ -109,68 +94,41 @@ async function eventually(check: () => boolean, what: string, ms = 30_000): Prom
 // What one install leaves, which these tests look at one after another, in this order: castro doctor counts no session
 // before an agent keeps one, and the npm package comes last, since every agent after it loads it.
 describe("a Castro installed with castro update --from", { timeout: INSTALL_MS + 120_000 }, () => {
-	test("installs a build that runs on its own Node, whatever node the PATH has, with its own Neovim", async ({
+	test("installs a build that runs on its own Node, whatever node the PATH has", async ({
 		installed: { sandbox, env, said },
 	}) => {
 		expect(said).toContain(`Castro ${build} is now the current version.`);
 
 		const version = await sandbox.exec("castro", ["--version"], { env });
 		expect(version.stdout).toMatch(
-			new RegExp(
-				`^castro ${build.replaceAll("+", "\\+")}\npi \\S+\nnode ${pinnedNodeVersion()}\nneovim ${pinnedNeovim().version}\n$`,
-			),
-		);
-		const neovim = await sandbox.exec(
-			join(sandbox.home, ".castro", "install", "versions", build, "neovim", "bin", "nvim"),
-			["--version"],
-		);
-		expect(neovim.stdout.split("\n")[0]).toBe(`NVIM v${pinnedNeovim().version}`);
-	});
-
-	test("writes the keys of the version that becomes current, which agents and editor servers read", async ({
-		installed: { sandbox },
-	}) => {
-		const keys = join(sandbox.home, ".castro", "keys");
-		const editor = JSON.parse(readFileSync(join(keys, "editor.json"), "utf8")) as { actions: { name: string }[] };
-		expect(editor.actions.map((action) => action.name)).toContain("go-to-declaration");
-		expect(readFileSync(join(sandbox.agentDir, "keybindings.json"), "utf8")).toBe("{}\n");
-		expect(JSON.parse(readFileSync(join(keys, "state.json"), "utf8"))).toMatchObject({ build });
-		expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toMatch(
-			/keys: wrote this version's keys/,
+			new RegExp(`^castro ${build.replaceAll("+", "\\+")}\npi \\S+\nnode ${pinnedNodeVersion()}\n$`),
 		);
 	});
 
 	// Without CI's second try, which would find put back what the first found the install had left wrong.
-	test("castro doctor says when herdr is not installed, which it needs nothing from", { retry: 0 }, async ({
+	test("links pi's ripgrep and fd to the version's own, which castro doctor puts back", { retry: 0 }, async ({
 		installed: { sandbox, env },
 	}) => {
-		const doctor = await sandbox.exec("castro", ["doctor"], { env });
-		expect(doctor.status).toBe(0);
-		expect(doctor.stdout).toBe(
+		const doctor = async () => {
+			const checked = await sandbox.exec("castro", ["doctor"], { env });
+			expect(checked.status, checked.stderr).toBe(0);
+			return checked.stdout;
+		};
+		expect(await doctor()).toBe(
 			[
-				"ok  herdr plugin: herdr is not installed, so Castro registers no herdr plugin.",
-				"ok  herdr keys: Castro has no section in herdr's configuration, since you have not agreed to one; castro keys adds it.",
-				"ok  keymap: Castro's keys match the keymap.",
 				"ok  agent search tools: pi's ripgrep and fd are Castro's own",
 				"ok  session history: 0 session files take 0 bytes, and the history index 0 bytes, keeping 12 months of them; Castro never deletes them, as history.delete-sessions-after-months in ~/.castro/config.toml is unset",
 				"",
 			].join("\n"),
 		);
-	});
-
-	test("links pi's ripgrep and fd to the version's own, which castro doctor puts back", async ({
-		installed: { sandbox, env },
-	}) => {
-		const bin = join(sandbox.agentDir, "bin");
-		const tools = realpathSync(join(sandbox.home, ".castro", "tools"));
-		expect(readlinkSync(join(bin, "rg"))).toMatch(new RegExp(`^${tools}/ripgrep@[^/]+/rg$`));
-		expect(readlinkSync(join(bin, "fd"))).toMatch(new RegExp(`^${tools}/fd@[^/]+/fd$`));
+		const link = join(sandbox.agentDir, "bin", "rg");
+		const own = realpathSync(join(sandbox.home, ".castro", "install", "versions", build, "ripgrep", "rg"));
+		expect(readlinkSync(link)).toBe(own);
 		// As pi leaves its own download there, when it looked before Castro linked its tools.
-		rmSync(join(bin, "rg"));
-		writeFileSync(join(bin, "rg"), "pi's own download");
-		const doctor = await sandbox.exec("castro", ["doctor"], { env });
-		expect(doctor.stdout).toMatch(/^fixed {2}agent search tools: linked pi's rg \(ripgrep [^)]+\) to Castro's own$/m);
-		expect(readlinkSync(join(bin, "rg"))).toMatch(new RegExp(`^${tools}/ripgrep@[^/]+/rg$`));
+		rmSync(link);
+		writeFileSync(link, "pi's own download");
+		expect(await doctor()).toContain("fixed  agent search tools: linked pi's rg to Castro's own\n");
+		expect(readlinkSync(link)).toBe(own);
 	});
 
 	test("keeps Castro's Node off the PATH of the agent's commands", async ({ installed: { sandbox, env } }) => {
@@ -277,29 +235,6 @@ describe.concurrent("castro update --from", { timeout: 2 * INSTALL_MS + 120_000 
 		} finally {
 			agent.dispose();
 		}
-	});
-
-	test("links herdr's plugin from the version that becomes current, which castro doctor puts back when it drifts", async ({
-		sandbox,
-	}) => {
-		const env = { ...shellEnv(sandbox), PATH: `${shellEnv(sandbox).PATH}:${dirname(herdrProgram())}` };
-		const installed = await install(sandbox, env);
-		expect(installed.stdout).toContain(`herdr has no plugin of Castro's registered; linked it from Castro ${build}.`);
-		const doctor = async () => (await sandbox.exec("castro", ["doctor"], { env })).stdout.split("\n")[0];
-		expect(await doctor()).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.`);
-
-		// As when you link a checkout's plugin to try it.
-		const checkout = join(sandbox.root, "checkout-plugin");
-		cpSync(join(castroPackage, "herdr-plugin"), checkout, { recursive: true });
-		const herdrEnv = { HOME: sandbox.home, PATH: env.PATH };
-		expect(spawnSync("herdr", ["plugin", "link", checkout], { env: herdrEnv }).status).toBe(0);
-		expect(await doctor()).toBe(
-			`fixed  herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}, not Castro ${build}; linked it from Castro ${build}.`,
-		);
-		expect(await doctor()).toBe(`ok  herdr plugin: The herdr plugin is registered from Castro ${build}.`);
-		expect(readFileSync(join(sandbox.home, ".castro", "logs", "castro.log"), "utf8")).toContain(
-			`doctor: herdr plugin: herdr has the plugin registered from ${realpathSync(join(checkout, "herdr-plugin.toml"))}`,
-		);
 	});
 
 	test("says where pi comes from", async ({ sandbox }) => {

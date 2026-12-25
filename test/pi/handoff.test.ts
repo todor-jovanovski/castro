@@ -16,9 +16,6 @@ import { test } from "./fixtures.ts";
 import { repository } from "./repository.ts";
 import { scriptedModel, systemPrompts } from "./scripted-model.ts";
 
-/** Ctrl+Option+Shift+U as the Kitty keyboard protocol reports it, as WezTerm sends it with Castro's keys. */
-const TOGGLE_UNFOCUSED = "\x1b[117;8u";
-
 const HANDOFF = [
 	"## What I was doing",
 	"Building the login form.",
@@ -121,11 +118,9 @@ describe("handoffs", () => {
 			await agent.waitForScreen(AGENT_READY, STARTUP_MS);
 			agent.write("Build the login form\r");
 			await agent.waitForScreen("Wrote the form.", 30_000);
-			// Switches the continued session keeps, as it goes on with the same work.
+			// A switch the continued session keeps, as it goes on with the same work.
 			agent.write("/ask on\r");
 			await agent.waitForScreen("Ask before editing is on");
-			agent.write(TOGGLE_UNFOCUSED);
-			await agent.waitForScreen("unfocused");
 			agent.write("/handoff the validation\r");
 			await agent.waitForScreen("handed off as you asked", 30_000);
 			const screen = agent.screen();
@@ -135,7 +130,6 @@ describe("handoffs", () => {
 			agent.write("Carry on\r");
 			await agent.waitForScreen("Carrying on with the validation.", 30_000);
 			expect(agent.screen()).toContain("asks before editing");
-			expect(agent.screen()).toContain("unfocused");
 
 			const [first, continued] = sessions(sandbox);
 			expect(first && continued).toBeTruthy();
