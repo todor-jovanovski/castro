@@ -1,6 +1,6 @@
 // The page: pi's conversation, drawn as Castro's. It goes through the components pi put there, has a part draw each
-// that it knows, sets air between them, and draws any other as it draws itself, at the words' own edge. What says or
-// changes something has air around it; lines that only tell what was looked at stand close to each other.
+// that it knows, sets air between them, and draws any other as it draws itself, at the words' own edge. What the agent
+// says has air around it, and so has a thought with the steps it led to, which stand close to each other.
 import {
 	AssistantMessageComponent,
 	BashExecutionComponent,
@@ -72,7 +72,7 @@ export class Told implements Component {
 	}
 }
 
-/** Which lines stand close together: those of one kind, as long as each is a line. */
+/** Which stand close together: those of one kind, as long as nothing hangs below them. */
 const kinOf = (part: Part): string | undefined =>
 	!part.isQuiet ? undefined : part instanceof StepPart ? "step" : part instanceof NotedPart ? "noted" : undefined;
 
@@ -199,6 +199,7 @@ export class Page {
 		const placed: Placed[] = [];
 		let at = 0;
 		let kin: string | undefined;
+		let isUnderHeadline = false;
 		let isAfterKnown = true;
 		let hasAir = true;
 		const { children } = this.#chat;
@@ -219,11 +220,13 @@ export class Page {
 			const lines = drawn?.lines ?? foreign?.lines ?? [];
 			if (lines.length === 0) continue;
 			const own = part && kinOf(part);
-			const air = part ? !(own !== undefined && own === kin) : hasAir || isAfterKnown || foreign?.air === true;
+			const isClose = (own !== undefined && own === kin) || (isUnderHeadline && part instanceof StepPart);
+			const air = part ? !isClose : hasAir || isAfterKnown || foreign?.air === true;
 			at += air ? 1 : 0;
 			placed.push({ child, part, rows: drawn?.rows, lines, air, at });
 			at += lines.length;
 			kin = own;
+			isUnderHeadline = part?.isHeadline === true;
 			isAfterKnown = part !== undefined;
 			hasAir = false;
 		}

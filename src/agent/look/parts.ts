@@ -1,6 +1,8 @@
 // How each thing that happens in a session looks on the page (Lamplight, ADR-0028): what you say lies in a light of its
-// own, thoughts lean and hang on a thread, steps are a line with a mark whose light tells how they stand, a change
-// stands beside what was, and a turn ends in a thin rule.
+// own, and the lamp stands by what the agent says. What it does in between is darker: a thought leans, and is the
+// headline of the steps under it; a step is what it did in blue, to what in gray, lit and with a mark while it goes on,
+// and after that with one only if it failed or changed something; a change stands beside what was, and a turn ends in a
+// thin rule.
 import {
 	type AssistantMessageComponent,
 	type BashExecutionComponent,
@@ -34,6 +36,7 @@ import {
 } from "../../tui/ink.ts";
 import { comingOut, hanging, inLight, ramp, shimmering } from "../../tui/light.ts";
 import { Prose } from "../../tui/prose.ts";
+import { shellLine } from "../../tui/shell.ts";
 import { mixed, type Tones } from "../../tui/tones.ts";
 import { rejectedWith } from "../file-tools.ts";
 import { linked, linkedTo } from "../links.ts";
@@ -55,8 +58,8 @@ import { type Block, blocksOf, lasted, notesOf, type ThoughtClock, type Note as 
 
 /** How many lines of a thought are lit while it is thought. */
 const LANTERN = 3;
-/** The most lines what a step did may take: one that needs more is cut short to whole lines, and says how many are left. */
-const HEAD_LINES = 4;
+/** The most lines a step is said in: one that needs more is cut short between its words, and says how many are left. */
+const HEAD_LINES = 2;
 /** The most letters of it that are laid out while it is cut short. */
 const HEAD_LETTERS = 4000;
 const DIFF_LINES = 12;
@@ -64,6 +67,8 @@ const FILE_LINES = 5;
 /** How many lines show of what goes on, and of what failed. */
 const LIVE_LINES = 4;
 const FAILED_LINES = 6;
+/** The most lines one line of a failure's output goes on for. */
+const FAILED_FOLDS = 3;
 const SHELL_LINES = 20;
 /** What pi's tools fail with where you stopped them. */
 const STOPPED = /^\s*(?:Operation|Command) aborted\s*$/;
@@ -143,7 +148,8 @@ export class YouPart extends Part {
 			.map(fromText);
 		if (lines.length === 0) lines.push([]);
 		const barred = lines.map((line) => [mark("▌", bar), mark(" "), ...line]);
-		const rows = inLight(barred, light, 0.3, 0.16).map((line) => row([mark(" "), ...line]));
+		// The light goes on past the words, and just ends where the page does.
+		const rows = inLight(barred, light, 0.3, 0.16).map((line) => row(cut([mark(" "), ...line], view.width, "")));
 		// Where you were in the editor goes with it, but is not what you said.
 		if (location)
 			rows.push(row(under(linked([run(location.replace(/^Editor: /, "in the editor: "), tones.faint)], view.link))));
@@ -164,6 +170,7 @@ export class AssistantPart extends Part {
 	readonly #written = new Map<string, { width: number; paint: View["paint"]; lines: Line[] }>();
 	/** Whether the turn's end says that it was stopped, so the message need not. */
 	isStopTold = false;
+	#endsInThought = false;
 
 	constructor(component: AssistantMessageComponent, clock: ThoughtClock) {
 		super();
@@ -207,6 +214,11 @@ export class AssistantPart extends Part {
 		return text;
 	}
 
+	/** Whether the last it shows is a thought that is over and not opened. */
+	override get isHeadline(): boolean {
+		return this.#endsInThought;
+	}
+
 	#isOpen(run: number): boolean {
 		return !(this.#data.thinkingVisibilityOverrides.get(run) ?? this.#data.hideThinkingBlock);
 	}
@@ -220,6 +232,7 @@ export class AssistantPart extends Part {
 		blocks.forEach((block, index) => {
 			if (block.kind === "call") return;
 			const isLive = this.isLive && index === blocks.length - 1;
+			this.#endsInThought = block.kind === "thought" && !isLive && !this.#isOpen(block.run);
 			const drawn =
 				block.kind === "thought"
 					? this.#thought(view, message, block, isLive)
@@ -259,10 +272,9 @@ export class AssistantPart extends Part {
 				transform: view.transform("assistant", () => this.#data.isStreaming, { messageId, timestamp }),
 			}))
 			.map((line) => [raw(line)]);
-		if (!isLive) return rowsOf(lines.map((line) => under(line)));
-		const last = lines.pop();
-		const [glowing = []] = last ? comingOut([fromText(textOf(last))], tones.line, tones.text) : [];
-		return rowsOf([...lines, ...(last ? [glowing] : [])].map((line) => under(line)));
+		const last = isLive ? lines.pop() : undefined;
+		if (last) lines.push(...comingOut([fromText(textOf(last))], tones.line, tones.text));
+		return rowsOf(lines.map((line, at) => (at === 0 ? marked([run("◆", tones.lamp)], line) : under(line))));
 	}
 
 	#thought(view: View, message: AssistantMessage, block: Block & { kind: "thought" }, isLive: boolean): Row[] {
@@ -280,7 +292,7 @@ export class AssistantPart extends Part {
 			motion.flow();
 			const last = notes.at(-1);
 			const title = last?.named && !isOpen ? last.title : "Thinking";
-			const flame = run("◆", ramp(tones.faint, tones.works)(0.35 + 0.65 * motion.breath()));
+			const flame = run("◇", ramp(tones.faint, tones.works)(0.35 + 0.65 * motion.breath()));
 			const head = shimmering(plain(title), motion, tones.muted, tones.text);
 			if (isOpen) {
 				if (time) head.push(run(`  ${lasted(time.total)}`, tones.faint));
@@ -295,13 +307,17 @@ export class AssistantPart extends Part {
 			});
 			return [row(marked([flame], head), act), ...rowsOf(hanging(lantern, burning(tones)), act)];
 		}
-		const ember = run("◇", goneDark(view, name, false, tones.works, tones.faint));
-		const head: Line = [run(time ? `Thought for ${lasted(time.total)}` : "Thought", tones.muted)];
-		if (isOpen) return [row(marked([ember], head), act), ...this.#opened(view, block, notes, time?.notes, false)];
-		const gist = notes.findLast((note) => note.named)?.title ?? notes[0]?.title ?? "";
-		head.push(run(`  ${plain(gist)}`, tones.faint, { italic: true }));
-		// A sentence that is wider than the page is read as prose is.
-		const lines = width(head) <= view.width - GUTTER - 2 ? [head] : wrapped(head, measure(view.width));
+		const ember = run("◇", goneDark(view, name, false, tones.works, tones.muted));
+		const gist = plain(notes.findLast((note) => note.named)?.title ?? notes[0]?.title ?? "");
+		if (isOpen || gist === "") {
+			const head = marked([ember], [run(time ? `Thought for ${lasted(time.total)}` : "Thought", tones.muted)]);
+			return [row(head, act), ...(isOpen ? this.#opened(view, block, notes, time?.notes, false) : [])];
+		}
+		const says = run(gist, mixed(tones.soft, tones.muted, 0.5), { italic: true });
+		const took = time ? run(`  ${lasted(time.total)}`, tones.faint) : run("");
+		// What is wider than the page is read as prose is.
+		const isWide = width([says, took]) > view.width - GUTTER - 2;
+		const lines = isWide ? wrapped([says, took], measure(view.width)) : [[says, took]];
 		const rows = lines.map((line, at) => row(at === 0 ? marked([ember], line) : under(line), act));
 		if (lit > 0) {
 			for (const line of this.#tail(view, block, notes).slice(-lit))
@@ -396,7 +412,7 @@ export class StepPart extends Part {
 		return this.#tool.isPartial;
 	}
 
-	/** A step that is over, went well and changed nothing, with nothing below what it did. */
+	/** One with nothing below what it did. */
 	override get isQuiet(): boolean {
 		return this.#isAlone;
 	}
@@ -456,15 +472,17 @@ export class StepPart extends Part {
 		// What only looked around goes dark; a change lasts, so its mark stays lit, and so does that of what failed.
 		const rest = isFailed ? tones.failed : isChange && !isUndone ? mixed(tones.line, tones.done, 0.7) : tones.line;
 		const name = `step:${this.#id}`;
+		const flash = isFailed ? tones.failed : isUndone ? tones.asks : tones.done;
+		const ember = isLive ? tones.works : goneDark(view, name, false, flash, rest);
+		// What is over and left nothing to look at needs no mark, once the light on it has gone.
+		const isOut = !isLive && ember === tones.line;
 		const light = isLive
 			? run("●", ramp(tones.line, tones.works)(0.25 + 0.75 * motion.breath(1400)))
-			: run("●", goneDark(view, name, false, isFailed ? tones.failed : isUndone ? tones.asks : tones.done, rest));
+			: run(isOut ? " " : "●", ember);
 		if (isLive) motion.settled(name, true, 900);
 		const took = isLive ? (this.#began === undefined ? 0 : now - this.#began) : (tool.result?.durationMs ?? 0);
 
-		const { lines: named, left } = this.#named(view, step, isLive, isChange, isUndone);
 		const says: Line[] = [];
-		if (left > 0) says.push([run(`and ${many(left, "more line")}`, tones.faint)]);
 		if (isLive && took > 1000) says.push([run(lasted(took), tones.faint)]);
 		if (!isLive && isChange && !isUndone) {
 			const { added, removed } = this.#counts();
@@ -483,9 +501,11 @@ export class StepPart extends Part {
 					: isUndone
 						? "you rejected it"
 						: step.figure;
-		if (!isLive && figure) says.push([run(plain(figure), isFailed ? tones.failed : tones.faint)]);
+		// What a command came to is told apart from how many lines it has itself.
+		if (!isLive && figure)
+			says.push([run(`${isRun ? "→ " : ""}${plain(figure)}`, isFailed ? tones.failed : tones.faint)]);
 		if (!isLive && isRun && took > 900) says.push([run(lasted(took), tones.faint)]);
-		const [first = [], ...others] = followed(named, says, view.width - GUTTER - 1);
+		const [first = [], ...others] = this.#named(view, step, says, isLive, isChange, isUndone);
 
 		const falls = isLive
 			? burning(tones)
@@ -509,52 +529,62 @@ export class StepPart extends Part {
 			// A picture is drawn by the terminal, over the empty lines below the one that holds it.
 			rows.push(blank(), ...image.render(view.width - 5).map((line) => row([mark("   "), raw(line, 0)])));
 		}
-		this.#isAlone = body.length === 0 && tool.imageComponents.length === 0 && !isLive && !isFailed && !isChange;
+		this.#isAlone = body.length === 0 && tool.imageComponents.length === 0;
 		return rows;
 	}
 
-	/** What it does and to what, on as many lines as that takes, or cut short to whole ones, with how many are left. */
+	/** What it does and to what, and what came of it: whole where it is open or short, and else how many lines are left. */
 	#named(
 		view: View,
 		step: StepWords,
+		says: readonly Line[],
 		isLive: boolean,
 		isChange: boolean,
 		isUndone: boolean,
-	): { lines: Line[]; left: number } {
+	): Line[] {
 		const { expanded: isOpen } = this.#tool;
 		const room = view.width - GUTTER - 1;
+		const isShell = step.kind === "run";
 		const [said = "", ...rest] = step.target?.split("\n") ?? [];
 		const whole = plain(said);
 		const target = isOpen ? whole : whole.slice(0, HEAD_LETTERS);
-		const head = this.#head(view, step, target, isLive, isChange, isUndone);
-		const lines = folded(head, room, { isShell: step.kind === "run" });
-		if (isOpen) return { lines, left: 0 };
-		const shown = lines.length > HEAD_LINES ? lines.slice(0, HEAD_LINES - 1) : lines;
-		const further = Math.ceil((whole.length - target.length) / room) + (step.kind === "run" ? rest.length : 0);
-		return { lines: shown, left: lines.length - shown.length + further };
+		const lines = folded(this.#head(view, step, target, isLive, isChange, isUndone), room, { isShell });
+		if (isOpen) return followed(lines, says, room);
+		const further = Math.ceil((whole.length - target.length) / room) + (isShell ? rest.length : 0);
+		const after = (left: number): readonly Line[] =>
+			left > 0 ? [[run(`and ${many(left, "more line")}`, view.paint.tones.faint)], ...says] : says;
+		if (lines.length <= HEAD_LINES) return followed(lines, after(further), room);
+		const left = lines.length - HEAD_LINES + further;
+		const last = lines[HEAD_LINES - 1] as Line;
+		// The last line that shows makes room for what is said after it.
+		const taken = after(left + 1).reduce((sum, line) => sum + 2 + width(line), 0);
+		const kept = folded(last, Math.max(Math.floor(room / 2), room - taken), { isShell });
+		const shown = [...lines.slice(0, HEAD_LINES - 1), kept[0] as Line];
+		return followed(shown, after(left + (kept.length > 1 ? 1 : 0)), room);
 	}
 
 	#head(view: View, step: StepWords, target: string, isLive: boolean, isChange: boolean, isUndone: boolean): Line {
-		const { motion, paint, link } = view;
+		const { paint, link } = view;
 		const { tones } = paint;
 		const drawn = this.#foreignHead(view);
 		if (drawn) return drawn;
+		// What goes on now is lit, and goes dark once it is over.
+		const [act, given, between] = isLive
+			? [tones.works, tones.soft, tones.muted]
+			: [tones.acts, tones.muted, tones.faint];
 		if (step.kind === "run") {
-			return [
-				mark("$ ", tones.faint),
-				...(isLive
-					? shimmering(target || "…", motion, tones.soft, tones.text)
-					: linked([run(target, tones.soft)], link)),
-			];
+			const command = shellLine(target || "…", { program: act, rest: given, between });
+			return [mark("$ ", act), ...(isLive ? command : linked(command, link))];
 		}
 		const within = step.within ?? [];
 		if (isLive) {
 			const where = within.length > 0 ? ` in ${within.map(({ name }) => name).join(", ")}` : "";
-			return shimmering(`${step.doing}${target ? ` ${target}${where}` : " …"}`, motion, tones.soft, tones.text);
+			return [run(step.doing, act), run(target ? ` ${target}${where}` : " …", given)];
 		}
+		const verb = isChange && !isUndone ? mixed(tones.muted, tones.done, 0.6) : act;
 		const named = run(target, isChange ? tones.text : tones.soft);
 		return [
-			run(`${isUndone ? step.doing : step.did}${target ? " " : ""}`, tones.muted),
+			run(`${isUndone ? step.doing : step.did}${target ? " " : ""}`, verb),
 			...(target ? [step.file ? linkedTo(named, step.file.path, step.file.line) : named] : []),
 			...within.flatMap(({ name, path }, at) => {
 				const place = run(plain(name), tones.soft);
@@ -704,7 +734,7 @@ export class StepPart extends Part {
 	}
 }
 
-/** A line a command wrote, broken where it is open and else cut: a check in green, and in what failed, errors in red. */
+/** A line a command wrote, broken where it is open or failed and else cut: a check in green, and in a failure, errors in red. */
 function writtenLine(
 	{ paint, link, width }: View,
 	line: string,
@@ -718,7 +748,9 @@ function writtenLine(
 		? [run(`${plain(sign[1] ?? "")}${sign[2]}`, ink ?? tones.done), run(plain(line.slice(sign[0].length)), color)]
 		: [run(plain(line), color)];
 	const withLinks = linked(shown, link);
-	return isOpen ? folded(withLinks, width - 6) : [cut(withLinks, width - 6)];
+	if (isOpen) return folded(withLinks, width - 6);
+	// Why something failed is there to be read; what goes on is only glanced at, a line at a time.
+	return isFailed ? folded(withLinks, width - 6).slice(0, FAILED_FOLDS) : [cut(withLinks, width - 6)];
 }
 
 /** The lines of a file as it is written, without the empty one after its last line feed. */
@@ -861,7 +893,7 @@ export class NotedPart extends Part {
 
 	protected rows(view: View): Row[] {
 		const { tones } = view.paint;
-		const { sign = "◇", ink = "faint", name, says, command, text, isPlain, isOpen } = this.#note();
+		const { sign = "·", ink = "muted", name, says, command, text, isPlain, isOpen } = this.#note();
 		const act = text ? this.#toggle : undefined;
 		const head: Line = [run(plain(name), tones.muted)];
 		if (command) head.push(mark("  $ ", tones.faint), run(plain(command.split("\n")[0] ?? ""), tones.soft));

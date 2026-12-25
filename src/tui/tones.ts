@@ -26,6 +26,8 @@ export interface Tones {
 	line: Color;
 	accent: Color;
 	works: Color;
+	/** What the agent runs and uses, in the blue of what works, a little into the dark. */
+	acts: Color;
 	asks: Color;
 	done: Color;
 	failed: Color;
@@ -94,7 +96,7 @@ export function tonesOf(reported: TerminalColors, guess: "dark" | "light" = "dar
 		return readable(own ? rgb(own) : parseColor(fallback.hues[slot - 1] ?? fallback.foreground), text, ground, 4.5);
 	};
 	const ink = (share: number, least: number) => readable(mixed(text, ground, share), text, ground, least);
-	const asks = hue(3);
+	const [asks, works] = [hue(3), hue(4)];
 	return {
 		dark: isDark,
 		ground,
@@ -104,7 +106,8 @@ export function tonesOf(reported: TerminalColors, guess: "dark" | "light" = "dar
 		faint: ink(0.56, 3),
 		line: mixed(text, ground, isDark ? 0.74 : 0.8),
 		accent: hue(5),
-		works: hue(4),
+		works,
+		acts: readable(mixed(works, ground, 0.2), text, ground, 4.5),
 		asks,
 		done: hue(2),
 		failed: hue(1),

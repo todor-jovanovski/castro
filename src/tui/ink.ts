@@ -378,7 +378,8 @@ export function folded(line: Line, most: number, { isShell = false } = {}): Line
 export function followed(lines: readonly Line[], says: readonly Line[], most: number): Line[] {
 	const all = [...lines];
 	for (const said of says) {
-		const last = all.at(-1);
+		// What was folded after a space ends in it.
+		const last = all.at(-1)?.map((one, at, { length }) => (at === length - 1 ? { ...one, t: one.t.trimEnd() } : one));
 		if (last && width(last) + 2 + width(said) <= most) {
 			all[all.length - 1] = [...last, run("  "), ...said];
 			continue;

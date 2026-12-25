@@ -5,7 +5,7 @@ import type { Tones } from "../../tui/tones.ts";
 
 export interface Note {
 	sign?: string;
-	/** The sign's color; faint where none is given. */
+	/** The sign's color; muted where none is given. */
 	ink?: keyof Omit<Tones, "dark">;
 	/** What it is, as Briefing. */
 	name: string;
@@ -32,7 +32,7 @@ export class Noted implements Component {
 
 	/** Its lines where the look does not draw the page, as in pi's export. */
 	render(width: number): string[] {
-		const { sign = "◇", name, says, command, text, isOpen } = this.note;
+		const { sign = "·", name, says, command, text, isOpen } = this.note;
 		const head = `${sign} ${[name, says, command && `$ ${command}`].filter(Boolean).join("  ")}`;
 		const said = isOpen && text ? `${head}\n${stripTerminalSequences(text)}` : head;
 		return wrapTextWithAnsi(said, Math.max(1, width - 1)).map((line) => ` ${line}`);

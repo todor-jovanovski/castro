@@ -62,7 +62,7 @@ describe("the limit prompt", () => {
 				return record?.state === "waiting" && record.detail?.includes("5-hour limit") === true;
 			}, "the record waiting on the limit");
 			agent.write("\r");
-			await agent.waitForScreen("◆ Carries the work on  with castro-test-2, after castro-test hit its 5-hour limit");
+			await agent.waitForScreen("● Carries the work on  with castro-test-2, after castro-test hit its 5-hour limit");
 			await agent.waitForScreen("Carried on.", 30_000);
 			await agent.waitForScreen("scripted castro-test-2");
 		} finally {
