@@ -1,8 +1,8 @@
 {
 	"registry": {
-		"tag": "2026-12-25-icy-bumper",
-		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-25-icy-bumper/registry.json.zip",
-		"sha256": "c7b391e0a64ef8ff0ac4450bf360946b61c9d7d7a25c06c7c43f23f1df6f67d4"
+		"tag": "2026-12-25-guilty-tailor",
+		"url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-25-guilty-tailor/registry.json.zip",
+		"sha256": "76ad3a4d82af28a958691d7161ecf5defe3f2dc916528ae0f4e0ffc90780e3ea"
 	},
 	"tools": {
 		"roslyn-language-server": {
