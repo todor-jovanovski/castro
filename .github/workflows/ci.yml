@@ -1,11 +1,10 @@
-# Every test level on clean Macs for each push to main and each pull request, the upgrade job's included, which Castro's
-# GitHub App opens (ADR-0021); the full suite also runs locally at the end of each step of the work (AGENTS.md). A run
-# started by hand never counts for a pull request's required checks.
+# What a pull request must pass (ADR-0029): lint, on Linux, and the tests on clean Macs, a job for each level that runs
+# castro, so they take as long as the longest. main has no run of its own, since a pull request merges only once it
+# passed on a branch up to date with main, so what merges is what passed. A run started by hand never counts for a pull
+# request's required checks; it tests a commit pushed to main, which npm run release asks for.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +16,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: check
-    uses: $/.github/workflows/check.yml
+  # Castro's code, and the workflows themselves: actionlint for mistakes, and zizmor for what would let a pull request,
+  # a dependency or a compromised action reach Castro's releases or repository.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - run: node build/npm-retry.ts ci --ignore-scripts
+
+      - run: npm run lint
+
+      - run: npm run typecheck
+
+      # actionlint 1.7.12 does not know GitHub's self-repository syntax ($/...), which zizmor asks for, so it is told to
+      # let it pass until it does.
+      - name: actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" \
+            -ignore 'specifying action "\$/\.github/[^"]+" in invalid format because ref is missing' \
+            -ignore 'reusable workflow call "\$/\.github/[^"]+" at "uses" is not following the format'
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+
+  test:
+    name: test ${{ matrix.level }}
+    # Intel, since GitHub has too few Apple silicon Macs to run every job (ADR-0029).
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [package, pi, nvim, e2e]
+    env:
+      LEVEL: ${{ matrix.level }}
+      # The debugger for MAUI apps on phones, whose .NET build takes a minute or more here and which only tests with a
+      # phone use, goes into the package only where the package itself is tested.
+      CASTRO_BUILD_WITHOUT_MAUI: ${{ matrix.level != 'package' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      # Go, which builds Delve and the Go debugger's fixture: one GitHub's Macs come with, though off the PATH.
+      - if: matrix.level == 'nvim'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          # No cache: every run installs from scratch, so a broken install cannot hide (docs/phase-1-plan.md).
+          cache: false
+
+      # The unit tests, beside the level that takes the least.
+      - if: matrix.level == 'package'
+        run: npm test
+
+      - run: npm run "test:$LEVEL"
+
+      - if: matrix.level == 'package'
+        run: npm run test:reproduce

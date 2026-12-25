@@ -10,8 +10,8 @@ import {
 	type QueuedPullRequest,
 	type QueueGithub,
 	type QueueStep,
-	rerunWatchedRuns,
-	type WatchedRun,
+	type ReleaseRun,
+	rerunRelease,
 } from "./merge-queue.ts";
 
 const NOW = new Date("2026-12-03T12:00:00Z");
@@ -58,7 +58,7 @@ const runnerless = (name: string, attempt = 1) =>
 interface Runs {
 	/** The jobs of each run's latest attempt, by its id. */
 	jobs?: Record<string, (Job & { annotations?: string[] })[]>;
-	watched?: WatchedRun[];
+	release?: ReleaseRun;
 	/** The runs GitHub refuses to run again, with why. */
 	refusesRerun?: Record<string, string>;
 }
@@ -82,7 +82,7 @@ function github(pulls: Pull[], runs: Runs = {}): QueueGithub & { did: string[] }
 		behind: (pull) => find(pull).behind ?? false,
 		requiredChecks: (pull) => find(pull).checks,
 		committedAt: (commit) => new Date(pulls.find((pull) => pull.headRefOid === commit)?.committedAt ?? minutesAgo(600)),
-		watchedRuns: () => runs.watched ?? [],
+		lastRelease: () => runs.release,
 		jobs: (run) => runs.jobs?.[run] ?? [],
 		annotations: (id) => jobs.find((each) => each.id === id)?.annotations ?? [],
 		rerunFailedJobs: (run) => {
@@ -178,71 +178,62 @@ describe("the merge queue", () => {
 		}
 	});
 
-	it("runs main's last CI run's and the last release's jobs again that no runner took", () => {
+	it("runs the last release's jobs again that no runner took", () => {
 		const queue = github([], {
-			watched: [
-				{ id: "20", name: "CI on main", completed: true },
-				{ id: "21", name: "the release of v0.4.0", completed: true },
-			],
+			release: { id: "21", tag: "v0.4.0", completed: true },
 			jobs: {
-				"20": [runnerless("end-to-end"), job("check (macos-15)", "success")],
 				"21": [
-					runnerless("check / end-to-end", 3),
-					job("check / check (macos-15)", "success", { attempt: 3 }),
-					job("write the release's files", "skipped", { attempt: 3 }),
+					runnerless("end-to-end", 3),
+					job("build and test the package", "success", { attempt: 3 }),
 					job("attest and publish", "skipped", { attempt: 3 }),
 				],
 			},
 		});
-		expect(rerunWatchedRuns(queue)).toEqual([
-			"Ran CI on main's jobs again that no runner took: end-to-end.",
-			"Ran the release of v0.4.0's jobs again that no runner took: check / end-to-end.",
-		]);
-		expect(queue.did).toEqual(["rerun 20", "rerun 21"]);
+		expect(rerunRelease(queue)).toBe("Ran the jobs of v0.4.0's release again that no runner took: end-to-end.");
+		expect(queue.did).toEqual(["rerun 21"]);
 	});
 
-	it("leaves main's and the release's runs that run, passed, failed or found no runner in every attempt", () => {
-		const queue = github([], {
-			watched: [
-				{ id: "20", name: "CI on main", completed: false },
-				{ id: "21", name: "the release of v0.4.0", completed: true },
-				{ id: "22", name: "the release of v0.4.1", completed: true },
-				{ id: "23", name: "the release of v0.4.2", completed: true },
-			],
-			jobs: {
-				"20": [runnerless("end-to-end"), job("check (macos-15)", null)],
-				"21": [job("check", "success"), job("attest and publish", "success")],
-				"22": [runnerless("end-to-end"), job("check", "failure"), job("attest and publish", "skipped")],
-				"23": [runnerless("end-to-end", MAX_ATTEMPTS), job("check", "success", { attempt: MAX_ATTEMPTS })],
-			},
-		});
-		expect(rerunWatchedRuns(queue)).toEqual([
-			`No runner took the release of v0.4.2's jobs in ${MAX_ATTEMPTS} attempts; running them again is yours.`,
-		]);
-		expect(queue.did).toEqual([]);
-	});
-
-	it("runs main's and the release's jobs again before it moves the queue, which goes on if GitHub refuses one", async () => {
-		const queue = github([pull(1, 60, { behind: true })], {
-			watched: [
-				{ id: "20", name: "CI on main", completed: true },
-				{ id: "21", name: "the release of v0.4.0", completed: true },
-			],
-			jobs: { "20": [runnerless("end-to-end")], "21": [runnerless("check / end-to-end")] },
-			refusesRerun: { "20": "run 20 cannot be rerun; its workflow file may be broken" },
-		});
-		const said: string[] = [];
-		await advanceQueueThroughMerges(
-			queue,
-			(line) => said.push(line),
-			async () => {},
-			() => NOW,
+	it("leaves a release that runs, passed, failed or found no runner in every attempt", () => {
+		const rerun = (jobs: Job[], completed = true) => {
+			const queue = github([], { release: { id: "21", tag: "v0.4.0", completed }, jobs: { "21": jobs } });
+			const said = rerunRelease(queue);
+			expect(queue.did).toEqual([]);
+			return said;
+		};
+		expect(rerunRelease(github([]))).toBeUndefined();
+		expect(rerun([runnerless("end-to-end"), job("package", null)], false)).toBeUndefined();
+		expect(rerun([job("package", "success"), job("attest and publish", "success")])).toBeUndefined();
+		expect(rerun([runnerless("end-to-end"), job("package", "failure")])).toBeUndefined();
+		expect(rerun([runnerless("end-to-end", MAX_ATTEMPTS)])).toBe(
+			`No runner took the jobs of v0.4.0's release in ${MAX_ATTEMPTS} attempts; running them again is yours.`,
 		);
-		expect(said).toEqual([
-			"Ran the release of v0.4.0's jobs again that no runner took: check / end-to-end.",
-			"Brought #1 up to date with main; CI runs on it now.",
-		]);
-		expect(queue.did).toEqual(["rerun 21", "update #1"]);
+	});
+
+	it("runs a release's jobs again before it moves the queue, which goes on if GitHub refuses", async () => {
+		const advance = async (refusesRerun: Record<string, string>) => {
+			const queue = github([pull(1, 60, { behind: true })], {
+				release: { id: "21", tag: "v0.4.0", completed: true },
+				jobs: { "21": [runnerless("end-to-end")] },
+				refusesRerun,
+			});
+			const said: string[] = [];
+			await advanceQueueThroughMerges(
+				queue,
+				(line) => said.push(line),
+				async () => {},
+				() => NOW,
+			);
+			return { said, did: queue.did };
+		};
+		const moved = "Brought #1 up to date with main; CI runs on it now.";
+		expect(await advance({})).toEqual({
+			said: ["Ran the jobs of v0.4.0's release again that no runner took: end-to-end.", moved],
+			did: ["rerun 21", "update #1"],
+		});
+		expect(await advance({ "21": "run 21 cannot be rerun; its workflow file may be broken" })).toEqual({
+			said: [moved],
+			did: ["update #1"],
+		});
 	});
 
 	it("passes over one that failed, one CI never came to and one that passed long ago without merging", () => {

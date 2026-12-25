@@ -5,8 +5,8 @@ import { globSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { describe, expect, inject } from "vitest";
-import { test } from "./fixtures.ts";
-import { scriptedModel, TEST_EXTENSION } from "./scripted-model.ts";
+import { test } from "../pi/fixtures.ts";
+import { scriptedModel, TEST_EXTENSION } from "../pi/scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
 const piDir = join(castroPackage, "pi");

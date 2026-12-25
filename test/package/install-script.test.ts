@@ -8,9 +8,9 @@ import { describe, expect, inject } from "vitest";
 import { installScript } from "../../build/install-script.ts";
 import { packRelease } from "../../build/release-pack.ts";
 import { readCastroPackage } from "../../src/setup/castro-package.ts";
+import { test } from "../pi/fixtures.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
-import { test } from "./fixtures.ts";
 
 const castroPackage = inject("castroPackage");
 const pkg = readCastroPackage(castroPackage);

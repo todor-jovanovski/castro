@@ -1,4 +1,3 @@
 #!/bin/sh
-# Lint and type checks before every commit; the full suite, npm run check, runs at the end of each step and in CI
-# (AGENTS.md). npm install points git at this folder.
+# Lint and type checks before every commit; the full suite is CI's to run (AGENTS.md). npm install points git at this folder.
 npm run --silent lint && exec npm run --silent typecheck

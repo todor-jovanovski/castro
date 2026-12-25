@@ -20,12 +20,8 @@ const REPOSITORY = "todor-jovanovski/castro";
 const GITHUB_ACTIONS_APP = 15368;
 /** GitHub's id of the repository's admin role, which may bypass the rules. */
 const ADMIN_ROLE = 5;
-/** The check runs CI's workflow makes, as .github/workflows/check.yml names its jobs under ci.yml's. */
-const REQUIRED_CHECKS = [
-	"check / check (macos-15)",
-	"check / check (macos-15-intel)",
-	"check / end-to-end on the oldest herdr supported",
-];
+/** The jobs of .github/workflows/ci.yml, by their names; CI and the rule on main change together (ADR-0029). */
+const REQUIRED_CHECKS = ["lint", "test package", "test pi", "test nvim", "test e2e"];
 
 const apply = process.argv.includes("--apply");
 

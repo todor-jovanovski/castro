@@ -11,11 +11,11 @@ import { keepRelease } from "../../build/runtime-cache.ts";
 import { pinnedNodeVersion } from "../../build/runtimes.ts";
 import { nodeMajor, packageFolderSuffix } from "../../src/setup/package-folders.ts";
 import { NODE, type RuntimePin } from "../../src/setup/runtimes.ts";
+import { test } from "../pi/fixtures.ts";
+import { scriptedModel } from "../pi/scripted-model.ts";
 import { startNpmRegistry } from "../support/npm-registry.ts";
-import type { CastroSandbox } from "../support/sandbox.ts";
+import { type CastroSandbox, INSTALL_MS } from "../support/sandbox.ts";
 import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
-import { test } from "./fixtures.ts";
-import { scriptedModel } from "./scripted-model.ts";
 
 const castroPackage = inject("castroPackage");
 const { build } = (
@@ -61,7 +61,7 @@ test("castro update and castro rollback keep each Node major version's pi packag
 		};
 		const online = { ...env, PI_OFFLINE: "" };
 		const castro = (args: string[], extra: Record<string, string> = online) =>
-			sandbox.exec("castro", args, { env: extra, timeoutMs: 180_000 });
+			sandbox.exec("castro", args, { env: extra, timeoutMs: INSTALL_MS });
 		const probe = (major: number) =>
 			join(sandbox.agentDir, `npm${packageFolderSuffix(major)}`, "node_modules", "castro-abi-probe");
 		const abiOf = async (buildId: string) =>
@@ -75,7 +75,7 @@ test("castro update and castro rollback keep each Node major version's pi packag
 		writeFileSync(join(sandbox.agentDir, "settings.json"), JSON.stringify({ packages: [PROBE] }));
 
 		await seedEditorPlugins(sandbox.home, castroPackage);
-		const first = await sandbox.run(["update", "--from", castroPackage], { env: online, timeoutMs: 180_000 });
+		const first = await sandbox.run(["update", "--from", castroPackage], { env: online, timeoutMs: INSTALL_MS });
 		expect(first.status, first.stderr).toBe(0);
 		expect(first.stdout).toContain(`Installing ${PROBE} for Node ${pinnedMajor}`);
 

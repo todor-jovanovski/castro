@@ -25,6 +25,7 @@
 		"typecheck": "tsc",
 		"test": "vitest run --project unit",
 		"test:all": "vitest run",
+		"test:package": "npm run build && vitest run --project package",
 		"test:pi": "npm run build && vitest run --project pi",
 		"test:nvim": "npm run build && vitest run --project nvim",
 		"test:e2e": "npm run build && vitest run --project e2e",

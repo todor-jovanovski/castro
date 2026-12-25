@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { failedOnNetwork } from "./npm-retry.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { failedOnNetwork, runWithRetries } from "./npm-retry.ts";
 
 const SCRIPT = resolve(import.meta.dirname, "npm-retry.ts");
 
@@ -41,30 +41,53 @@ describe("whether npm failed on the network", () => {
 	});
 });
 
-describe("an npm command in CI", () => {
+describe("an npm command the network fails", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	/** Runs an npm that ends each attempt as the next of outcomes says: "ok", or an error code. */
+	async function run(outcomes: string[]) {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const npm = vi.fn(async (_args: string[]) => {
+			const outcome = outcomes[npm.mock.calls.length - 1];
+			return outcome === "ok" ? { code: 0, stderr: "" } : { code: 1, stderr: `npm error code ${outcome}\n` };
+		});
+		const code = await runWithRetries(["ci", "--ignore-scripts"], npm, [0, 0]);
+		return { code, attempts: npm.mock.calls.map(([args]) => args.join(" ")), warnings: log.mock.calls.flat() };
+	}
+
+	it("runs again until it passes", async () => {
+		const result = await run(["EIDLETIMEOUT", "FETCH_ERROR", "ok"]);
+		expect(result.code).toBe(0);
+		expect(result.attempts).toEqual(["ci --ignore-scripts", "ci --ignore-scripts", "ci --ignore-scripts"]);
+		expect(result.warnings).toHaveLength(2);
+		expect(result.warnings[0]).toContain("::warning::npm ci --ignore-scripts failed on the network");
+	});
+
+	it("fails once it has used its attempts", async () => {
+		const result = await run(["ECONNRESET", "ETIMEDOUT", "E503", "ok"]);
+		expect(result.code).toBe(1);
+		expect(result.attempts).toHaveLength(3);
+	});
+
+	it("stops at a failure that is not the network's", async () => {
+		const result = await run(["ECONNRESET", "EUSAGE", "ok"]);
+		expect(result.code).toBe(1);
+		expect(result.attempts).toHaveLength(2);
+	});
+});
+
+describe("the script", () => {
 	let folder: string | undefined;
 	afterEach(() => {
 		if (folder) rmSync(folder, { recursive: true, force: true });
 		folder = undefined;
 	});
 
-	/** Runs the script with an npm that ends each run as the next of outcomes says: "ok", or an error code. */
-	function run(outcomes: string[]) {
+	/** Runs the script with an npm on the PATH that notes its arguments and then does what body says. */
+	function run(body: string) {
 		folder = mkdtempSync(join(tmpdir(), "castro-npm-retry-"));
 		const calls = join(folder, "calls");
-		writeFileSync(join(folder, "outcomes"), `${outcomes.join("\n")}\n`);
-		writeFileSync(calls, "");
-		writeFileSync(
-			join(folder, "npm"),
-			`#!/bin/sh
-echo "$*" >> "${calls}"
-outcome=$(sed -n "$(wc -l < "${calls}" | tr -d ' ')p" "${join(folder, "outcomes")}")
-if [ "$outcome" = ok ]; then echo "added 1 package"; exit 0; fi
-echo "npm error code $outcome" >&2
-exit 1
-`,
-			{ mode: 0o755 },
-		);
+		writeFileSync(join(folder, "npm"), `#!/bin/sh\necho "$*" >> "${calls}"\n${body}\n`, { mode: 0o755 });
 		const result = spawnSync(process.execPath, [SCRIPT, "ci", "--ignore-scripts"], {
 			encoding: "utf8",
 			env: { ...process.env, PATH: `${folder}:${process.env.PATH}` },
@@ -72,24 +95,18 @@ exit 1
 		return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n") };
 	}
 
-	it("runs once more after failing on the network", () => {
-		const result = run(["EIDLETIMEOUT", "ok"]);
+	it("runs npm with its arguments and passes its output on", () => {
+		const result = run('echo "added 1 package"');
 		expect(result.status).toBe(0);
-		expect(result.calls).toEqual(["ci --ignore-scripts", "ci --ignore-scripts"]);
-		expect(result.stdout).toContain("::warning::npm ci --ignore-scripts failed on the network, so it runs once more");
-		expect(result.stderr).toContain("npm error code EIDLETIMEOUT");
+		expect(result.calls).toEqual(["ci --ignore-scripts"]);
+		expect(result.stdout).toBe("added 1 package\n");
 	});
 
-	it("fails when the network fails it twice", () => {
-		const result = run(["ECONNRESET", "ETIMEDOUT", "ok"]);
-		expect(result.status).toBe(1);
-		expect(result.calls).toHaveLength(2);
-	});
-
-	it("fails at once on anything else", () => {
-		const result = run(["EUSAGE", "ok"]);
-		expect(result.status).toBe(1);
+	it("fails at once, as npm did, on anything but the network", () => {
+		const result = run('echo "npm error code EUSAGE" >&2; exit 3');
+		expect(result.status).toBe(3);
 		expect(result.calls).toEqual(["ci --ignore-scripts"]);
 		expect(result.stdout).not.toContain("::warning::");
+		expect(result.stderr).toContain("npm error code EUSAGE");
 	});
 });

@@ -1,7 +1,7 @@
 // What CI tests Castro with besides its own pins, in build/ci-tools.json, which the upgrade job moves (ADR-0021):
 //   herdr          herdr's newest release, which users run, with the SHA-256 of its macOS downloads
 //   herdrMinimum   the oldest herdr Castro's plugin supports, its min_herdr_version, which the end-to-end level runs
-//                  on too; it changes only by hand, when Castro starts relying on something newer
+//                  on for each release; it changes only by hand, when Castro starts relying on something newer
 //   dotnetSdk      the .NET SDK Roslyn builds the C# fixture with; the fixture's global.json takes any SDK of its major
 //                  at least as new as the one it names
 // node build/ci-tools.ts github-output [--minimum-herdr] writes this runner's herdr and .NET SDK as step outputs.

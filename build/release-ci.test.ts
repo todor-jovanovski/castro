@@ -38,7 +38,10 @@ describe("whether CI passed on a commit to release", () => {
 			merge000: { heads: ["head000"], tree: "t1" },
 			head000: { runs: [passed], tree: "t0" },
 		});
-		expect(ciVerdict("merge000", github)).toEqual({ passed: false, message: "CI has not passed on merge00." });
+		expect(ciVerdict("merge000", github)).toEqual({
+			passed: false,
+			message: "CI has not passed on merge00, and has no run on it; gh workflow run ci.yml --ref main starts one.",
+		});
 	});
 
 	it("says CI is still running, or where it failed", () => {

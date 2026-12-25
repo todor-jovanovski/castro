@@ -1,7 +1,8 @@
 // npm run release -- <patch|minor|major|version>: cuts a release of Castro (ADR-0021). It checks that main is clean,
-// current with GitHub and passed CI there, as build/release-ci.ts decides, sets the version in package.json, commits
-// it and tags the commit v<version>. Pushing the commit and the tag is yours; the tag runs
-// .github/workflows/release.yml, which tests it on clean Macs and publishes the package it tested.
+// current with GitHub and passed CI there, as build/release-ci.ts decides, and that the package installs from scratch
+// and starts on this Mac, since CI's Macs are Intel ones (ADR-0029), sets the version in package.json, commits it and
+// tags the commit v<version>. Pushing the commit and the tag is yours; the tag runs .github/workflows/release.yml,
+// which builds the package on a clean Mac, tests that it installs, updates and starts, and publishes it.
 // The first release, of the version package.json already has, takes that version and tags HEAD without a commit.
 // Needs gh, signed in, to see CI's runs.
 import { spawnSync } from "node:child_process";
@@ -40,6 +41,9 @@ if (next === current) {
 	fail(`${next} is not newer than package.json's version, ${current}.`);
 }
 requireCiPassed(head);
+console.log("Testing that the package installs from scratch and starts on this Mac.");
+run("npm", ["run", "build"]);
+run("npx", ["vitest", "run", "--project", "package", "test/package/install-script", "test/package/smoke"]);
 
 if (next !== current) {
 	run("npm", ["version", next, "--no-git-tag-version"]);
@@ -50,7 +54,7 @@ run("git", ["tag", "--annotate", tag, "--message", `Castro ${next}`]);
 console.log(`Tagged ${tag}. Pushing it publishes the release once CI passes on it:`);
 console.log(`  git push --atomic origin main ${tag}`);
 
-/** CI must have passed on the commit on GitHub, since the release workflow runs the same suite on it again. */
+/** CI must have passed on the commit on GitHub, since the release workflow tests only what a release adds to it. */
 function requireCiPassed(commit: string): void {
 	const verdict = ciVerdict(commit, {
 		runs: (sha) =>

@@ -73,14 +73,18 @@ await withBuildLock(async () => {
 		recursive: true,
 		filter: (source) => !source.endsWith("__pycache__"),
 	});
-	const meteor = await buildMeteorAssemblies();
-	mkdirSync(join(staging, "debugger", "meteor"), { recursive: true });
-	for (const name of METEOR_ASSEMBLIES) copyFileSync(join(meteor.dir, name), join(staging, "debugger", "meteor", name));
+	// Left out only by CI's jobs whose tests need none of it (.github/workflows/ci.yml).
+	const meteor = process.env.CASTRO_BUILD_WITHOUT_MAUI === "true" ? undefined : await buildMeteorAssemblies();
+	if (meteor) {
+		mkdirSync(join(staging, "debugger", "meteor"), { recursive: true });
+		for (const name of METEOR_ASSEMBLIES)
+			copyFileSync(join(meteor.dir, name), join(staging, "debugger", "meteor", name));
+	}
 	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));
 	writeFileSync(
 		join(staging, "THIRD-PARTY-NOTICES.md"),
-		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8"), meteor.notices),
+		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8"), meteor?.notices ?? []),
 	);
 	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 

@@ -4,9 +4,11 @@ What working on Castro itself teaches that its code and its errors do not say.
 
 ## Tests
 
-- The nvim, pi and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
+- The package, pi, nvim and e2e tests run a copy of `dist/castro`, which their setup builds again when a source changed after the last build.
 - A pi test that drives the terminal and needs an editor server, as the debug and editor tools do, starts the installed `castro`: `install(sandbox)`, then `TerminalSession.start(join(sandbox.home, ".local", "bin", "castro"), ...)`, as `test/pi/debug.test.ts` does.
   `sandbox.startTerminal` runs the development launcher, whose editor tools refuse to start an editor server.
+- Installing Castro writes some 16,000 files, and on CI's Macs four installs at once have taken over two minutes each.
+  Tests that only look at what an install left share one, through a fixture for the whole file, as `test/package/update.test.ts` does.
 - Try Neovim Lua against the Neovim Castro pins, the newest folder in `.build/neovim`, not the installed Castro's, which may be older.
 - When nvim-dap does nothing in an editor server, start it with `CASTRO_DAP_LOG_LEVEL=TRACE` and read `stdpath('log')/dap.log`.
   nvim-dap reports through `vim.notify`, which `:messages` does not always show.
@@ -36,6 +38,9 @@ What working on Castro itself teaches that its code and its errors do not say.
 
 ## CI and releases
 
+- CI's Macs are Intel ones, and nothing on it runs on Apple silicon ([ADR-0029](adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)), so what depends on the processor is yours to try.
+- On CI a test that runs castro gets a second try; the run's summary on GitHub names those that needed it, and one that shows up there again is a defect to fix.
+- Renaming, adding or removing a job of `ci.yml` changes what the rule on `main` requires: change `REQUIRED_CHECKS` in `build/github-settings.ts` with it, and ask the user to run `node build/github-settings.ts --apply`, or the pull request never merges.
 - A job that "failed" after 15 to 20 minutes with no runner and no steps never got a runner, and the merge queue runs it again; check with `gh api repos/todor-jovanovski/castro/actions/jobs/<id> -q '[.conclusion,.runner_name,(.steps|length)]'` before reading logs.
 - CodeQL is not a required check, so a pull request can merge before its alerts are read: look at `gh pr checks` early, and push a fix while the Mac checks still run; once merged, a fix needs a pull request of its own.
 - A release run whose check fails on a flaky test is run again with `gh run rerun <run id> --failed`, since the tag never moves; the flaky test is fixed on a branch of its own.
