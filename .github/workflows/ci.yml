@@ -81,7 +81,7 @@ jobs:
           cache: false
 
       # The unit tests, beside the level that takes the least.
-      - if: matrix.level == 'pi'
+      - if: matrix.level == 'package'
         run: npm test
 
       - run: npm run "test:$LEVEL"
