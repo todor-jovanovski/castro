@@ -40,7 +40,10 @@ What working on Castro itself teaches that its code and its errors do not say.
 
 - CI's Macs are Intel ones, and nothing on it runs on Apple silicon ([ADR-0029](adr/0029-ci-tests-each-change-once-on-the-macs-github-has.md)), so what depends on the processor is yours to try.
 - On CI a test that runs castro gets a second try; the run's summary on GitHub names those that needed it, and one that shows up there again is a defect to fix.
+  The job's log says why the first try failed: search it for `Passed on its second try`.
+  `taskpolicy -b npx vitest run ...` keeps a run on the slow cores, about as slow as a loaded CI Mac, which brings such failures out here.
 - Renaming, adding or removing a job of `ci.yml` changes what the rule on `main` requires: change `REQUIRED_CHECKS` in `build/github-settings.ts` with it, and ask the user to run `node build/github-settings.ts --apply`, or the pull request never merges.
+  GitHub looks at a pull request's auto-merge as a check ends, not as the rule changes: once the settings are set, run its `lint` job again, which takes half a minute, and it merges itself.
 - A job that "failed" after 15 to 20 minutes with no runner and no steps never got a runner, and the merge queue runs it again; check with `gh api repos/todor-jovanovski/castro/actions/jobs/<id> -q '[.conclusion,.runner_name,(.steps|length)]'` before reading logs.
 - CodeQL is not a required check, so a pull request can merge before its alerts are read: look at `gh pr checks` early, and push a fix while the Mac checks still run; once merged, a fix needs a pull request of its own.
 - A release run whose check fails on a flaky test is run again with `gh run rerun <run id> --failed`, since the tag never moves; the flaky test is fixed on a branch of its own.
