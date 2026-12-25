@@ -22,6 +22,8 @@ const GITHUB_ACTIONS_APP = 15368;
 const ADMIN_ROLE = 5;
 /** The jobs of .github/workflows/ci.yml, by their names; CI and the rule on main change together (ADR-0029). */
 const REQUIRED_CHECKS = ["lint", "test package", "test pi"];
+/** The languages CodeQL reads. GitHub adds new ones itself, but one whose last file is gone fails until it is left out. */
+const CODEQL_LANGUAGES = ["actions", "javascript-typescript"];
 
 const apply = process.argv.includes("--apply");
 
@@ -110,7 +112,7 @@ const calls: Call[] = [
 		method: "PATCH",
 		path: `repos/${REPOSITORY}/code-scanning/default-setup`,
 		what: "CodeQL",
-		body: { state: "configured", query_suite: "default" },
+		body: { state: "configured", query_suite: "default", languages: CODEQL_LANGUAGES },
 	},
 ];
 

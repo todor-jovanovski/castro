@@ -39,6 +39,7 @@ What working on Castro itself teaches that its code and its errors do not say.
   GitHub looks at a pull request's auto-merge as a check ends, not as the rule changes: once the settings are set, run its `lint` job again, which takes half a minute, and it merges itself.
 - A job that "failed" after 15 to 20 minutes with no runner and no steps never got a runner, and the merge queue runs it again; check with `gh api repos/todor-jovanovski/castro/actions/jobs/<id> -q '[.conclusion,.runner_name,(.steps|length)]'` before reading logs.
 - CodeQL is not a required check, so a pull request can merge before its alerts are read: look at `gh pr checks` early, and push a fix while the Mac checks still run; once merged, a fix needs a pull request of its own.
+  An `Analyze` job that "could not process any code" means the last file in that language is gone: take the language out of `CODEQL_LANGUAGES` in `build/github-settings.ts`, and ask the user to apply it.
 - A release run whose check fails on a flaky test is run again with `gh run rerun <run id> --failed`, since the tag never moves; the flaky test is fixed on a branch of its own.
 - Pushing a release's tag prints "Cannot create ref due to creations being restricted" and creates it anyway, since the ruleset that keeps release tags to the repository's admin lets the admin by.
 - A release's build is its version alone, so a test that expects a local build's id, `<version>+<commit>`, fails only on a tag's run; tests that read the build id accept both.
