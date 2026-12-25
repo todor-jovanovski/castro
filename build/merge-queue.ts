@@ -257,8 +257,10 @@ function ghGithub(): QueueGithub {
 					headRefOid,
 					autoMergeEnabledAt: autoMergeRequest?.enabledAt,
 				})),
+		// Only the count: the whole answer has the files' diffs, which for a large pull request is more than the megabyte
+		// spawnSync takes.
 		behind: (pull) =>
-			gh<{ behind_by: number }>("api", `repos/{owner}/{repo}/compare/main...${pull.headRefOid}`).behind_by > 0,
+			gh<number>("api", `repos/{owner}/{repo}/compare/main...${pull.headRefOid}`, "--jq", ".behind_by") > 0,
 		requiredChecks: (pull) => {
 			const result = run("gh", [
 				"pr",
@@ -273,11 +275,9 @@ function ghGithub(): QueueGithub {
 			if (/no required checks reported/i.test(result.stderr + result.stdout)) return undefined;
 			throw new Error(`gh pr checks failed: ${result.stderr.trim()}`);
 		},
+		// The commit as git has it, without its diff.
 		committedAt: (commit) =>
-			new Date(
-				gh<{ commit: { committer: { date: string } } }>("api", `repos/{owner}/{repo}/commits/${commit}`).commit
-					.committer.date,
-			),
+			new Date(gh<{ committer: { date: string } }>("api", `repos/{owner}/{repo}/git/commits/${commit}`).committer.date),
 		lastRelease: () => {
 			const [run] = gh<{ databaseId: number; status: string; headBranch: string }[]>(
 				"run",
