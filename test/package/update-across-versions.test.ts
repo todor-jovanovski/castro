@@ -1,6 +1,7 @@
 // castro update across versions (ADR-0026), against Castro's real releases on GitHub: this package keeps what an
 // installed version reads of a newer one, 0.6.0 and the newest release update to it, and it updates to the newest
-// release, which installs itself. Nothing is seeded, so each installer installs its plugins and reads their lockfiles.
+// release, which installs itself. In the first of its tests with releases, this package's installer and 0.6.0's each
+// install plugins from scratch, reading the other's lockfiles, so the second test finds this package's there.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { type DownloadedRelease, downloadRelease, latestRelease } from "../../sr
 import { NEOVIM, NODE, type RuntimePin } from "../../src/setup/runtimes.ts";
 import { test } from "../pi/fixtures.ts";
 import type { CastroSandbox } from "../support/sandbox.ts";
+import { seedEditorPlugins } from "../support/seed-editor-plugins.ts";
 
 const castroPackage = inject("castroPackage");
 const repository = join(import.meta.dirname, "..", "..");
@@ -136,6 +138,7 @@ describe("castro update across versions", () => {
 			sandbox,
 		}) => {
 			const { castro, current, install } = installedCastro(sandbox);
+			await seedEditorPlugins(sandbox.home, castroPackage);
 			await install(castroPackage);
 			expect(await current()).toBe(`castro ${build}`);
 
