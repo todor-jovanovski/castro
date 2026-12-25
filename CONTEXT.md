@@ -326,7 +326,7 @@ The conversation as the terminal UI shows it, which scrolls above the message bo
 _Avoid_: transcript (what pi keeps in the session file), chat
 
 **Step**:
-One call of a tool as the page shows it: a line with what the agent did, to what and what came of it.
+One call of a tool as the page shows it: what the agent did, to what and what came of it, in a line or two.
 _Avoid_: tool row, tool block
 
 **Note**:

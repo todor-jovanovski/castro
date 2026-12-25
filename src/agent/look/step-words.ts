@@ -10,6 +10,8 @@ export interface StepWords {
 	/** What it does and what it did, as Reading and Read. */
 	doing: string;
 	did: string;
+	/** What it does as a status says it, without what it does it to, where `doing` alone does not. */
+	status?: string;
 	/** What it does it to. */
 	target?: string;
 	/** The file the target names, and the line in it. */
@@ -380,8 +382,10 @@ const WORDS: Record<string, Teller> = {
 				return { doing: "Waiting for the debugger", did: "Waited for the debugger", kind: "look" };
 			case "inspect":
 				return { doing: "Inspecting", did: "Inspected", target: "where it stopped", kind: "look" };
-			default:
-				return { doing: `Debugger: ${args.action ?? "…"}`, did: `Debugger: ${args.action ?? "…"}`, kind: "look" };
+			default: {
+				const did = `Debugger: ${args.action ?? "…"}`;
+				return { doing: did, did, status: "Debugging", kind: "look" };
+			}
 		}
 	},
 };
@@ -398,6 +402,7 @@ export function wordsOf(tool: ToolData): StepWords {
 		return {
 			doing: "Running",
 			did: "Ran",
+			status: "Running a command",
 			target: shownCommand(string(args.command) ?? "", tool.cwd),
 			kind: "run",
 		};
@@ -406,7 +411,13 @@ export function wordsOf(tool: ToolData): StepWords {
 	const tell = WORDS[tool.toolName];
 	if (tell) return tell(args, { cwd: tool.cwd, output, result: tool.isPartial ? undefined : tool.result });
 	const label = tool.toolDefinition?.label ?? tool.toolName;
-	return { doing: label, did: label, target: quotedArguments(args), kind: "say" };
+	return { doing: label, did: label, status: "Working", target: quotedArguments(args), kind: "say" };
+}
+
+/** What a step does in a word or a few, never to what: a command or a path is the page's to show. */
+export function statusOf(tool: ToolData): string {
+	const { status, doing } = wordsOf(tool);
+	return status ?? doing.replace(/ (?:for|of|to|at|on|in|into)$/, "");
 }
 
 /** The arguments of a call in a few words: the one that says most, or all of them. */

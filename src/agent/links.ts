@@ -98,13 +98,12 @@ export class PathResolver {
 		const known = this.#found.get(path);
 		if (known === true) return true;
 		if (known !== undefined && Date.now() - known < MISSING_FOR_MS) return false;
-		let exists: boolean;
+		let exists = false;
 		try {
-			statSync(path);
-			exists = true;
-		} catch {
-			exists = false;
-		}
+			const found = statSync(path);
+			// Not what an editor has nothing to show of, as the /dev/null of many a command.
+			exists = found.isFile() || found.isDirectory();
+		} catch {}
 		this.#found.set(path, exists || Date.now());
 		return exists;
 	}

@@ -495,15 +495,20 @@ Castro draws the whole of the agent's screen itself, over an unforked pi ([ADR-0
 - The landing is a session's first page, until something is said in it: the word Castro in the dark, lit by one lamp that comes out of the message box and is at home in the O; a greeting; the project's open tasks with their plans and goals; and its latest sessions.
   The lamp goes to the pointer, to the task you go to with ↑ and ↓, which Enter carries on with, and into the message box as you write.
   pi's expand key shows Castro's keys there, its version and pi's, and what was loaded; pi's `quietStartup` leaves the landing out.
-- The page is the conversation.
+- The page is the conversation, where each kind of thing looks like nothing else on it, so you see at a glance who speaks and what the agent does.
   What you say lies in a light of its own behind a bar, and so do your answers to the agent's questions and the commands you run.
-  - A thought leans, and hangs on a thread: its last three lines while it is thought, then one line with how long it took and what it was about; opened, it is whole, with how long each of its notes took.
-  - A step is one line, what the agent did, to what, and what came of it, with a mark that breathes while it goes on, flashes as it ends and goes dark; steps that only looked around stand close together.
+  - What the agent says is the brightest, with the lamp beside it and air around it.
+  - A thought leans, and hangs on a thread: its last three lines while it is thought, then the sentence it began with or the title the model gave it, and how long it took; opened, it is whole, with how long each of its notes took.
+    It is the headline of the steps it led to, which stand right under it.
+  - A step says what the agent did, to what, and what came of it, darker than what it says: the verb, or the programs a command runs, in blue, and the rest in gray.
+    The one that goes on is lit, and goes dark once it is over; its mark breathes meanwhile and flashes as it ends, and stays only if the step failed, in red, or changed something, in green.
     It shows its last lines while it runs, and why it failed when it does, and the rest once you open it.
+  - Neither is cut at the edge of the page.
+    A thought goes on below as prose does, and a step goes on for a second line, broken between two commands where there are several; what is longer still ends in how many lines are left, before what came of it.
   - A change shows its lines under the step, beside what was there before where both fit whole, and always from 160 columns; lines stand beside the ones they became, the words that changed in them are lit, and a line that changed is never cut.
   - A turn ends in a thin rule that says how long it worked, without the time it waited for you, and how many steps, files and lines it came to.
   - A click opens or closes a thought or a step, as do pi's keys for all of them, and a selection takes the words alone, without the marks and line numbers beside them, on the side of a change it began on.
-- The message box has what goes on at its edges: what the agent does and for how long, with a light that goes around the box meanwhile; the session's task with its plan, or its title; the keys that matter now; and the model, its account, the model a virtual model routed the last request to, the thinking level, pi's xp flag, and how full the context is.
+- The message box has what goes on at its edges: what the agent does in a word or a few, as "Thinking" or "Running a command", and for how long it has worked, with a light that goes around the box meanwhile; the session's task with its plan, or its title; the keys that matter now; and the model, its account, the model a virtual model routed the last request to, the thinking level, pi's xp flag, and how full the context is.
   Messages that wait their turn stand above it, and so does another session that starts waiting for you, for a few seconds, where a click goes to it.
 - The foot below it says where you are, the project, its branch, that the session asks before editing and your place in the editor, and what needs you elsewhere: the sessions waiting for you, the commands in the background, the lessons to review, the limit windows the spec's "Usage" section describes, or what the session cost, and with room for it, how many tokens the context holds and the session took, in pi's signs.
   It drops parts as the terminal narrows, what matters least first, and what extensions say of themselves has a line of its own.

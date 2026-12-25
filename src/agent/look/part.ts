@@ -58,6 +58,11 @@ export abstract class Part {
 		return false;
 	}
 
+	/** Whether it says why the steps after it are taken, which stand right under it. */
+	get isHeadline(): boolean {
+		return false;
+	}
+
 	draw(view: View): Drawn {
 		const { width, paint, generation, motion } = view;
 		const key = this.key(view);
@@ -85,7 +90,7 @@ export abstract class Part {
 }
 
 /** What the gutter before the words takes. */
-const GUTTER = 3;
+export const GUTTER = 3;
 
 export const marked = (sign: Line, line: Line): Line => [
 	mark(" "),

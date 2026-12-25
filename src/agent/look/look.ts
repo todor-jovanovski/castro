@@ -184,7 +184,7 @@ export class Look {
 		return task && `Carry on with ${task.name}`;
 	}
 
-	/** What the agent does right now, in a few words. */
+	/** What the agent does right now, in a word or a few. */
 	get doing(): string {
 		const live = this.page.live;
 		if (live instanceof StepPart || live instanceof AskPart) return live.doing;

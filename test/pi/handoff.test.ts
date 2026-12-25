@@ -426,7 +426,7 @@ describe("briefings", () => {
 			await agent.waitForScreen(/◇ notes .*Write the release notes/, 30_000);
 			await agent.waitForScreen(/(just now|\d+m ago) +Write the notes \(1 file\)/, 10_000);
 			agent.write("And now?\r");
-			await agent.waitForScreen("◇ Briefing  1 open task · 1 recent session · 1 open idea", 30_000);
+			await agent.waitForScreen("· Briefing  1 open task · 1 recent session · 1 open idea", 30_000);
 			agent.write("\x04");
 			await agent.waitForExit();
 		} finally {

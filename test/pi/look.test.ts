@@ -35,6 +35,9 @@ function entries(sandbox: CastroSandbox): Entry[] {
 		.map((line) => JSON.parse(line));
 }
 
+/** A command far wider than the terminal, which takes a second. */
+const LONG = `sleep 1 && printf 'three\\n' && true${" and-one-more-word".repeat(20)}`;
+
 describe("the agent's terminal UI", () => {
 	test("draws a turn from the landing on, and the same with its thoughts' times once it is resumed", async ({
 		sandbox,
@@ -48,23 +51,32 @@ describe("the agent's terminal UI", () => {
 					{ name: "read", arguments: { path: "gone.md" } },
 				],
 			},
+			{ toolCalls: [{ name: "bash", arguments: { command: LONG } }] },
 			{ text: "It holds **notes** now." },
 		]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
 			await agent.waitForScreen("Where do we start?", STARTUP_MS);
 			agent.write("What is here?\r");
-			await agent.waitForScreen(/─ [\d.]+s · 3 steps · 1 file \+1 ─/, 30_000);
+			// The box says what the agent does, and leaves to what to the page.
+			await agent.waitForScreen(/^╭─ Running a command {2}[\d.]+s ─/m, 30_000);
+			await agent.waitForScreen(/─ [\d.]+s · 4 steps · 1 file \+1 ─/, 30_000);
 			// The landing goes as the lamp leaves it for the message box.
 			const screen = await agent.waitForStillScreen();
 			expect(screen).not.toContain("Where do we start?");
 			expect(screen).toMatch(/^ ▌ What is here\?/m);
-			expect(screen).toMatch(/^ ◇ Thought for [\d.]+s {2}Looking around$/m);
-			// A command that took a second, as on a busy Mac, says so.
-			expect(screen).toMatch(/^ ● \$ printf 'one\\ntwo\\n' {2}2 lines(?: {2}[\d.]+s)?$/m);
+			// A thought is the headline of the steps it led to. A command that took a second, as on a busy Mac, says so.
+			expect(screen).toMatch(
+				/^ ◇ Looking around {2}[\d.]+s\n {3}\$ printf 'one\\ntwo\\n' {2}→ 2 lines(?: {2}[\d.]+s)?$/m,
+			);
 			expect(screen).toMatch(/^ ● Wrote notes\.md {2}\+1\n │ {2}\+ +1 {2}# Notes$/m);
 			expect(screen).toMatch(/^ ● Reading gone\.md {2}failed\n │ {2}ENOENT/m);
-			expect(screen).toMatch(/^ {3}It holds notes now\.$/m);
+			// The mark of what is over goes once its light has.
+			await agent.waitForScreen(
+				/^ {3}\$ sleep 1 .* and-one-more-word ?\n {7}and-one.* {2}and \d more lines {2}→ three {2}[\d.]+s$/m,
+			);
+			expect(screen).toMatch(/^ ◆ It holds notes now\.$/m);
+			expect(screen).not.toContain("…");
 			expect(screen).not.toContain("Then there is nothing to say.");
 
 			agent.write(CTRL_T);
@@ -73,19 +85,19 @@ describe("the agent's terminal UI", () => {
 			agent.write(CTRL_T + CTRL_O);
 			await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);
 			agent.write(CTRL_O);
-			await agent.waitForScreen(/● \$ printf .* 2 lines(?: {2}[\d.]+s)?\n\n/);
+			await agent.waitForScreen(/\$ printf .* → 2 lines(?: {2}[\d.]+s)?\n\n/);
 			// A click opens what it is on, and only that.
 			click(agent, "$ printf");
 			const clicked = await agent.waitForScreen(/^ │ {2}one\n │ {2}two$/m);
 			expect(clicked).not.toContain("The folder may be empty.");
-			click(agent, "Thought for");
+			click(agent, "Looking around");
 			await agent.waitForScreen("The folder may be empty.");
 			agent.write(CTRL_D);
 			await agent.waitForExit();
 
 			// What it took is kept in the session, by the message each thought is in.
 			const turn = entries(sandbox).find((entry) => entry.customType === "castro-turn");
-			expect(turn?.data).toMatchObject({ steps: 3, files: 1, added: 1, removed: 0 });
+			expect(turn?.data).toMatchObject({ steps: 4, files: 1, added: 1, removed: 0 });
 			const [times] = Object.values(turn?.data?.thoughts ?? {});
 			expect(times).toEqual([[expect.any(Number), expect.any(Number)]]);
 		} finally {
@@ -94,8 +106,8 @@ describe("the agent's terminal UI", () => {
 
 		const again = sandbox.startTerminal([...model.args, "-c"], { env: model.env });
 		try {
-			const screen = await again.waitForScreen(/─ [\d.]+s · 3 steps · 1 file \+1 ─/, STARTUP_MS);
-			expect(screen).toMatch(/^ ◇ Thought for [\d.]+s {2}Looking around$/m);
+			const screen = await again.waitForScreen(/─ [\d.]+s · 4 steps · 1 file \+1 ─/, STARTUP_MS);
+			expect(screen).toMatch(/^ ◇ Looking around {2}[\d.]+s$/m);
 			expect(screen).not.toContain("Where do we");
 		} finally {
 			again.dispose();

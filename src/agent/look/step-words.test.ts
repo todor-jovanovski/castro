@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_MOVED, BACKGROUND_STARTED } from "../../history/entries.ts";
 import type { ToolData, ToolResult } from "./pi-screen.ts";
-import { commandOutput, outcomeOf, shownCommand, shownPath, wordsOf } from "./step-words.ts";
+import { commandOutput, outcomeOf, shownCommand, shownPath, statusOf, wordsOf } from "./step-words.ts";
 
 const result = (text: string, more: Partial<ToolResult> = {}): ToolResult => ({
 	content: [{ type: "text", text }],
@@ -71,6 +71,18 @@ describe("what a step is called", () => {
 			"Checked | a.ts | no errors",
 		);
 		expect(said("task", { action: "update", plan: "- [x] it", line: "Did it" })).toBe("Updated the task | plan, line");
+	});
+
+	it("is a status in a word or a few, never with the command, path or words it is about", () => {
+		const status = (toolName: string, args: Record<string, unknown>) =>
+			statusOf({ toolName, args, cwd: "/p/shop", isPartial: true } as ToolData);
+		expect(status("bash", { command: "npm test" })).toBe("Running a command");
+		expect(status("read", { path: "src/a.ts" })).toBe("Reading");
+		expect(status("grep", { pattern: "seen" })).toBe("Searching");
+		expect(status("usages", { symbol: "seen" })).toBe("Finding the usages");
+		expect(status("task", { action: "update", plan: "- [x] it" })).toBe("Updating the task");
+		expect(status("debug", { action: "list" })).toBe("Debugging");
+		expect(status("web_search", { query: "tides" })).toBe("Working");
 	});
 
 	it("calls a tool it does not know by its own name, with the argument that says most", () => {
