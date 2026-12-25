@@ -71,6 +71,10 @@ describe("linkMarkdown", () => {
 		);
 	});
 
+	it("links nothing an editor cannot show, such as /dev/null", () => {
+		expect(linkMarkdown("It writes to /dev/null.", link, write)).toBe("It writes to /dev/null.");
+	});
+
 	it("leaves fenced code, web links, web addresses and code that is more than a reference as they are", () => {
 		const markdown = [
 			"```ts",

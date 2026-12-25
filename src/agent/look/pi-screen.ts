@@ -10,6 +10,7 @@ import {
 	type CompactionSummaryMessageComponent,
 	type CustomMessageComponent,
 	InteractiveMode,
+	type SettingsManager,
 	type SkillInvocationMessageComponent,
 	type ToolExecutionComponent,
 	type UserMessageComponent,
@@ -81,8 +82,13 @@ export interface StatusIndicator {
 export interface PiScreen {
 	ui: {
 		requestRender(force?: boolean): void;
+		invalidate(): void;
 		hasOverlay(): boolean;
-		terminal: { rows: number; columns: number };
+		/** Whether another program has the terminal, as an editor you write a message in. */
+		stopped: boolean;
+		/** Asks the terminal how large its letters are, unless it shows no pictures. */
+		queryCellSize(): void;
+		terminal: { rows: number; columns: number; write(data: string): void };
 	};
 	renderer: PiRenderer;
 	/** The whole of what scrolls: the header, what was loaded, and the conversation. */
@@ -113,7 +119,9 @@ export interface PiScreen {
 	options: { initialMessage?: string; initialMessages?: string[] };
 	session: { isStreaming: boolean; isIdle: boolean; state: { messages: unknown[] } };
 	sessionManager: { getCwd(): string; getSessionId(): string };
-	settingsManager: { getQuietStartup(): boolean | "header"; settings: { hideThinkingBlock?: boolean } };
+	settingsManager: Pick<SettingsManager, "getQuietStartup" | "getTerminalCapabilityOverrides"> & {
+		settings: { hideThinkingBlock?: boolean };
+	};
 	themeController: { terminalColors?: TerminalColors };
 	footerDataProvider: {
 		getGitBranch(): string | null;
@@ -210,6 +218,7 @@ export const dataOf = {
 		component as unknown as SummaryData,
 	custom: (component: CustomMessageComponent) => component as unknown as CustomData,
 	markdown: (component: Markdown) => component as unknown as { text: string },
+	picture: (component: Component) => component as unknown as { dimensions: { widthPx: number; heightPx: number } },
 	entry: (component: Component): EntryData | undefined => {
 		const { entry } = component as unknown as Partial<EntryData>;
 		return typeof entry === "object" && typeof entry?.customType === "string"

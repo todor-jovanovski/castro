@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { keysPaths } from "../../src/keymap/places.ts";
 import { endProcessesUnder } from "./processes.ts";
-import { TerminalSession } from "./terminal.ts";
+import { type TerminalOptions, TerminalSession } from "./terminal.ts";
 import { throwawayFolder } from "./throwaway-folders.ts";
 
 /**
@@ -165,10 +165,14 @@ export class CastroSandbox {
 	 * pi's own footer and the loaded resources show while startup goes on, when pi puts a message sent back into the
 	 * editor.
 	 */
-	startTerminal(args: string[], { env }: Pick<RunOptions, "env"> = {}): TerminalSession {
+	startTerminal(
+		args: string[],
+		{ env, pictures }: Pick<RunOptions, "env"> & Pick<TerminalOptions, "pictures"> = {},
+	): TerminalSession {
 		return TerminalSession.start(process.execPath, [this.#launcher, ...args], {
 			cwd: this.cwd,
 			env: { ...this.env, ...env },
+			pictures,
 		});
 	}
 

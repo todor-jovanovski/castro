@@ -176,6 +176,65 @@ const FAILING: LookReply[] = [
 	{ error: "529 overloaded_error: Overloaded" },
 ];
 
+/** Thoughts, commands and searches that are longer than a screen is wide. */
+const LONG: LookReply[] = [
+	{
+		thinking:
+			"I'm reading \"clear the caches\" as the build cache I mentioned, though the plural makes me wonder whether there are other caches here worth clearing. I'll look before I remove anything.",
+		text: "I'll check that nothing builds into the cache, and what other caches there are.",
+		calls: [
+			[
+				"bash",
+				{
+					command:
+						'echo "--- building now?"; ps -axo pid,etime,command | grep -E "[c]argo |[r]ustc |[r]ust-analyzer|script/[b]undle|script/[d]rive" | cut -c1-140; echo "--- in the cache"; ls -la src | tail -2',
+				},
+			],
+			[
+				"history",
+				{
+					action: "search",
+					words:
+						"cache harbor build test boundary almanac tides quay limit window sliding minute clock burst calls server handle keys allowed refused slot retry",
+				},
+			],
+			[
+				"bash",
+				{
+					command: `python3 - <<'EOF'\nimport os\n${Array.from({ length: 9 }, (_, at) => `print(${at}, os.sep)`).join("\n")}\nEOF`,
+				},
+			],
+			["bash", { command: "ls src" }],
+		],
+	},
+	{
+		thinking: "Nothing builds, so it can go.",
+		calls: [
+			[
+				"bash",
+				{
+					command:
+						'echo "--- how the caches were made"; node -e "console.error(\'error: no such cache\'); process.exit(3)" -- --cache-folder /tmp/harbor-build-cache --also /tmp/harbor-test-cache --keep-newest 2 --verbose',
+				},
+			],
+			[
+				"bash",
+				{
+					command: `for folder in ${Array.from({ length: 34 }, (_, at) => `/tmp/harbor-cache-${at + 1}`).join(" ")}; do test -d "$folder" && du -sh "$folder"; done; echo "nothing is left"`,
+				},
+			],
+			[
+				"bash",
+				{
+					command:
+						'sleep 1; echo "--- cleaning"; rm -rf /tmp/harbor-build-cache /tmp/harbor-test-cache; ls -d /tmp/harbor-* 2>/dev/null || echo "all of them are gone"; sleep 4; echo "--- after"; ls -d src test.js package.json README.md',
+				},
+			],
+		],
+	},
+	{ text: "The caches are gone. The next build starts from nothing, which takes about two minutes longer." },
+];
+
 export const SCENES: Record<string, Scene> = {
 	start: {
 		replies: TASKS,
@@ -290,6 +349,23 @@ export const SCENES: Record<string, Scene> = {
 			await stage.send("!!ls nowhere");
 			await stage.wait(1200);
 			await stage.shot();
+		},
+	},
+	long: {
+		size: [150, 48],
+		replies: LONG,
+		play: async (stage) => {
+			await stage.wait(1200);
+			await stage.send("clear the caches");
+			await stage.until("--- cleaning", 40_000);
+			await stage.wait(1500);
+			await stage.shot("running");
+			await stage.until("The caches are gone", 30_000);
+			await stage.wait(1500);
+			await stage.shot("done");
+			await stage.press("ctrl+o");
+			await stage.wait(600);
+			await stage.shot("open");
 		},
 	},
 	menus: {

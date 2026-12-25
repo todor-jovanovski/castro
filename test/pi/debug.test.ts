@@ -147,7 +147,7 @@ describe("the debug tool", () => {
 			agent.write(MOVE_TO_BACKGROUND);
 			await agent.waitForScreen("Moved it.", 30_000);
 			// The probe's hit, after the call answered, and the command's end each reach the agent as a message.
-			await agent.waitForScreen(/◇ Debugger {2}p1 hit/, 30_000);
+			await agent.waitForScreen(/· Debugger {2}p1 hit/, 30_000);
 			await agent.waitForScreen("● bg1 exited with code 0", 30_000);
 			await agent.waitForScreen("Noted again.", 30_000);
 		} finally {

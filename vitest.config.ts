@@ -32,6 +32,8 @@ export default defineConfig({
 		PI_VERSION: JSON.stringify(manifest.dependencies["@earendil-works/pi-coding-agent"]),
 	},
 	test: {
+		// vitest's own reporters on GitHub, and why a test that passed on its second try failed the first.
+		...(process.env.CI ? { reporters: ["default", "github-actions", "test/support/second-tries.ts"] } : {}),
 		projects: [
 			{
 				extends: true,

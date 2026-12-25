@@ -11,6 +11,14 @@ export interface TerminalOptions {
 	rows?: number;
 	/** The colors it reports to a program that asks, as the pictures of Castro's terminal UI need; none by default. */
 	colors?: ReportedColors;
+	/** What it answers a program that asks about pictures by Kitty's protocol; nothing by default. */
+	pictures?: ReportedPictures;
+}
+
+/** Whether a terminal takes a picture, and how large a cell is in pixels. */
+export interface ReportedPictures {
+	shown: boolean;
+	cell: { width: number; height: number };
 }
 
 /** A terminal's colors, as `#rrggbb`. */
@@ -43,6 +51,19 @@ function colorReplies(data: string, colors: ReportedColors): string {
 		.join("");
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a query starts with Esc.
+const PICTURE_QUERIES = /\x1b_Gi=(\d+),a=q[^\x1b]*\x1b\\|\x1b\[16t/g;
+
+/** The answers to a program's questions whether the terminal takes a picture, and how large its cells are. */
+function pictureReplies(data: string, { shown, cell }: ReportedPictures): string {
+	return [...data.matchAll(PICTURE_QUERIES)]
+		.map(([, id]) => {
+			if (id === undefined) return `\x1b[6;${cell.height};${cell.width}t`;
+			return `\x1b_Gi=${id};${shown ? "OK" : "EINVAL: unsupported format"}\x1b\\`;
+		})
+		.join("");
+}
+
 /**
  * A program running in a pseudo-terminal, with its output kept as a screen by a headless xterm.js, which also answers
  * the program's terminal queries as a real terminal would.
@@ -54,12 +75,13 @@ export class TerminalSession {
 	#running = true;
 	#output = "";
 
-	private constructor(pty: IPty, terminal: xterm.Terminal, colors: ReportedColors | undefined) {
+	private constructor(pty: IPty, terminal: xterm.Terminal, { colors, pictures }: TerminalOptions) {
 		this.#pty = pty;
 		this.#terminal = terminal;
 		pty.onData((data) => {
 			this.#output += data;
 			if (colors) pty.write(colorReplies(data, colors));
+			if (pictures) pty.write(pictureReplies(data, pictures));
 			terminal.write(data);
 		});
 		terminal.onData((data) => {
@@ -83,7 +105,7 @@ export class TerminalSession {
 			cwd: options.cwd,
 			env: { TERM: "xterm-256color", ...options.env },
 		});
-		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }), options.colors);
+		return new TerminalSession(pty, new Terminal({ cols, rows, allowProposedApi: true }), options);
 	}
 
 	/** The terminal behind the screen, for its cells' colors. */
@@ -165,6 +187,11 @@ export class TerminalSession {
 	write(data: string): void {
 		if (!this.#running) throw new Error("The program in the terminal has exited");
 		this.#pty.write(data);
+	}
+
+	resize(cols: number, rows: number): void {
+		this.#terminal.resize(cols, rows);
+		this.#pty.resize(cols, rows);
 	}
 
 	dispose(): void {

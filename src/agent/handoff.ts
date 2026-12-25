@@ -580,7 +580,7 @@ export function handoffs(pi: ExtensionAPI): void {
 	pi.registerMessageRenderer<RequestDetails>(HANDOFF_REQUEST, (message, options) => {
 		const details = message.details;
 		return new Noted({
-			sign: "◆",
+			sign: "●",
 			ink: "accent",
 			name: "Hands off",
 			says: details && whyText(details.reason, details.tokens, details.account, details.limit),
@@ -592,7 +592,7 @@ export function handoffs(pi: ExtensionAPI): void {
 		const details = message.details;
 		const why = details && whyText(details.reason, details.tokens, details.account, details.limit);
 		return new Noted({
-			sign: "◆",
+			sign: "●",
 			ink: "accent",
 			name: "Handoff",
 			says: details && `from ${shortSessionId(details.from)}, handed off ${why}`,
@@ -603,7 +603,7 @@ export function handoffs(pi: ExtensionAPI): void {
 	pi.registerMessageRenderer<CarryOnDetails>(CARRY_ON_MESSAGE, (message) => {
 		const details = message.details;
 		return new Noted({
-			sign: "◆",
+			sign: "●",
 			ink: "accent",
 			name: "Carries the work on",
 			says: details && `with ${details.account}, after ${details.limit}`,

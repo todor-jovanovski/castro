@@ -34,6 +34,7 @@ import type { View } from "./part.ts";
 import { AssistantPart, StepPart, troubleRows } from "./parts.ts";
 import { boxOf, noteTerminalColors, onPiScreen, type PiScreen, reportedColors, type ScreenPart } from "./pi-screen.ts";
 import { dressPiTheme, isSystemTheme, lookTheme, piTheme, tonesFor } from "./pi-theme.ts";
+import { castermShows } from "./pictures.ts";
 import { selectionBegins, selectWords } from "./selection.ts";
 import { Facts, type SessionFacts } from "./session-facts.ts";
 import { blocksOf, ThoughtClock } from "./thoughts.ts";
@@ -184,7 +185,7 @@ export class Look {
 		return task && `Carry on with ${task.name}`;
 	}
 
-	/** What the agent does right now, in a few words. */
+	/** What the agent does right now, in a word or a few. */
 	get doing(): string {
 		const live = this.page.live;
 		if (live instanceof StepPart || live instanceof AskPart) return live.doing;
@@ -527,10 +528,9 @@ export function installLook(): void {
 		return this.settings.hideThinkingBlock ?? true;
 	};
 	if (process.env.TERM_PROGRAM === "casterm" && !process.env.TMUX) {
-		// pi does not know Casterm, which shows links and pictures.
 		const own = settings.getTerminalCapabilityOverrides;
 		settings.getTerminalCapabilityOverrides = function () {
-			return { images: "kitty", trueColor: true, hyperlinks: true, ...own.call(this) };
+			return { ...castermShows(), ...own.call(this) };
 		};
 	}
 	dressPiTheme((theme) => {

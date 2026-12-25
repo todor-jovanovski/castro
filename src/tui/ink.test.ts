@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	cut,
 	folded,
+	followed,
 	fromText,
 	type Line,
 	mark,
@@ -59,8 +60,11 @@ describe("breaking lines", () => {
 		expect(texts(wrapped([run("abcdefghij kl")], 4))).toEqual(["abcd", "efgh", "ij", "kl"]);
 	});
 
-	it("leaves one that fits as it is, with its air", () => {
-		expect(texts(wrapped([run("Briefing"), run("  2 tasks")], 40))).toEqual(["Briefing  2 tasks"]);
+	it("keeps the air between words, but for where a line ends", () => {
+		const says = [run("Briefing"), run("  2 tasks and an idea")];
+		expect(texts(wrapped(says, 40))).toEqual(["Briefing  2 tasks and an idea"]);
+		expect(texts(wrapped(says, 18))).toEqual(["Briefing  2 tasks", "and an idea"]);
+		expect(texts(wrapped(says, 9))).toEqual(["Briefing", "2 tasks", "and an", "idea"]);
 	});
 
 	it("folds code after a space, a little inside its own indent, without losing a letter", () => {
@@ -69,6 +73,29 @@ describe("breaking lines", () => {
 		expect(lines.every((line) => width(line) <= 40)).toBe(true);
 		expect(texts(lines)[1]).toMatch(/^ {6}\S/);
 		expect(lines.map((line) => textOf(line.filter((one) => !one.mark))).join("")).toBe(code);
+	});
+
+	it("folds a command between two of them, unless that leaves a line half empty", () => {
+		const command = 'cd shop && npm test -- --run "of the limit" || echo "it failed"; ls';
+		expect(texts(folded([run(command)], 50))).toEqual([
+			'cd shop && npm test -- --run "of the limit" || ',
+			'    echo "it failed"; ls',
+		]);
+		expect(texts(folded([run('ls; grep -rn "of the limit and more" src')], 30))).toEqual([
+			'ls; grep -rn "of the limit ',
+			'    and more" src',
+		]);
+	});
+
+	it("says what comes after a line at its end, or below where it has no room there", () => {
+		const says = [[run("9 lines")], [run("1.2s", red)]];
+		expect(texts(followed([[run("npm test")]], says, 40))).toEqual(["npm test  9 lines  1.2s"]);
+		expect(texts(followed([[run("npm test")]], says, 20))).toEqual(["npm test  9 lines", "    1.2s"]);
+		expect(texts(followed([[run("npm test")]], [[run("The tests of the shop pass")]], 20))).toEqual([
+			"npm test",
+			"    The tests of the",
+			"    shop pass",
+		]);
 	});
 });
 
