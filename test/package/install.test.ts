@@ -140,7 +140,8 @@ describe("a Castro installed with castro update --from", { timeout: INSTALL_MS +
 		);
 	});
 
-	test("castro doctor says when herdr is not installed, which it needs nothing from", async ({
+	// Without CI's second try, which would find put back what the first found the install had left wrong.
+	test("castro doctor says when herdr is not installed, which it needs nothing from", { retry: 0 }, async ({
 		installed: { sandbox, env },
 	}) => {
 		const doctor = await sandbox.exec("castro", ["doctor"], { env });

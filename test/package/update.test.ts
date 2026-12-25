@@ -11,7 +11,7 @@ import { useSandbox } from "../pi/fixtures.ts";
 import { castroPackage, install } from "../pi/installed.ts";
 import { scriptedModel } from "../pi/scripted-model.ts";
 import { startReleasesServer } from "../support/releases-server.ts";
-import { type CastroSandbox, INSTALL_MS } from "../support/sandbox.ts";
+import { type CastroSandbox, INSTALL_MS, STARTUP_MS } from "../support/sandbox.ts";
 
 const pkg = readCastroPackage(castroPackage);
 const repository = pkg.releases?.repository ?? "";
@@ -91,7 +91,7 @@ describe("castro update from releases", { timeout: INSTALL_MS + 120_000 }, () =>
 				env: { ...model.env, PI_OFFLINE: "", CASTRO_RELEASES_URL: server.url },
 			});
 			try {
-				const deadline = Date.now() + 30_000;
+				const deadline = Date.now() + STARTUP_MS;
 				while (!castroLog().slice(loggedBefore).includes(`update: an agent checked the releases: ${found}\n`)) {
 					if (Date.now() > deadline) throw new Error(`Castro never logged that ${found}:\n${agent.screen()}`);
 					await new Promise((resolve) => setTimeout(resolve, 100));
@@ -123,7 +123,7 @@ describe("castro update from releases", { timeout: INSTALL_MS + 120_000 }, () =>
 		const model = scriptedModel(sandbox, [{ text: "Hello." }]);
 		const agent = sandbox.startTerminal(model.args, { env: model.env });
 		try {
-			await agent.waitForScreen("Castro 99.0.0 is out; castro update installs it.", 30_000);
+			await agent.waitForScreen("Castro 99.0.0 is out; castro update installs it.", STARTUP_MS);
 			agent.write("\x04");
 			await agent.waitForExit();
 		} finally {
