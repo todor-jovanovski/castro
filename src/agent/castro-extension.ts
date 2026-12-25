@@ -22,11 +22,9 @@ import { openSession } from "./open-session.ts";
 import { releaseNotice } from "./release-notice.ts";
 import { restartCommands } from "./restart.ts";
 import { reviewInterface } from "./review.ts";
-import { runsInterface } from "./runs.ts";
 import { secondWriter } from "./second-writer.ts";
 import { sessionsCommand } from "./sessions-command.ts";
 import { tasksInterface } from "./tasks.ts";
-import { uiInterface } from "./ui.ts";
 import { usageCommand } from "./usage-command.ts";
 import { trackUsage } from "./usage-tracking.ts";
 
@@ -49,8 +47,6 @@ export function castroExtension(pi: ExtensionAPI): void {
 	usageCommand(pi);
 	restartCommands(pi);
 	backgroundInterface(pi);
-	runsInterface(pi);
-	uiInterface(pi);
 	agentAndEditor(pi);
 	askBeforeEditing(pi);
 	registerAskTool(pi);

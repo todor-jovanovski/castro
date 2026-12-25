@@ -7,14 +7,9 @@
 //   pi/              laid out like pi's npm package, with pi's version and a piConfig that names it castro;
 //                    its dist/bundle holds pi and Castro, built by pi's own build script, and pi-tui's native helper
 //                    for macOS, which reads the clipboard and the modifier keys
-//   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile, and Castro's own that
-//                    bundling breaks, from Castro's lockfile (src/unbundled.ts)
+//   node_modules/    the packages the bundle loads at runtime, from pi's installer lockfile
 //   nvim/            Castro's Neovim configuration, whose plugin lockfile with the Neovim decides the id of the plugin
 //                    folder, castro.editorPlugins (ADR-0018)
-//   debugger/        what the debugger puts in the programs it debugs: python/, the hook every Python process of a run
-//                    or of a command under the debugger loads (debugger/python/sitecustomize.py)
-//   debugger/meteor/ Castro's build of two of .NET Meteor's debugger's assemblies, which go over Meteor's release as it
-//                    installs (build/meteor-debugger.ts)
 //   herdr-plugin/    Castro's herdr plugin, its manifest naming this build as its version
 //   LICENSE          Castro's license
 //   THIRD-PARTY-NOTICES.md  the license notices of every package whose code the package carries
@@ -36,10 +31,8 @@ import { isBuiltin } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { editorPluginsId } from "../src/editor/plugins.ts";
 import type { RuntimePin } from "../src/setup/runtimes.ts";
-import { UNBUNDLED_PACKAGES } from "../src/unbundled.ts";
 import { buildId } from "./build-id.ts";
 import { withBuildLock } from "./lock.ts";
-import { buildMeteorAssemblies, METEOR_ASSEMBLIES } from "./meteor-debugger.ts";
 import { thirdPartyNotices } from "./notices.ts";
 import { packageDir, packageName, repoDir, workDir } from "./paths.ts";
 import { type PiBuild, preparePiBuild, runPiBuildScript } from "./pi-build.ts";
@@ -59,32 +52,17 @@ await withBuildLock(async () => {
 	copyPiPackage(join(piBuild.installDir, "node_modules", "@earendil-works", "pi-coding-agent"), join(staging, "pi"));
 	runPiBuildScript(piBuild, bundleDir, { withCastro: true });
 	copyNativeHelpers(piBuild.installDir, bundleDir);
-	const runtimePackages = [
-		...copyRuntimePackages(runtimeSpecifiers(piBuild, bundleDir), piBuild.installDir, join(staging, "node_modules")),
-		...copyRuntimePackages(new Set(UNBUNDLED_PACKAGES), repoDir, join(staging, "node_modules")),
-	];
-	for (const name of UNBUNDLED_PACKAGES) {
-		if (!existsSync(join(staging, "node_modules", name, "package.json"))) {
-			throw new Error(`${name}, which Castro loads unbundled, is not installed; run npm ci`);
-		}
-	}
+	const runtimePackages = copyRuntimePackages(
+		runtimeSpecifiers(piBuild, bundleDir),
+		piBuild.installDir,
+		join(staging, "node_modules"),
+	);
 	cpSync(join(repoDir, "nvim"), join(staging, "nvim"), { recursive: true });
-	cpSync(join(repoDir, "debugger"), join(staging, "debugger"), {
-		recursive: true,
-		filter: (source) => !source.endsWith("__pycache__"),
-	});
-	// Left out only by CI's jobs whose tests need none of it (.github/workflows/ci.yml).
-	const meteor = process.env.CASTRO_BUILD_WITHOUT_MAUI === "true" ? undefined : await buildMeteorAssemblies();
-	if (meteor) {
-		mkdirSync(join(staging, "debugger", "meteor"), { recursive: true });
-		for (const name of METEOR_ASSEMBLIES)
-			copyFileSync(join(meteor.dir, name), join(staging, "debugger", "meteor", name));
-	}
 	copyHerdrPlugin(join(staging, "herdr-plugin"), castroBuild);
 	copyFileSync(join(repoDir, "LICENSE"), join(staging, "LICENSE"));
 	writeFileSync(
 		join(staging, "THIRD-PARTY-NOTICES.md"),
-		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8"), meteor?.notices ?? []),
+		thirdPartyNotices([piBuild.installDir, repoDir], readFileSync(piBuild.licensePath, "utf8")),
 	);
 	writeCastroPackage(staging, castroManifest, castroBuild, node, neovim, editorPluginsId(neovim.version, staging));
 

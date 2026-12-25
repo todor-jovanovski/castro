@@ -94,8 +94,6 @@ export interface EditorLinkOptions {
 	onSend: (sent: SentFromEditor) => void;
 	/** Your answer to a proposed edit open in the editor, given there. */
 	onEditAnswer: (answer: EditAnswerFromEditor) => void;
-	/** What the debugger recorded for the agent's session, such as a probe's hit (nvim/lua/castro/debug.lua). */
-	onDebug?: (event: unknown) => void;
 }
 
 /** How long an editor server may take to answer before the agent says it may be busy, as a claim allows. */
@@ -428,7 +426,6 @@ export class EditorLink {
 		connection.onNotification("castro_request", ([id, message]) =>
 			this.#requests.get(id as number)?.answer(message as RequestMessage),
 		);
-		connection.onNotification("castro_debug", ([event]) => this.#options.onDebug?.(event));
 		let registered: false | { location: EditorState; sends: SentFromEditor[] };
 		try {
 			registered = await withTimeout(

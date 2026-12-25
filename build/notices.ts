@@ -12,7 +12,7 @@ interface LockfileEntry {
 	link?: boolean;
 }
 
-export interface NoticedPackage {
+interface NoticedPackage {
 	name: string;
 	version: string;
 	license: string;
@@ -71,12 +71,8 @@ function licenseOf(manifest: { license?: unknown; licenses?: unknown }): string 
  * THIRD-PARTY-NOTICES.md for the packages of these npm installs, each package once. pi's packages ship no license file,
  * so pi's own, from its repository at the pinned tag, stands for theirs.
  */
-export function thirdPartyNotices(
-	installDirs: readonly string[],
-	piLicense: string,
-	others: readonly NoticedPackage[] = [],
-): string {
-	const packages = new Map<string, NoticedPackage>(others.map((other) => [`${other.name}@${other.version}`, other]));
+export function thirdPartyNotices(installDirs: readonly string[], piLicense: string): string {
+	const packages = new Map<string, NoticedPackage>();
 	for (const dir of installDirs) {
 		for (const found of installedPackages(dir)) {
 			if (found.name.startsWith("@earendil-works/") && found.texts.length === 0) {

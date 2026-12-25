@@ -68,8 +68,6 @@ export class CastroSandbox {
 			PI_OFFLINE: "1",
 			PI_TELEMETRY: "0",
 			CASTRO_RELEASES_URL: "http://127.0.0.1:1",
-			// Where the debugger meets the processes it debugs, in place of the user's folder under /tmp.
-			CASTRO_DEBUG_DIR: join(this.root, "debug"),
 		};
 	}
 

@@ -6,13 +6,7 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { trailingLocationLine } from "../agent/location-line.ts";
-import {
-	BACKGROUND_MESSAGE,
-	type BackgroundEndDetails,
-	DEBUG_MESSAGE,
-	HANDOFF_MESSAGE,
-	RUN_MESSAGE,
-} from "./entries.ts";
+import { BACKGROUND_MESSAGE, type BackgroundEndDetails, HANDOFF_MESSAGE } from "./entries.ts";
 import { argumentsOf, isObject, type Json, textOf, timeOf } from "./session-facts.ts";
 
 /** Tools whose output is not searched: read's is the repository's own content, and history's other sessions' words. */
@@ -24,7 +18,7 @@ const MESSAGE_END = 8000;
 /** The longest argument of a tool call kept: commands, paths and queries, but not a file's content. */
 const SHORT_ARGUMENT = 300;
 
-export type MessageKind = "you" | "agent" | "call" | "output" | "shell" | "handoff" | "background" | "run" | "debug";
+export type MessageKind = "you" | "agent" | "call" | "output" | "shell" | "handoff" | "background";
 
 export interface HistoryMessage {
 	/** The id of the entry it is from, which the messages of one entry share. */
@@ -108,11 +102,7 @@ function fromMessage(message: unknown, base: Pick<HistoryMessage, "entry" | "tim
 	return [];
 }
 
-function endMessage(
-	details: unknown,
-	base: Pick<HistoryMessage, "entry" | "time">,
-	kind: "background" | "run",
-): HistoryMessage[] {
+function endMessage(details: unknown, base: Pick<HistoryMessage, "entry" | "time">): HistoryMessage[] {
 	if (!isObject(details)) return [];
 	const { command, said, state, tail } = details as Partial<BackgroundEndDetails>;
 	if (typeof command !== "string" || typeof said !== "string") return [];
@@ -121,7 +111,7 @@ function endMessage(
 	return [
 		{
 			...base,
-			kind,
+			kind: "background",
 			text: `${command} ${said}${output ? `\n${output}` : ""}`,
 			...(failed ? { failed } : {}),
 		},
@@ -141,12 +131,7 @@ export function messagesOf(entry: unknown): HistoryMessage[] {
 		const text = ends(textOf(entry.content), MESSAGE_END);
 		return text ? [{ ...base, kind: "handoff", text }] : [];
 	}
-	if (entry.customType === BACKGROUND_MESSAGE) return endMessage(entry.details, base, "background");
-	if (entry.customType === RUN_MESSAGE) return endMessage(entry.details, base, "run");
-	if (entry.customType === DEBUG_MESSAGE) {
-		const text = ends(textOf(entry.content), OUTPUT_END);
-		return text ? [{ ...base, kind: "debug", text }] : [];
-	}
+	if (entry.customType === BACKGROUND_MESSAGE) return endMessage(entry.details, base);
 	return [];
 }
 
@@ -193,10 +178,6 @@ export function messageLine(message: HistoryMessage, keep: number): string {
 			return `Handoff: ${text}`;
 		case "background":
 			return `Background command${failed}: ${text}`;
-		case "run":
-			return `Run${failed}: ${text}`;
-		case "debug":
-			return `Debugger: ${text}`;
 	}
 }
 

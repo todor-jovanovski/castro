@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import type { CastermApi } from "../casterm/api.ts";
-import { thisCastro } from "../casterm/runs.ts";
 import {
 	ensureProjectDir,
 	projectLabel,
@@ -150,7 +149,9 @@ export async function startOnTask(
 		}));
 	const command = `cd ${shellWord(root)} && castro --task ${task.name}`;
 	if (casterm) {
-		await casterm.request("open-session", { path: root, command: thisCastro("--task", task.name) });
+		// The same version on the same Node.
+		const castro = [process.execPath, ...process.execArgv, process.argv[1] ?? "castro"];
+		await casterm.request("open-session", { path: root, command: [...castro, "--task", task.name] });
 		log("sessions", `started an agent on ${task.name} in ${root}, in Casterm`);
 		return { there: true, said: `Started an agent on ${task.name}` };
 	}

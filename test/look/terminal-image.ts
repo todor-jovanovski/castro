@@ -6,7 +6,6 @@ import { join } from "node:path";
 import type xterm from "@xterm/headless";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { repoDir } from "../../build/paths.ts";
-import { installedChrome } from "../../src/browser/chrome.ts";
 
 /** A terminal's colors, as it reports them, and what a pane of it looks like behind the cells. */
 export interface TerminalTheme {
@@ -341,9 +340,7 @@ export class ScreenPainter {
 
 	async #ready(): Promise<Page> {
 		if (this.#page) return this.#page;
-		const chrome = installedChrome();
-		if (!chrome) throw new Error("Pictures of the terminal UI are painted by Google Chrome, which is not installed");
-		this.#browser = await chromium.launch({ executablePath: chrome.path, headless: true });
+		this.#browser = await chromium.launch({ channel: "chrome" });
 		const page = await this.#browser.newPage({ deviceScaleFactor: 1, viewport: { width: 2000, height: 1600 } });
 		const face = (file: string, weight: number, style: string) => {
 			const path = join(FONT_FOLDER, `CommitMono-${file}.otf`);

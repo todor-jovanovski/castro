@@ -4,12 +4,6 @@ export const EDITOR_STEP_COMMAND = "__editor";
 /** What the herdr plugin runs Castro with for its actions, link handler and hooks; not meant for people. */
 export const HERDR_STEP_COMMAND = "__herdr";
 
-/** What a run's herdr pane runs: the run wrapper, which runs the run's command in it (src/runs/wrapper.ts). */
-export const RUN_STEP_COMMAND = "__run";
-
-/** What a MAUI app's run on a phone runs: it builds, installs, starts and follows the app (src/phone/phone-run.ts). */
-export const PHONE_RUN_STEP_COMMAND = "__phone-run";
-
 /** What castro update and castro rollback run the version that becomes current with, to write what changes with it. */
 export const CURRENT_STEP_COMMAND = "__current";
 
@@ -30,8 +24,6 @@ export type Route =
 	| "idea"
 	| "editor-step"
 	| "herdr-step"
-	| "run-step"
-	| "phone-run-step"
 	| "current-step"
 	| "pi";
 
@@ -48,8 +40,6 @@ export function routeCommand(args: readonly string[]): Route {
 	if (args[0] === "idea") return "idea";
 	if (args[0] === EDITOR_STEP_COMMAND) return "editor-step";
 	if (args[0] === HERDR_STEP_COMMAND) return "herdr-step";
-	if (args[0] === RUN_STEP_COMMAND) return "run-step";
-	if (args[0] === PHONE_RUN_STEP_COMMAND) return "phone-run-step";
 	if (args[0] === CURRENT_STEP_COMMAND) return "current-step";
 	if (args[0] === KEYS_STEP_COMMAND) return "current-step";
 	return "pi";

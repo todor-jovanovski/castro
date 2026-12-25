@@ -8,7 +8,6 @@ import { CastermApi, castermPlace } from "./api.ts";
 import { followLocation, proposeEdit, showReview, takeReverts } from "./editor.ts";
 import { castermLanguages } from "./languages.ts";
 import { CastermChannel } from "./reporting.ts";
-import { castermRunPanes } from "./runs.ts";
 
 let server: Server;
 let socket: string;
@@ -27,7 +26,7 @@ beforeEach(async () => {
 	socket = join(mkdtempSync(join(tmpdir(), "casterm-")), "s");
 	asked = [];
 	followers = [];
-	answers = { state: [state], "new-tab": [{ pane: 9 }] };
+	answers = { state: [state] };
 	server = createServer((client) => {
 		client.once("data", (data) => {
 			const { id, method, params } = JSON.parse(data.toString());
@@ -61,16 +60,6 @@ test("a pane's session is found through nested splits, and errors are Casterm's 
 	expect((await api.sessionOf(4))?.id).toBe(1);
 	expect(await api.sessionOf(8)).toBeUndefined();
 	await expect(api.focus(8)).rejects.toThrow("no such pane");
-});
-
-test("a run opens among its session's runs with its environment", async () => {
-	const panes = castermRunPanes(new CastermApi(socket), 1);
-	await panes.start({ name: "npm:dev", cwd: "/a", env: { CASTRO_RUN_DIR: "/r" } });
-	const { command, ...params } = (asked[0]?.params ?? {}) as { command?: string[] };
-	expect(command?.at(-1)).toBe("__run");
-	expect(params).toMatchObject({ session: 1, run: "npm:dev", env: { CASTRO_RUN_DIR: "/r" }, background: true });
-	expect(await panes.isOpen("4")).toBe(true);
-	expect(await panes.isOpen("8")).toBe(false);
 });
 
 test("states reach Casterm in order, with the session's title and how to resume it", async () => {
